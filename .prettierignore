@@ -1,0 +1,4 @@
+dist/
+data/
+private/
+package-lock.json

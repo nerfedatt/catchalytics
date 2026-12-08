@@ -1,0 +1,16 @@
+node_modules/
+dist/
+
+# Generated from the game's bundle by `npm run extract` (not ours to redistribute)
+data/
+
+# Personal: your save, reports, notes about your account
+private/
+docs/GAME-RULES.md
+*.save.json
+
+.snapshots/
+.DS_Store
+*.log
+.eslintcache
+coverage/

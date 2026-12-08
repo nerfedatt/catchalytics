@@ -1,0 +1,109 @@
+// Read-only view of a PokeCatch save (`gachamon-save-v1`). We never write saves: v0.6 counts any save change as cheating.
+import { baseSpeciesId, REGIONS, regionOf } from './regions.ts';
+import { tasteEffect, type StatContext } from './stats.ts';
+import type { GameData, RegionKey, StatKey } from './types.ts';
+
+export interface SaveMon {
+  uid: string;
+  id: number;
+  level: number;
+  rank?: number;
+  shiny?: boolean;
+  reg?: string;
+  taste?: { h: StatKey; up?: Partial<Record<StatKey, number>> };
+}
+
+/** The subset of the save we read. Anything else is ignored. */
+export interface RawSave {
+  money?: number;
+  updatedAt?: number;
+  trainer?: { name?: string; tag?: string };
+  mons: SaveMon[];
+  pension?: { mons?: { mon: SaveMon }[] };
+  tradeOut?: { mon?: SaveMon };
+  items?: Record<string, number>;
+  dex?: Record<string, { caught?: number; shiny?: number }>;
+  candy?: { played?: string };
+  bloc?: { played?: string };
+  raids?: { seen?: string; done?: Record<string, number> };
+  tower?: { bp?: number; best?: { week?: string; floor?: number } };
+  under?: { day?: string; sent?: number; extra?: number; best?: number; gems?: Record<string, number>; used?: Record<string, unknown> };
+  elite?: Record<string, { t?: number; ats?: Record<string, number> }>;
+}
+
+export interface Owned {
+  /** Best copy (highest rank, then level) per species id, separately for normal and shiny. */
+  normal: Map<number, SaveMon>;
+  shiny: Map<number, SaveMon>;
+  where: Map<string, 'pc' | 'daycare' | 'trade'>;
+}
+
+export function parseSave(text: string): RawSave {
+  const s = JSON.parse(text);
+  if (!s || !Array.isArray(s.mons)) throw new Error('This is not a PokeCatch save (no "mons" list).');
+  return s as RawSave;
+}
+
+export function allMons(s: RawSave): { mon: SaveMon; where: 'pc' | 'daycare' | 'trade' }[] {
+  return [
+    ...s.mons.map((mon) => ({ mon, where: 'pc' as const })),
+    ...(s.pension?.mons ?? []).map((x) => ({ mon: x.mon, where: 'daycare' as const })),
+    ...(s.tradeOut?.mon ? [{ mon: s.tradeOut.mon, where: 'trade' as const }] : []),
+  ];
+}
+
+export function ownedSpecies(s: RawSave): Owned {
+  const normal = new Map<number, SaveMon>(),
+    shiny = new Map<number, SaveMon>(),
+    where = new Map<string, 'pc' | 'daycare' | 'trade'>();
+  const better = (a: SaveMon, b?: SaveMon) => !b || (a.rank ?? 0) > (b.rank ?? 0) || ((a.rank ?? 0) === (b.rank ?? 0) && a.level > b.level);
+  for (const { mon, where: w } of allMons(s)) {
+    where.set(mon.uid, w);
+    const id = baseSpeciesId(mon.id);
+    const map = mon.shiny ? shiny : normal;
+    if (better(mon, map.get(id))) map.set(id, mon);
+  }
+  return { normal, shiny, where };
+}
+
+/** Shiny stat bonus per region: +2% per 10% of the region's shiny dex (legends excluded), up to +20%. */
+export function shinyBonusByRegion(s: RawSave, data: GameData): Record<RegionKey, number> {
+  const out = {} as Record<RegionKey, number>;
+  for (const r of REGIONS) {
+    const pool = data.species.filter((x) => x.region === r.key && !x.legendary && !x.mythical);
+    const got = pool.filter((x) => s.dex?.[x.id]?.shiny).length;
+    const frac = pool.length ? got / pool.length : 0;
+    out[r.key] = (data.rules.shinyDexMax * Math.floor(frac * data.rules.shinyDexSteps + 1e-9)) / data.rules.shinyDexSteps;
+  }
+  return out;
+}
+
+export function statContextOf(mon: SaveMon, shinyBonus: Record<RegionKey, number>): StatContext {
+  const taste: Partial<Record<StatKey, number>> = {};
+  if (mon.taste?.h) {
+    for (const [k, lv] of Object.entries(mon.taste.up ?? {})) taste[k as StatKey] = 1 + tasteEffect(lv ?? 0);
+    taste[mon.taste.h] = (taste[mon.taste.h] ?? 1) - 0.2;
+  }
+  return { level: mon.level, rank: mon.rank ?? 0, shinyBonus: mon.shiny ? shinyBonus[regionOf(mon.id)] : 0, taste };
+}
+
+export interface DexProgress {
+  region: RegionKey;
+  name: string;
+  total: number;
+  caught: number;
+  shiny: number;
+}
+
+export function dexProgress(s: RawSave, data: GameData): DexProgress[] {
+  return REGIONS.map((r) => {
+    const ids = data.species.filter((x) => x.region === r.key).map((x) => x.id);
+    return {
+      region: r.key,
+      name: r.name,
+      total: ids.length,
+      caught: ids.filter((id) => s.dex?.[id]?.caught).length,
+      shiny: ids.filter((id) => s.dex?.[id]?.shiny).length,
+    };
+  });
+}

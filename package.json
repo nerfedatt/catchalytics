@@ -1,0 +1,39 @@
+{
+  "name": "catchalytics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Unofficial, read-only planner and Pokémon rankings for Poke'Catch, built from the game's own public data.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "extract": "npm run extract -w @pokecatch/cli",
+    "save:export": "npm run save:export -w @pokecatch/cli",
+    "dev": "npm run dev -w @pokecatch/web",
+    "build": "npm run build -w @pokecatch/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript-eslint": "^8.75.0"
+  },
+  "license": "MIT",
+  "pokecatch": {
+    "gameVersion": "0.6.1",
+    "build": "app.d013573e60"
+  }
+}
