@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { REGIONS, type RegionKey } from '@pokecatch/core';
 import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import UndergroundTeamCheck from '../components/UndergroundTeamCheck.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
+import { qBool, qEnum, qList, qNum, qNumList, qStr, useQueryState } from '../composables/queryState.ts';
 import { useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
@@ -31,11 +32,15 @@ const speciesGrades = computed(() => new Map(rows.value.map((r) => [r.species.id
 
 // ---- Mode: overall / underground theme / Pokéblock boss ----
 type Group = 'general' | 'underground' | 'bloc';
-const group = ref<Group>('general');
-const inGroup = computed(() => matchups.value.filter((m) => m.group === group.value));
-watch(group, (g) => {
-  if (matchup.value?.group !== g) matchupKey.value = inGroup.value[0]?.key ?? 'overall';
+const groupOf = (k: string): Group => (k.startsWith('under:') ? 'underground' : k.startsWith('bloc:') ? 'bloc' : 'general');
+/** The group follows the matchup key, so the URL only needs the key. Picking a group opens its first matchup. */
+const group = computed<Group>({
+  get: () => groupOf(matchupKey.value),
+  set: (g) => {
+    if (groupOf(matchupKey.value) !== g) matchupKey.value = matchups.value.find((m) => m.group === g)?.key ?? 'overall';
+  },
 });
+const inGroup = computed(() => matchups.value.filter((m) => m.group === group.value));
 
 // ---- Filters (the game's filter panel: several types, regions and rarities at once) ----
 const search = ref('');
@@ -57,6 +62,25 @@ const sortOptions = computed<PixelOption<SortKey>[]>(() => [
   { value: 'level', label: 'Your level', group: 'Strength', disabled: !save.value },
 ]);
 const filterOpen = ref(false);
+
+// ---- URL query: every filter, sort and option, both ways (survives reloads, shareable) ----
+const floor = computed({ get: () => underOpts.value.floor, set: (v: number) => (underOpts.value = { ...underOpts.value, floor: v }) });
+const dexMax = computed({ get: () => underOpts.value.dexMax, set: (v: number) => (underOpts.value = { ...underOpts.value, dexMax: v }) });
+useQueryState({
+  m: qStr(matchupKey, 'overall'),
+  shiny: qBool(shiny),
+  q: qStr(search),
+  types: qList(types),
+  and: qBool(typesAll),
+  regions: qList(regions),
+  rarity: qNumList(rarities),
+  show: qEnum(show, 'all', ['all', 'owned', 'missing'] as const),
+  sort: qEnum(sortBy, 'species', ['species', 'mine', 'dex', 'name', 'rarity', 'bst', 'level'] as const),
+  asc: { ...qBool(sortDesc, true), enc: (v: boolean) => (v ? '0' : '1'), dec: (x: string) => x !== '1' },
+  // Floor and regions default to your last choice (kept in localStorage), so they're only in the URL once changed.
+  floor: qNum(floor, underOpts.value.floor),
+  dex: qNum(dexMax, underOpts.value.dexMax),
+});
 /** Adds or removes one value of a multi-select filter. */
 const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 /** Dims the unpicked chips of a group once something in it is picked, as the game does. */
@@ -181,8 +205,8 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
       <template v-if="matchup?.group === 'underground'">
         <div class="row ug">
           <span class="note muted">Foe types: <TypeChip v-for="t in matchup.themeTypes" :key="t" :type="t" /></span>
-          <span class="opt">Floor <PixelSelect v-model="underOpts.floor" :options="FLOORS" /></span>
-          <span class="opt">Regions finished up to <PixelSelect v-model="underOpts.dexMax" :options="DEX_BOUNDS" /></span>
+          <span class="opt">Floor <PixelSelect v-model="floor" :options="FLOORS" /></span>
+          <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
         </div>
         <div class="note muted guards">
           Guards (half the score, ×2 stats, the floor's higher rank):
@@ -278,7 +302,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
   <UndergroundTeamCheck
     v-if="matchup?.group === 'underground' && save"
     :theme="matchup.key.split(':')[1]"
-    :dex-max="underOpts.dexMax"
+    :dex-max="dexMax"
     :grades="speciesGrades"
   />
 
