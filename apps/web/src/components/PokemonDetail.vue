@@ -1,0 +1,505 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import {
+  REGIONS,
+  STAT_KEYS,
+  battleStats,
+  effectiveness,
+  gameMove,
+  letter,
+  statContextOf,
+  type RegionKey,
+  type SaveMon,
+  type Species,
+  type StatContext,
+} from '@pokecatch/core';
+import { spriteUrl, useGameData } from '../composables/gameData.ts';
+import { allGrades, GENERIC_SHINY_BONUS } from '../composables/rankings.ts';
+import { gradeColor, roman, STAT_COLORS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
+import TypeChip from './TypeChip.vue';
+
+const props = defineProps<{
+  species: Species;
+  shiny: boolean;
+  mine: SaveMon | null;
+  bonus: Record<RegionKey, number> | null;
+  /** Matchup to open the breakdown on. */
+  matchupKey: string;
+}>();
+const emit = defineEmits<{ close: [] }>();
+const { data } = useGameData();
+const d = computed(() => data.value!);
+
+const tier = computed(() => d.value.tiers[props.species.tier]);
+const region = computed(() => REGIONS.find((r) => r.key === props.species.region)!);
+const shinyBonus = computed(() => (props.shiny ? (props.bonus?.[props.species.region] ?? GENERIC_SHINY_BONUS) : 0));
+const ctx = computed<StatContext>(() => ({ level: 100, rank: 0, shinyBonus: shinyBonus.value }));
+const mineCtx = computed(() => (props.mine && props.bonus ? statContextOf(props.mine, props.bonus) : null));
+
+const grades = computed(() => allGrades(d.value, props.species, ctx.value, mineCtx.value));
+const groups = computed(() =>
+  (
+    [
+      ['general', 'General'],
+      ['underground', 'Underground'],
+      ['bloc', 'Pokéblock boss'],
+    ] as const
+  ).map(([g, label]) => ({ label, rows: grades.value.filter((x) => x.matchup.group === g) })),
+);
+const selected = ref(props.matchupKey);
+const sel = computed(() => grades.value.find((g) => g.matchup.key === selected.value) ?? grades.value[0]);
+
+const base = computed(() => props.species.stats);
+const statsR0 = computed(() => battleStats(base.value, ctx.value, d.value.rules.rankStat));
+const statsMine = computed(() => (mineCtx.value ? battleStats(base.value, mineCtx.value, d.value.rules.rankStat) : null));
+const mainMove = computed(() => gameMove(d.value, props.species, 100));
+const myMove = computed(() => (props.mine ? gameMove(d.value, props.species, props.mine.level) : null));
+const move = (k: string | null) => (k ? d.value.moves[k] : null);
+/** Every damaging move it learns (the game's runtime learnset, pre-evolution moves included), by level. */
+const moves = computed(() =>
+  props.species.learn
+    .map(([lv, k]) => ({ lv, k, m: d.value.moves[k] }))
+    .filter((x) => x.m)
+    .sort((a, b) => a.lv - b.lv || a.m.name.localeCompare(b.m.name)),
+);
+/** Duel matchups (Underground): every guard, then the hardest wild foes. */
+const duels = computed(() => {
+  const list = (sel.value.mine ?? sel.value).detail.perFoe;
+  if (!list.length || list[0].foeId == null) return null;
+  const byTn = (a: { tn?: number }, b: { tn?: number }) => (a.tn ?? 0) - (b.tn ?? 0);
+  return [
+    ...list.filter((f) => f.guard).sort(byTn),
+    ...list
+      .filter((f) => !f.guard)
+      .sort(byTn)
+      .slice(0, 10),
+  ];
+});
+const spName = (id: number) => d.value.species.find((s) => s.id === id)?.name ?? String(id);
+const pct = (n: number, max: number) => `${Math.min(100, (100 * n) / max)}%`;
+const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+
+const tasteText = computed(() => {
+  const t = props.mine?.taste;
+  if (!t?.h) return null;
+  const up = Object.entries(t.up ?? {})
+    .filter(([, lv]) => lv)
+    .map(([k, lv]) => `${STAT_LABELS[k]} Lv ${lv}`);
+  return { hates: STAT_LABELS[t.h], likes: up.join(', ') };
+});
+
+const glow = computed(() => {
+  const key = tier.value?.key ?? 'common';
+  const [a, r] = TIER_GLOW[key] ?? [42, 80];
+  return `radial-gradient(circle at 0 100%, color-mix(in srgb, ${tier.value?.color} ${a}%, transparent) 0, transparent ${r}%)`;
+});
+
+const onKey = (e: KeyboardEvent) => e.key === 'Escape' && emit('close');
+onMounted(() => window.addEventListener('keydown', onKey));
+onUnmounted(() => window.removeEventListener('keydown', onKey));
+</script>
+
+<template>
+  <div class="backdrop" @click.self="emit('close')">
+    <section class="modal panel" role="dialog" :aria-label="species.name">
+      <header class="head" :style="{ background: `${glow}, var(--panel-2)` }">
+        <img :src="spriteUrl(species.id, shiny)" :alt="species.name" class="sprite" :class="{ missing: !mine }" />
+        <div class="id">
+          <small class="muted">No. {{ species.id }}</small>
+          <h2>
+            <span v-if="shiny" class="gold">✦</span> {{ species.name }}
+            <span v-if="mine?.rank" class="rank">{{ roman(mine.rank) }}</span>
+          </h2>
+          <div class="tags">
+            <TypeChip v-for="t in species.types" :key="t" :type="t" />
+            <span class="tag" :style="{ '--c': tier?.color }">{{ tier?.label }}</span>
+            <span class="tag" :style="{ '--c': region.color }">{{ region.name }}</span>
+            <span v-if="species.legendary || species.mythical" class="tag" style="--c: #f5c518">{{
+              species.mythical ? 'Mythical' : 'Legendary'
+            }}</span>
+          </div>
+        </div>
+        <button class="btn close" aria-label="Close" @click="emit('close')">✕</button>
+      </header>
+
+      <div class="body">
+        <div class="col">
+          <h3>
+            Stats <small class="muted">base · Lv100 R0<template v-if="statsMine"> · yours</template></small>
+          </h3>
+          <div v-for="k in STAT_KEYS" :key="k" class="stat">
+            <span class="lbl">{{ STAT_LABELS[k] }}</span>
+            <b>{{ base[k] }}</b>
+            <div class="bar"><span :style="{ width: pct(base[k], 180), '--c': STAT_COLORS[k] }" /></div>
+            <span class="num muted">{{ statsR0[k] }}</span>
+            <span v-if="statsMine" class="num mine">{{ statsMine[k] }}</span>
+          </div>
+          <p class="muted bst">Total {{ species.bst }}</p>
+
+          <template v-if="mine">
+            <h3>Your copy</h3>
+            <p class="mine-line">
+              Lv {{ mine.level }} · Rank {{ roman(mine.rank) || '0' }}
+              <template v-if="mine.shiny"> · Shiny +{{ Math.round((bonus?.[species.region] ?? 0) * 100) }}%</template>
+            </p>
+            <p v-if="tasteText" class="mine-line">
+              Hates <b class="bad">{{ tasteText.hates }}</b><template v-if="tasteText.likes">
+                · Likes <b class="good">{{ tasteText.likes }}</b></template
+              >
+            </p>
+          </template>
+          <p v-else class="muted">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
+
+          <h3>
+            Moves <small class="muted">{{ moves.length }} damaging · main at Lv100<template v-if="mine"> · yours</template></small>
+          </h3>
+          <div class="moves">
+            <div class="mvrow mhead muted"><span>Lv</span><span>Move</span><span>Pow</span><span>Acc</span><span>Cat</span></div>
+            <div
+              v-for="x in moves"
+              :key="x.k"
+              class="mvrow"
+              :class="{ main: x.k === mainMove, yours: mine && x.k === myMove, locked: mine && x.lv > mine.level }"
+            >
+              <span class="muted">{{ x.lv || '–' }}</span>
+              <span class="mvname"
+                ><TypeChip :type="x.m.type" /><span>{{ x.m.name }}</span
+                ><span v-if="x.k === mainMove" class="mtag">Main</span
+                ><span v-if="mine && x.k === myMove && myMove !== mainMove" class="mtag yours">Yours</span></span
+              >
+              <span>{{ x.m.power }}</span>
+              <span>{{ x.m.acc }}%</span>
+              <span class="muted">{{ x.m.cat === 'phys' ? 'Phys' : 'Spec' }}</span>
+            </div>
+            <p v-if="!moves.length" class="muted">None</p>
+          </div>
+        </div>
+
+        <div class="col">
+          <h3>Grades <small class="muted">species · yours · move</small></h3>
+          <div v-for="g in groups" :key="g.label" class="grp">
+            <h4>{{ g.label }}</h4>
+            <button
+              v-for="x in g.rows"
+              :key="x.matchup.key"
+              class="mrow"
+              :class="{ on: x.matchup.key === selected }"
+              @click="selected = x.matchup.key"
+            >
+              <span class="mname">{{ x.matchup.label }}</span>
+              <span class="g" :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
+              <span class="g mine">{{ x.mine ? Math.round(x.mine.grade) : '–' }}</span>
+              <span class="mv muted">{{ move(x.detail.bestMove)?.name ?? '–' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="col">
+          <h3>{{ sel.matchup.label }} <small class="muted">per opponent</small></h3>
+          <div v-if="duels" class="foes">
+            <div class="drow fhead muted"><span>Opponent</span><span>Your move</span><span>KO in</span><span>Faints in</span></div>
+            <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.tn ?? 0) < 0 }">
+              <span class="dfoe"
+                ><img :src="spriteUrl(f.foeId!)" alt="" /><span>{{ spName(f.foeId!) }}</span
+                ><b v-if="f.guard" class="gbadge">Guard</b></span
+              >
+              <span>{{ move(f.move)?.name ?? '–' }}</span>
+              <span>{{ f.kill! >= 1000 ? '∞' : f.kill!.toFixed(1) }}</span>
+              <span>{{ f.die! >= 1000 ? '∞' : f.die!.toFixed(1) }}</span>
+            </div>
+          </div>
+          <div v-else class="foes">
+            <div class="frow fhead muted"><span>Opponent</span><span>Move</span><span>×</span><span>Hit</span><span>Lasts</span></div>
+            <div v-for="(f, i) in (sel.mine ?? sel).detail.perFoe" :key="i" class="frow">
+              <span class="ftypes"><TypeChip v-for="t in f.foe" :key="t" :type="t" /></span>
+              <span>{{ move(f.move)?.name ?? '–' }}</span>
+              <span>{{ f.move ? effectiveness(d.typeChart, move(f.move)!.type, f.foe) : 0 }}</span>
+              <span>{{ fmt((f.hit ?? 0) / 100) }}</span>
+              <span>{{ (f.bulk ?? 0).toFixed(1) }}</span>
+            </div>
+          </div>
+          <p v-if="duels" class="muted note">
+            {{ sel.mine ? 'Your copy' : 'Lv100, rank 0' }} at floor {{ sel.matchup.floor }}: every guard, then the 10 hardest wild foes.
+            Hits needed to KO each other from full HP (the game's own matchup estimate, which its auto-switch uses); red when the foe wins.
+          </p>
+          <p v-else class="muted note">
+            {{ sel.mine ? 'Your copy.' : 'Lv100, rank 0.' }} Hit: expected damage value of the move the game picks against that opponent.
+            Lasts: how many of its strongest attacks it takes (relative).
+          </p>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(8, 10, 18, 0.72);
+}
+.modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1240px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.5);
+}
+.head {
+  flex: none;
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 2px solid var(--line);
+  border-radius: calc(var(--r-md) - 2px) calc(var(--r-md) - 2px) 0 0;
+}
+.sprite {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+}
+.sprite.missing {
+  filter: grayscale(1) brightness(0.6);
+}
+.id h2 {
+  margin: 0 0 6px;
+  font-size: 40px;
+  line-height: 1;
+}
+.rank {
+  color: var(--yellow);
+  margin-left: 6px;
+}
+.tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.tag {
+  padding: 1px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-micro);
+  line-height: 18px;
+  background: color-mix(in srgb, var(--c) 25%, var(--panel));
+  border: 2px solid var(--c);
+  color: #fff;
+}
+.close {
+  margin-left: auto;
+  align-self: flex-start;
+  width: 40px;
+  padding: 0;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  display: grid;
+  align-items: start;
+  grid-template-columns: 1fr 1.1fr 1.2fr;
+  gap: 22px;
+  padding: 16px 18px 20px;
+}
+h3 {
+  margin: 4px 0 10px;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: var(--fs-title-sm);
+}
+h3 small {
+  font-family: var(--font);
+  font-size: var(--fs-caption);
+}
+h4 {
+  margin: 10px 0 4px;
+  font-weight: 400;
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.stat {
+  display: grid;
+  grid-template-columns: 34px 32px 1fr 44px 44px;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+.stat .lbl {
+  color: var(--text-2);
+}
+.num {
+  text-align: right;
+}
+.num.mine,
+.mine {
+  color: var(--green);
+}
+.bst {
+  margin: 6px 0 14px;
+}
+.moves {
+  margin-top: 2px;
+}
+.mvrow {
+  display: grid;
+  grid-template-columns: 26px 1fr 34px 46px 36px;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 6px;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+}
+.mvrow > span:nth-child(n + 3) {
+  text-align: right;
+}
+.mvrow:not(.mhead) {
+  border-bottom-color: var(--line);
+  border-radius: 0;
+}
+.mvrow.main {
+  border: 2px solid var(--yellow);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--yellow) 8%, transparent);
+}
+.mvrow.yours:not(.main) {
+  border: 2px solid var(--green);
+  border-radius: var(--r-sm);
+}
+.mvrow.locked {
+  opacity: 0.5;
+}
+.mhead {
+  font-size: var(--fs-caption);
+}
+.mvname {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mvname > span:not(.type) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mtag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: var(--fs-micro);
+  line-height: 16px;
+}
+.mtag.yours {
+  background: var(--green);
+}
+.mine-line {
+  margin: 4px 0;
+}
+.good {
+  color: var(--green);
+  font-weight: 400;
+}
+.bad {
+  color: #ff7a7a;
+  font-weight: 400;
+}
+.mrow {
+  display: grid;
+  grid-template-columns: 1fr 64px 40px 1fr;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.mrow:hover {
+  background: var(--panel-2);
+}
+.mrow.on {
+  border-color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 10%, var(--panel-2));
+}
+.g {
+  text-align: right;
+}
+.mv {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.frow {
+  display: grid;
+  grid-template-columns: 1.4fr 1.3fr 30px 56px 44px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.frow > span:nth-child(n + 3) {
+  text-align: right;
+}
+.drow {
+  display: grid;
+  grid-template-columns: 1.6fr 1.2fr 50px 60px;
+  gap: 8px;
+  align-items: center;
+  padding: 1px 0;
+  border-bottom: 1px solid var(--line);
+}
+.drow > span:nth-child(n + 3) {
+  text-align: right;
+}
+.drow.lost > span:nth-child(4) {
+  color: #ff7a7a;
+}
+.dfoe {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.dfoe img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.gbadge {
+  font-weight: 400;
+  font-size: var(--fs-micro);
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  background: var(--orange);
+  color: var(--ink);
+}
+.fhead {
+  font-size: var(--fs-caption);
+}
+.ftypes {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.note {
+  font-size: var(--fs-caption);
+  line-height: 1.25;
+}
+@media (max-width: 1000px) {
+  .body {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

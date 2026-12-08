@@ -1,16 +1,21 @@
-import { computed, type Ref } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import {
   baseSpeciesId,
   gradeScale,
   letter,
+  matchupId,
   matchups,
+  DEFAULT_MATCHUP_OPTIONS,
+  type MatchupOptions,
   scoreIn,
   shinyBonusByRegion,
   statContextOf,
   type GameData,
   type Matchup,
   type SaveMon,
+  type ScoreDetail,
   type Species,
+  type StatContext,
 } from '@pokecatch/core';
 import { useSave } from './save.ts';
 
@@ -26,13 +31,21 @@ export interface RankRow {
   myGrade: number | null;
 }
 
-const gradeCache = new Map<string, Map<number, { grade: number; bestMove: string | null }>>();
+const scaleCache = new Map<string, (raw: number) => number>();
+/** Grade scale of a matchup (median fully evolved non-legendary = 100). Costly, so cached per game build. */
+export function scaleFor(data: GameData, mu: Matchup): (raw: number) => number {
+  const key = `${data.build}|${matchupId(mu)}`;
+  let s = scaleCache.get(key);
+  if (!s) scaleCache.set(key, (s = gradeScale(data, mu)));
+  return s;
+}
 
+const gradeCache = new Map<string, Map<number, { grade: number; bestMove: string | null }>>();
 function speciesGrades(data: GameData, mu: Matchup, shinyBonus: number) {
-  const key = `${data.build}|${mu.key}|${shinyBonus}`;
+  const key = `${data.build}|${matchupId(mu)}|${shinyBonus}`;
   let out = gradeCache.get(key);
   if (!out) {
-    const g = gradeScale(data, mu);
+    const g = scaleFor(data, mu);
     out = new Map(
       data.species.map((s) => {
         const d = scoreIn(data, s, mu, { level: 100, rank: 0, shinyBonus });
@@ -44,19 +57,32 @@ function speciesGrades(data: GameData, mu: Matchup, shinyBonus: number) {
   return out;
 }
 
+/** Without a save, shiny mode assumes a flat +10% shiny bonus. */
+export const GENERIC_SHINY_BONUS = 0.1;
+
+export function useShinyBonus(data: Ref<GameData | null>) {
+  const { save } = useSave();
+  return computed(() => (save.value && data.value ? shinyBonusByRegion(save.value, data.value) : null));
+}
+
+/** Underground options: reference floor and the regions you've finished (wild pool). Kept in this browser. */
+const OPTS_KEY = 'pctk.underground';
+const underOpts = ref<Required<MatchupOptions>>({ ...DEFAULT_MATCHUP_OPTIONS, ...JSON.parse(localStorage.getItem(OPTS_KEY) ?? '{}') });
+watch(underOpts, (v) => localStorage.setItem(OPTS_KEY, JSON.stringify(v)), { deep: true });
+export const useUndergroundOptions = () => underOpts;
+
 export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>, shiny: Ref<boolean>) {
-  const { save, owned } = useSave();
-  const all = computed(() => (data.value ? matchups(data.value) : []));
+  const { owned } = useSave();
+  const all = computed(() => (data.value ? matchups(data.value, underOpts.value) : []));
   const matchup = computed(() => all.value.find((m) => m.key === matchupKey.value) ?? all.value[0]);
-  const bonus = computed(() => (save.value && data.value ? shinyBonusByRegion(save.value, data.value) : null));
+  const bonus = useShinyBonus(data);
 
   const rows = computed<RankRow[]>(() => {
     const d = data.value,
       mu = matchup.value;
     if (!d || !mu) return [];
-    // Without a save, shiny mode assumes the old flat +10%.
-    const generic = speciesGrades(d, mu, shiny.value ? 0.1 : 0);
-    const scale = gradeScale(d, mu);
+    const generic = speciesGrades(d, mu, shiny.value ? GENERIC_SHINY_BONUS : 0);
+    const scale = scaleFor(d, mu);
     const mineMap = shiny.value ? owned.value?.shiny : owned.value?.normal;
     return d.species.map((s) => {
       const base = generic.get(s.id)!;
@@ -66,5 +92,22 @@ export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>,
     });
   });
 
-  return { matchups: all, matchup, rows };
+  return { matchups: all, matchup, rows, bonus };
+}
+
+export interface MatchupGrade {
+  matchup: Matchup;
+  grade: number;
+  detail: ScoreDetail;
+  mine: { grade: number; detail: ScoreDetail } | null;
+}
+
+/** Grades of one species in every matchup, plus your copy's when given. */
+export function allGrades(data: GameData, sp: Species, ctx: StatContext, mineCtx: StatContext | null): MatchupGrade[] {
+  return matchups(data, underOpts.value).map((mu) => {
+    const scale = scaleFor(data, mu);
+    const detail = scoreIn(data, sp, mu, ctx);
+    const md = mineCtx ? scoreIn(data, sp, mu, mineCtx) : null;
+    return { matchup: mu, grade: scale(detail.score), detail, mine: md ? { grade: scale(md.score), detail: md } : null };
+  });
 }

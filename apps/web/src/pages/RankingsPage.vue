@@ -1,52 +1,139 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { REGIONS } from '@pokecatch/core';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { REGIONS, type RegionKey } from '@pokecatch/core';
+import PixelSelect from '../components/PixelSelect.vue';
+import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
+import UndergroundTeamCheck from '../components/UndergroundTeamCheck.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
-import { useRankings } from '../composables/rankings.ts';
+import { useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
+import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 const matchupKey = ref('overall');
 const shiny = ref(false);
-const { matchups, matchup, rows } = useRankings(data, matchupKey, shiny);
+const { matchups, matchup, rows, bonus } = useRankings(data, matchupKey, shiny);
+const underOpts = useUndergroundOptions();
+const FLOORS = [50, 80, 100, 110, 150, 200, 250].map((f) => ({ value: f, label: String(f) }));
+/** The wild pool grows with the regions you've finished (the game's `regionDone`). */
+const DEX_BOUNDS = [
+  { value: 151, label: 'Kanto' },
+  { value: 251, label: 'Johto' },
+  { value: 386, label: 'Hoenn' },
+  { value: 493, label: 'Sinnoh' },
+  { value: 649, label: 'Unova' },
+  { value: 721, label: 'Kalos' },
+];
+const guards = computed(() => [...new Set((matchup.value?.foeMons ?? []).filter((f) => f.guard).map((f) => f.id))]);
+const speciesGrades = computed(() => new Map(rows.value.map((r) => [r.species.id, r.grade])));
 
+// ---- Mode: overall / underground theme / Pokéblock boss ----
+type Group = 'general' | 'underground' | 'bloc';
+const group = ref<Group>('general');
+const inGroup = computed(() => matchups.value.filter((m) => m.group === group.value));
+watch(group, (g) => {
+  if (matchup.value?.group !== g) matchupKey.value = inGroup.value[0]?.key ?? 'overall';
+});
+
+// ---- Filters (the game's filter panel: several types, regions and rarities at once) ----
 const search = ref('');
-const type = ref('');
-const region = ref('');
-const tier = ref('');
+const types = ref<string[]>([]);
+const typesAll = ref(false); // false: at least one selected type (the game's rule); true: every selected type
+const regions = ref<RegionKey[]>([]);
+const rarities = ref<number[]>([]);
 const show = ref<'all' | 'owned' | 'missing'>('all');
-const legends = ref(true);
-const sortBy = ref<'species' | 'mine'>('species');
-
-const groups = computed(() => [
-  { label: 'General', items: matchups.value.filter((m) => m.group === 'general') },
-  { label: 'Underground', items: matchups.value.filter((m) => m.group === 'underground') },
-  { label: 'Pokéblock boss', items: matchups.value.filter((m) => m.group === 'bloc') },
+type SortKey = 'species' | 'mine' | 'dex' | 'name' | 'rarity' | 'bst' | 'level';
+const sortBy = ref<SortKey>('species');
+const sortDesc = ref(true);
+const sortOptions = computed<PixelOption<SortKey>[]>(() => [
+  { value: 'species', label: 'Species grade', group: 'Grade' },
+  { value: 'mine', label: 'Your copy', group: 'Grade', disabled: !save.value },
+  { value: 'dex', label: 'Pokédex No.', group: 'Collection' },
+  { value: 'name', label: 'Name', group: 'Collection' },
+  { value: 'rarity', label: 'Rarity', group: 'Collection' },
+  { value: 'bst', label: 'Base stats', group: 'Strength' },
+  { value: 'level', label: 'Your level', group: 'Strength', disabled: !save.value },
 ]);
+const filterOpen = ref(false);
+/** Adds or removes one value of a multi-select filter. */
+const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+/** Dims the unpicked chips of a group once something in it is picked, as the game does. */
+const chipState = <T,>(list: T[], v: T) => ({ on: list.includes(v), dim: list.length > 0 && !list.includes(v) });
+const activeFilters = computed(() => types.value.length + regions.value.length + rarities.value.length);
+const clearFilters = () => {
+  types.value = [];
+  regions.value = [];
+  rarities.value = [];
+  typesAll.value = false;
+};
 
 const list = computed(() => {
   const q = search.value.trim().toLowerCase();
   const out = rows.value.filter((r) => {
     const s = r.species;
     if (q && !s.name.toLowerCase().includes(q) && !s.nameFr.toLowerCase().includes(q) && String(s.id) !== q) return false;
-    if (type.value && !s.types.includes(type.value)) return false;
-    if (region.value && s.region !== region.value) return false;
-    if (tier.value !== '' && s.tier !== Number(tier.value)) return false;
-    if (!legends.value && (s.legendary || s.mythical)) return false;
+    if (types.value.length) {
+      const ok = typesAll.value ? types.value.every((t) => s.types.includes(t)) : types.value.some((t) => s.types.includes(t));
+      if (!ok) return false;
+    }
+    if (regions.value.length && !regions.value.includes(s.region)) return false;
+    if (rarities.value.length && !rarities.value.includes(s.tier)) return false;
     if (show.value === 'owned' && !r.mine) return false;
     if (show.value === 'missing' && r.mine) return false;
     return true;
   });
-  const key = (r: (typeof out)[number]) => (sortBy.value === 'mine' ? (r.myGrade ?? -1) : r.grade);
-  return out.sort((a, b) => key(b) - key(a));
+  const sign = sortDesc.value ? -1 : 1;
+  if (sortBy.value === 'name') return out.sort((a, b) => sign * a.species.name.localeCompare(b.species.name));
+  const key = (r: RankRow): number => {
+    switch (sortBy.value) {
+      case 'mine':
+        return r.myGrade ?? -1;
+      case 'dex':
+        return r.species.id;
+      case 'rarity':
+        return r.species.tier * 1e4 + r.grade;
+      case 'bst':
+        return r.species.bst;
+      case 'level':
+        return r.mine?.level ?? -1;
+      default:
+        return r.grade;
+    }
+  };
+  // Ties keep the species grade order.
+  return out.sort((a, b) => sign * (key(a) - key(b)) || b.grade - a.grade);
 });
-
 const ownedCount = computed(() => rows.value.filter((r) => r.mine).length);
-const roman = (n?: number) => ['', 'I', 'II', 'III', 'IV', 'V'][n ?? 0] ?? '';
-const gradeColor = (l: string) => ({ S: '#f5c518', A: '#4fd36f', B: '#3fa7f5', C: '#a2a9c4', D: '#6b7391' })[l] ?? '#888';
-const tierOf = (t: number) => data.value?.tiers[t];
+const letterOf = (g: number) => (g >= 160 ? 'S' : g >= 130 ? 'A' : g >= 105 ? 'B' : g >= 85 ? 'C' : 'D');
+
+// ---- Cards ----
+const tierOf = (t: number) => data.value!.tiers[t];
+function cardStyle(r: RankRow) {
+  const t = tierOf(r.species.tier);
+  if (t.key === 'legendary')
+    return {
+      background:
+        'radial-gradient(circle at 0 100%, rgb(245 197 24 / .32) 0, rgb(255 150 40 / .2) 26%, rgb(240 90 50 / .09) 46%, transparent 66%), var(--panel)',
+    };
+  const [a, reach] = TIER_GLOW[t.key] ?? [30, 50];
+  return {
+    background: `radial-gradient(circle at 0 100%, color-mix(in srgb, ${t.color} ${a}%, transparent) 0, transparent ${reach}%), var(--panel)`,
+  };
+}
+const moveName = (k: string | null) => (k ? data.value?.moves[k]?.name : null);
+
+// ---- Detail ----
+const opened = ref<RankRow | null>(null);
+
+// Close the filter panel on outside click.
+const filterBox = ref<HTMLElement | null>(null);
+const onDoc = (e: MouseEvent) => {
+  if (filterOpen.value && filterBox.value && !filterBox.value.contains(e.target as Node)) filterOpen.value = false;
+};
+onMounted(() => document.addEventListener('mousedown', onDoc));
+onUnmounted(() => document.removeEventListener('mousedown', onDoc));
 </script>
 
 <template>
@@ -60,43 +147,140 @@ const tierOf = (t: number) => data.value?.tiers[t];
     </div>
 
     <div class="panel-body controls">
-      <select v-model="matchupKey" class="input mode">
-        <optgroup v-for="g in groups" :key="g.label" :label="g.label">
-          <option v-for="m in g.items" :key="m.key" :value="m.key">{{ m.label }}</option>
-        </optgroup>
-      </select>
-      <div class="seg">
-        <button class="btn" :class="{ on: !shiny }" @click="shiny = false">Normal</button>
-        <button class="btn" :class="{ on: shiny }" @click="shiny = true">✨ Shiny</button>
+      <div class="row">
+        <div class="seg">
+          <button class="btn" :class="{ on: group === 'general' }" @click="group = 'general'">Overall</button>
+          <button class="btn" :class="{ on: group === 'underground' }" @click="group = 'underground'">Underground</button>
+          <button class="btn" :class="{ on: group === 'bloc' }" @click="group = 'bloc'">Pokéblock boss</button>
+        </div>
+        <button
+          class="btn shiny"
+          :class="{ on: shiny }"
+          :title="shiny ? 'Showing shinies' : 'Showing normal forms'"
+          @click="shiny = !shiny"
+        >
+          ✦ Shiny
+        </button>
       </div>
-      <input v-model="search" class="input grow" placeholder="Search a Pokémon…" />
-      <select v-model="type" class="input">
-        <option value="">All types</option>
-        <option v-for="(t, k) in data?.types" :key="k" :value="k">{{ t.name }}</option>
-      </select>
-      <select v-model="region" class="input">
-        <option value="">All regions</option>
-        <option v-for="r in REGIONS" :key="r.key" :value="r.key">{{ r.name }}</option>
-      </select>
-      <select v-model="tier" class="input">
-        <option value="">All rarities</option>
-        <option v-for="(t, i) in data?.tiers.slice(0, 4)" :key="t.key" :value="i">{{ t.label }}</option>
-      </select>
-      <div class="seg">
-        <button class="btn" :class="{ on: show === 'all' }" @click="show = 'all'">All</button>
-        <button class="btn" :class="{ on: show === 'owned' }" :disabled="!save" @click="show = 'owned'">Owned</button>
-        <button class="btn" :class="{ on: show === 'missing' }" :disabled="!save" @click="show = 'missing'">Missing</button>
+
+      <div v-if="group !== 'general'" class="row sub">
+        <button
+          v-for="m in inGroup"
+          :key="m.key"
+          class="chip"
+          :class="{ on: m.key === matchupKey, boss: m.group === 'bloc' }"
+          @click="matchupKey = m.key"
+        >
+          <img v-if="m.group === 'bloc'" :src="spriteUrl(Number(m.key.split(':')[1]))" alt="" class="boss-ico" />
+          {{ m.label }}
+          <span v-if="m.themeTypes" class="dots">
+            <i v-for="t in m.themeTypes" :key="t" :style="{ background: data?.types[t]?.color }" />
+          </span>
+        </button>
       </div>
-      <button class="btn" :class="{ on: legends }" @click="legends = !legends">Legends</button>
-      <select v-model="sortBy" class="input" :disabled="!save">
-        <option value="species">Sort: species grade</option>
-        <option value="mine">Sort: your copy</option>
-      </select>
+      <template v-if="matchup?.group === 'underground'">
+        <div class="row ug">
+          <span class="note muted">Foe types: <TypeChip v-for="t in matchup.themeTypes" :key="t" :type="t" /></span>
+          <span class="opt">Floor <PixelSelect v-model="underOpts.floor" :options="FLOORS" /></span>
+          <span class="opt">Regions finished up to <PixelSelect v-model="underOpts.dexMax" :options="DEX_BOUNDS" /></span>
+        </div>
+        <div class="note muted guards">
+          Guards (half the score, ×2 stats, the floor's higher rank):
+          <span v-for="id in guards" :key="id" class="guard" :title="data?.species.find((s) => s.id === id)?.name"
+            ><img :src="spriteUrl(id)" alt="" />{{ data?.species.find((s) => s.id === id)?.name }}</span
+          >
+        </div>
+      </template>
+      <p v-else-if="matchup?.group === 'bloc'" class="note muted">
+        The boss attacks with its real moves:
+        <span v-for="k in matchup.foeMoves" :key="k">
+          <TypeChip v-if="data?.moves[k]" :type="data.moves[k].type" /> {{ data?.moves[k]?.name ?? k }}
+        </span>
+      </p>
+
+      <div class="row">
+        <input v-model="search" class="input grow" type="search" placeholder="Search a Pokémon…" />
+        <div class="seg">
+          <button class="btn" :class="{ on: show === 'all' }" @click="show = 'all'">All</button>
+          <button class="btn" :class="{ on: show === 'owned' }" :disabled="!save" @click="show = 'owned'">Owned</button>
+          <button class="btn" :class="{ on: show === 'missing' }" :disabled="!save" @click="show = 'missing'">Missing</button>
+        </div>
+        <PixelSelect v-model="sortBy" v-model:desc="sortDesc" :options="sortOptions" prefix="Sort:" with-dir align="right" />
+        <div ref="filterBox" class="fwrap">
+          <button class="btn" :class="{ on: filterOpen || activeFilters > 0 }" @click="filterOpen = !filterOpen">
+            ⏷ Filter<span v-if="activeFilters" class="count">{{ activeFilters }}</span>
+          </button>
+          <div v-if="filterOpen && data" class="fpop">
+            <div class="fhead">
+              <h4>Types</h4>
+              <label class="check" title="Off: any selected type (OR), like the game. On: every selected type."
+                ><input v-model="typesAll" type="checkbox" /> Match all (AND)</label
+              >
+              <button v-if="types.length" class="link" @click="types = []">Clear</button>
+            </div>
+            <div class="fgrid">
+              <button
+                v-for="(t, k) in data.types"
+                :key="k"
+                class="chip solid"
+                :class="chipState(types, String(k))"
+                :style="{ '--c': badgeBg(t.color) }"
+                @click="types = flip(types, String(k))"
+              >
+                {{ t.name }}
+              </button>
+            </div>
+            <div class="fhead">
+              <h4>Regions</h4>
+              <button v-if="regions.length" class="link" @click="regions = []">Clear</button>
+            </div>
+            <div class="fgrid">
+              <button
+                v-for="r in REGIONS"
+                :key="r.key"
+                class="chip solid"
+                :class="chipState(regions, r.key)"
+                :style="{ '--c': badgeBg(r.color) }"
+                @click="regions = flip(regions, r.key)"
+              >
+                {{ r.name }}
+              </button>
+            </div>
+            <div class="fhead">
+              <h4>Rarity</h4>
+              <button v-if="rarities.length" class="link" @click="rarities = []">Clear</button>
+            </div>
+            <div class="fgrid rar">
+              <button
+                v-for="t in tiersOf(data)"
+                :key="t.key"
+                class="chip outline"
+                :class="chipState(rarities, t.index)"
+                :style="{ '--c': t.color }"
+                @click="rarities = flip(rarities, t.index)"
+              >
+                <span class="ico">{{ TIER_ICONS[t.key] }}</span>{{ t.label }}
+              </button>
+            </div>
+            <footer>
+              <button class="link" :disabled="!activeFilters" @click="clearFilters">Clear all</button>
+              <span class="cnt"
+                ><b>{{ list.length.toLocaleString('en-US') }}</b> / {{ rows.length.toLocaleString('en-US') }} Pokémon</span
+              >
+              <button class="btn on" @click="filterOpen = false">Show {{ list.length.toLocaleString('en-US') }}</button>
+            </footer>
+          </div>
+        </div>
+      </div>
     </div>
-    <p v-if="matchup?.themeTypes" class="note muted">
-      Opponents: <TypeChip v-for="t in matchup.themeTypes" :key="t" :type="t" /> · Pokémon of these types get +30% stats here.
-    </p>
   </section>
+
+  <UndergroundTeamCheck
+    v-if="matchup?.group === 'underground' && save"
+    :theme="matchup.key.split(':')[1]"
+    :dex-max="underOpts.dexMax"
+    :grades="speciesGrades"
+  />
 
   <section class="cards">
     <article
@@ -104,75 +288,212 @@ const tierOf = (t: number) => data.value?.tiers[t];
       :key="r.species.id"
       class="card"
       :class="{ missing: save && !r.mine }"
-      :title="r.bestMove ? `Best move: ${data?.moves[r.bestMove]?.name}` : ''"
+      :style="cardStyle(r)"
+      tabindex="0"
+      @click="opened = r"
+      @keydown.enter="opened = r"
     >
       <span class="pos">#{{ i + 1 }}</span>
-      <span class="grade" :style="{ background: gradeColor(r.letter) }"
-        >{{ r.letter }} <small>{{ Math.round(r.grade) }}</small></span
-      >
       <span v-if="r.mine?.rank" class="rank">{{ roman(r.mine.rank) }}</span>
-      <img :src="spriteUrl(r.species.id, shiny)" :alt="r.species.name" loading="lazy" />
-      <b class="name">
-        <span v-if="shiny" class="gold">✦</span>
-        {{ r.species.name }}
-      </b>
-      <div class="types">
-        <TypeChip v-for="t in r.species.types" :key="t" :type="t" />
-        <span
-          v-if="tierOf(r.species.tier)"
-          class="dot"
-          :style="{ background: tierOf(r.species.tier)!.color }"
-          :title="tierOf(r.species.tier)!.label"
-        />
-      </div>
-      <div class="foot">
-        <template v-if="r.mine"
-          >Lv. {{ r.mine.level }} · <b>yours {{ Math.round(r.myGrade ?? 0) }}</b></template
+      <div class="grades">
+        <span class="grade" :style="{ background: gradeColor(r.letter) }">{{ r.letter }} {{ Math.round(r.grade) }}</span>
+        <span v-if="r.myGrade != null" class="grade mine" :style="{ borderColor: gradeColor(letterOf(r.myGrade)) }"
+          >You {{ Math.round(r.myGrade) }}</span
         >
-        <template v-else-if="save">Not owned</template>
-        <template v-else>No. {{ r.species.id }}</template>
+      </div>
+      <img :src="spriteUrl(r.species.id, shiny)" :alt="r.species.name" loading="lazy" />
+      <b class="name"><span v-if="shiny" class="gold">✦</span>{{ r.species.name }}</b>
+      <div class="types"><TypeChip v-for="t in r.species.types" :key="t" :type="t" /></div>
+      <div class="foot">
+        <template v-if="r.mine">Lv. {{ r.mine.level }} · </template>{{ moveName(r.bestMove) ?? '–' }}
       </div>
     </article>
   </section>
+
+  <PokemonDetail
+    v-if="opened && data"
+    :species="opened.species"
+    :shiny="shiny"
+    :mine="opened.mine"
+    :bonus="bonus"
+    :matchup-key="matchupKey"
+    @close="opened = null"
+  />
 </template>
 
 <style scoped>
 .controls {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.row {
+  display: flex;
   flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
-.mode {
-  min-width: 200px;
-  font-weight: 600;
+.sub {
+  gap: 8px;
 }
 .grow {
   flex: 1;
-  min-width: 180px;
+  min-width: 200px;
 }
 .seg {
   display: flex;
-  gap: 4px;
+  gap: 6px;
 }
-.seg .btn {
-  padding: 8px 10px;
+.shiny {
+  margin-left: auto;
 }
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.boss {
+  padding-left: 4px;
+}
+.boss-ico {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
 }
 .note {
-  padding: 0 20px 16px;
   margin: 0;
   display: flex;
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
+  font-size: var(--fs-sm);
 }
+.ug {
+  gap: 16px;
+}
+.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.guards {
+  gap: 4px 10px;
+}
+.guard {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-2);
+}
+.guard img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+.fwrap {
+  position: relative;
+}
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--yellow);
+  font-size: var(--fs-micro);
+}
+.fpop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: 640px;
+  padding: 14px 16px 12px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.5);
+}
+.fhead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 8px;
+}
+.fhead h4 {
+  margin: 0;
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+.fhead .check {
+  font-size: var(--fs-caption);
+}
+.fhead .link {
+  margin-left: auto;
+  font-size: var(--fs-micro);
+}
+.fgrid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.fgrid.rar {
+  grid-template-columns: repeat(4, 1fr);
+}
+.fgrid .chip {
+  height: 30px;
+  padding: 0 6px;
+  font-size: var(--fs-caption);
+}
+.fpop footer {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 2px solid var(--line);
+  font-size: var(--fs-caption);
+}
+.cnt {
+  margin-left: auto;
+  color: var(--muted);
+}
+.cnt b {
+  color: var(--text);
+}
+.fpop footer .btn {
+  height: 34px;
+}
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.link:hover:not(:disabled) {
+  color: var(--text);
+}
+.link:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 12px;
 }
 .card {
@@ -180,28 +501,29 @@ const tierOf = (t: number) => data.value?.tiers[t];
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 26px 10px 10px;
-  background: radial-gradient(circle at 50% 38%, #2d3a6a 0, var(--panel) 62%);
+  gap: 5px;
+  padding: 34px 8px 10px;
   border: 2px solid var(--line);
-  border-radius: 12px;
-  box-shadow: inset 0 -4px 0 #0004;
+  border-radius: var(--r-md);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
   transition:
-    transform 0.1s,
-    border-color 0.15s;
+    transform 0.08s,
+    border-color 0.12s;
 }
-.card:hover {
+.card:hover,
+.card:focus-visible {
   transform: translateY(-2px);
-  border-color: var(--line-2);
+  border-color: var(--line-hover);
+  outline: none;
 }
 .card img {
-  width: 84px;
-  height: 84px;
+  width: 88px;
+  height: 88px;
   object-fit: contain;
-  image-rendering: pixelated;
 }
 .card.missing img {
-  filter: grayscale(1) brightness(0.55);
+  filter: grayscale(1) brightness(0.5);
 }
 .card.missing {
   opacity: 0.55;
@@ -210,53 +532,60 @@ const tierOf = (t: number) => data.value?.tiers[t];
   position: absolute;
   top: 6px;
   left: 8px;
-  font-size: 0.8rem;
+  font-size: var(--fs-caption);
   color: var(--muted);
 }
 .rank {
   position: absolute;
-  top: 22px;
+  top: 24px;
   left: 8px;
-  color: var(--gold);
-  font-weight: 700;
-  text-shadow: 0 2px 0 #000;
+  font-family: var(--font-title);
+  font-size: var(--fs-body);
+  color: var(--yellow);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
 }
-.grade {
+.grades {
   position: absolute;
   top: 6px;
   right: 6px;
-  padding: 1px 7px;
-  border-radius: 7px;
-  color: #111;
-  font-weight: 700;
-  font-size: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
 }
-.grade small {
-  font-size: 0.72rem;
-  opacity: 0.75;
+.grade {
+  padding: 0 7px;
+  border-radius: var(--r-xs);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  line-height: 22px;
+  box-shadow: inset 0 -2px rgba(0, 0, 0, 0.2);
+}
+.grade.mine {
+  background: var(--sunken);
+  color: var(--green);
+  border: 2px solid;
+  font-size: var(--fs-caption);
+  line-height: 16px;
+  box-shadow: none;
 }
 .name {
-  font-size: 1rem;
+  font-weight: 400;
+  font-size: var(--fs-body);
   text-align: center;
+}
+.name .gold {
+  margin-right: 3px;
 }
 .types {
   display: flex;
   gap: 4px;
-  align-items: center;
   flex-wrap: wrap;
   justify-content: center;
 }
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid #0008;
-}
 .foot {
-  font-size: 0.8rem;
+  font-size: var(--fs-caption);
   color: var(--muted);
-}
-.foot b {
-  color: var(--green);
+  text-align: center;
 }
 </style>

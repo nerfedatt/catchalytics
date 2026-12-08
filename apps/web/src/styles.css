@@ -1,22 +1,49 @@
-/* Look and feel close to the game: dark navy panels, chunky pixel font, coloured headers, soft inner borders. */
+/*
+ * Arcade look, after the game's own design tokens: solid colours, hard pixel shadows (no blur),
+ * the Jersey pixel fonts, gradients only as subtle accents (rarity glow, progress bars).
+ */
 :root {
-  --bg: #0f1424;
-  --bg-2: #151b2e;
-  --panel: #1a2136;
-  --panel-2: #222a44;
-  --line: #2d3656;
-  --line-2: #3a4470;
-  --text: #eef1fa;
-  --muted: #8d96b5;
-  --red: #e4404c;
-  --red-2: #b92e3a;
-  --blue: #2f6fe0;
-  --blue-2: #2457b8;
-  --gold: #f5c518;
-  --green: #4fd36f;
-  --orange: #e98a1c;
-  --radius: 14px;
-  --font: 'Pixelify Sans', ui-monospace, monospace;
+  --bg: #141826;
+  --sunken: #10131f;
+  --panel: #1c2030;
+  --panel-2: #252a3d;
+  --panel-3: #2e3550;
+  --line: #333a52;
+  --line-hover: rgba(255, 255, 255, 0.3);
+  --text: #eef1f8;
+  --text-2: #c3c9d8;
+  --muted: #9aa3bb;
+  --ink: #1b1b22;
+  --red: #e3353b;
+  --red-dark: #a8202a;
+  --yellow: #ffcb05;
+  --blue: #3b6fe0;
+  --blue-dark: #2a52ad;
+  --green: #4cc96a;
+  --green-dark: #2f9e4f;
+  --orange: #ff8f4a;
+  --orange-dark: #c8642a;
+
+  --font: 'Jersey 10', system-ui, sans-serif;
+  --font-title: 'Jersey 15', system-ui, sans-serif;
+  --fs-micro: 14px;
+  --fs-caption: 16px;
+  --fs-sm: 18px;
+  --fs-body: 20px;
+  --fs-title-sm: 24px;
+  --fs-title: 30px;
+
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --control-h: 40px;
+  /* Hard, blur-free shadows: the pixel look. */
+  --px-drop: 0 4px 0 rgba(0, 0, 0, 0.45);
+  --px-press: inset 0 -3px 0 rgba(0, 0, 0, 0.3);
+  --ball-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='.035' stroke-width='4'%3E%3Ccircle cx='30' cy='30' r='18'/%3E%3Cpath d='M12 30h12M36 30h12'/%3E%3Ccircle cx='30' cy='30' r='5'/%3E%3Ccircle cx='90' cy='90' r='18'/%3E%3Cpath d='M72 90h12M96 90h12'/%3E%3Ccircle cx='90' cy='90' r='5'/%3E%3C/g%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' shape-rendering='crispEdges'%3E%3Cpath fill='%239aa3bb' d='M0 0h2v1h1v1h1v1h2V2h1V1h1V0h2v2H9v1H8v1H7v1H6v1H4V5H3V4H2V3H1V2H0z'/%3E%3C/svg%3E");
+  /* Pixel check mark (dark), for ticked boxes. */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6' shape-rendering='crispEdges' fill='%231b1b22'%3E%3Crect x='0' y='2' width='2' height='2'/%3E%3Crect x='1' y='3' width='2' height='2'/%3E%3Crect x='2' y='4' width='2' height='2'/%3E%3Crect x='3' y='3' width='2' height='2'/%3E%3Crect x='4' y='2' width='2' height='2'/%3E%3Crect x='5' y='1' width='2' height='2'/%3E%3Crect x='5' y='0' width='2' height='2'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -26,15 +53,21 @@
 html,
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--bg) var(--ball-pattern);
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: var(--fs-body);
+  line-height: 1.15;
+  -webkit-font-smoothing: none;
+  /* The pixel fonts have one weight: never fake a bold, it smears the pixels. */
+  font-synthesis: none;
+}
+b,
+strong,
+th {
+  font-weight: 400;
 }
 body {
-  background-image:
-    radial-gradient(circle at 20% 0%, #1b2547 0, transparent 45%), radial-gradient(circle at 90% 100%, #2a1631 0, transparent 40%);
-  background-attachment: fixed;
   min-height: 100vh;
 }
 a {
@@ -48,107 +81,291 @@ select {
   font-size: inherit;
   color: inherit;
 }
+img {
+  image-rendering: pixelated;
+}
+h1,
+h2,
+h3,
+.title {
+  font-family: var(--font-title);
+  font-weight: 400;
+  letter-spacing: 0.5px;
+}
 
+/* ---- Panels ---- */
 .panel {
   background: var(--panel);
   border: 2px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow:
-    inset 0 0 0 2px #0000002a,
-    0 6px 18px #0006;
+  border-radius: var(--r-md);
+  box-shadow: var(--px-drop);
 }
 .panel-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 20px;
-  border-radius: calc(var(--radius) - 2px) calc(var(--radius) - 2px) 0 0;
-  font-size: 1.6rem;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-shadow: 0 2px 0 #0007;
+  padding: 10px 18px;
+  border-radius: calc(var(--r-md) - 2px) calc(var(--r-md) - 2px) 0 0;
+  font-family: var(--font-title);
+  font-size: var(--fs-title);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: var(--px-press);
 }
 .panel-head.red {
-  background: linear-gradient(180deg, var(--red), var(--red-2));
+  background: var(--red);
 }
 .panel-head.blue {
-  background: linear-gradient(180deg, var(--blue), var(--blue-2));
+  background: var(--blue);
 }
 .panel-head.orange {
-  background: linear-gradient(180deg, var(--orange), #b4620c);
+  background: var(--orange);
+}
+.panel-head.green {
+  background: var(--green-dark);
 }
 .panel-head .aside {
   margin-left: auto;
-  font-size: 0.95rem;
-  font-weight: 500;
+  font-family: var(--font);
+  font-size: var(--fs-sm);
   opacity: 0.95;
 }
 .panel-body {
-  padding: 18px 20px;
+  padding: 16px 18px;
 }
 
+/* ---- Buttons and chips ---- */
 .btn {
-  background: var(--panel-2);
-  border: 2px solid var(--line-2);
-  border-radius: 10px;
-  padding: 8px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
   cursor: pointer;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  box-shadow: 0 3px 0 #0008;
+  box-shadow:
+    var(--px-press),
+    0 3px 0 rgba(0, 0, 0, 0.45);
   transition:
-    transform 0.05s,
-    background 0.15s;
+    transform 0.06s,
+    filter 0.12s;
 }
 .btn:hover {
-  background: #2a3354;
+  filter: brightness(1.12);
 }
 .btn:active {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 #0008;
+  box-shadow: var(--px-press);
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
 }
 .btn.primary {
   background: var(--red);
-  border-color: #ff7a84;
 }
-.btn.primary:hover {
-  background: #f04d59;
+.btn.blue {
+  background: var(--blue);
 }
 .btn.on {
-  background: var(--gold);
-  color: #2b2200;
-  border-color: #ffe27a;
+  background: var(--yellow);
+  color: var(--ink);
 }
 
-.input {
-  background: var(--bg-2);
-  border: 2px solid var(--line);
-  border-radius: 10px;
-  padding: 9px 12px;
-  outline: none;
-}
-.input:focus {
-  border-color: var(--blue);
-}
-
+/* Filter chips (the game's .chip): outlined pill, yellow when on, or coloured via --c. */
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #fff;
-  text-shadow: 0 1px 0 #0008;
-  box-shadow: inset 0 -2px 0 #0003;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
 }
+.chip:hover {
+  border-color: var(--line-hover);
+  color: var(--text);
+}
+.chip.on {
+  border-color: var(--yellow);
+  color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 12%, var(--panel-2));
+}
+/*
+ * Colour chips in the filter panel, as in the game: solid colour (types, regions) or outlined (rarities).
+ * With nothing picked in a group every chip is bright; once some are picked the rest dim (.dim) and picked ones get a yellow ring.
+ */
+.chip.solid,
+.chip.outline {
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.4);
+  transition:
+    opacity 0.12s,
+    filter 0.12s;
+}
+.chip.solid {
+  background: var(--c);
+  border-color: color-mix(in srgb, var(--c) 75%, #000);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.22);
+}
+.chip.outline {
+  background: var(--panel-2);
+  border-color: var(--c);
+  color: color-mix(in srgb, var(--c) 70%, #fff);
+}
+.chip.solid:hover,
+.chip.outline:hover {
+  border-color: #fff;
+  color: #fff;
+}
+.chip.dim {
+  opacity: 0.4;
+  filter: saturate(0.6);
+}
+.chip.dim:hover {
+  opacity: 0.75;
+}
+.chip.solid.on,
+.chip.outline.on {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+.chip.outline.on {
+  background: color-mix(in srgb, var(--c) 22%, var(--panel-2));
+  color: #fff;
+}
+.chip .ico {
+  font-size: var(--fs-micro);
+  color: var(--c);
+  text-shadow: none;
+}
+
+/* Type badge (the game's .type). */
+.type {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-micro);
+  line-height: 18px;
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 -2px rgba(0, 0, 0, 0.2);
+}
+
+/* ---- Inputs ---- */
+.input,
+.select {
+  height: var(--control-h);
+  padding: 0 12px;
+  background: var(--sunken);
+  border: 2px solid var(--line);
+  border-radius: var(--r-sm);
+  outline: none;
+  font-size: var(--fs-sm);
+}
+.input:focus,
+.select:focus {
+  border-color: var(--yellow);
+}
+.input::placeholder {
+  color: #6b7391;
+}
+.select {
+  appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 10px 6px;
+}
+.select option,
+.select optgroup {
+  background: var(--panel);
+  color: var(--text);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  user-select: none;
+}
+.check input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 2px solid var(--line-hover);
+  border-radius: 3px;
+  background: var(--sunken);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.check input:checked {
+  background: var(--yellow);
+  border-color: var(--yellow);
+}
+.check input:checked::after {
+  content: '';
+  width: 12px;
+  height: 10px;
+  background: var(--tick) no-repeat center / contain;
+}
+
+/* ---- Bars ---- */
+.bar {
+  height: 12px;
+  background: var(--sunken);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c, var(--green)) 75%, #fff) 0 30%, var(--c, var(--green)) 30%);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+
 .muted {
   color: var(--muted);
 }
 .gold {
-  color: var(--gold);
+  color: var(--yellow);
 }
 .grid {
   display: grid;
   gap: 14px;
+}
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--panel-3);
+  border: 3px solid var(--bg);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg);
 }

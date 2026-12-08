@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import pokeball from './assets/pokeball.svg';
+import TypeTooltip from './components/TypeTooltip.vue';
 import { useGameData } from './composables/gameData.ts';
 import { useSave } from './composables/save.ts';
 
@@ -18,16 +20,16 @@ const nav = [
 <template>
   <div class="shell">
     <aside class="side">
-      <div class="brand">
-        <span class="ball" />
+      <div class="brand panel">
+        <img :src="pokeball" alt="" class="logo" />
         <div>
-          <b>Catchalytics</b>
+          <b class="title">Catchalytics</b>
           <small>for Poke'Catch</small>
         </div>
       </div>
       <nav>
         <RouterLink v-for="n in nav" :key="n.to" :to="n.to" class="nav" :class="{ on: route.path === n.to }">
-          <span>{{ n.icon }}</span>{{ n.label }}
+          <span class="ico">{{ n.icon }}</span>{{ n.label }}
         </RouterLink>
       </nav>
       <footer class="muted">
@@ -38,13 +40,11 @@ const nav = [
 
     <main>
       <header class="top panel">
-        <div class="who">
-          <b
-            >{{ save?.trainer?.name ?? 'No save loaded' }}<span v-if="save?.trainer?.tag" class="muted">#{{ save.trainer.tag }}</span></b
-          >
-        </div>
+        <b class="who title">
+          {{ save?.trainer?.name ?? 'No save loaded' }}<span v-if="save?.trainer?.tag" class="muted">#{{ save.trainer.tag }}</span>
+        </b>
         <div v-if="save" class="pills">
-          <span class="pill">₽ {{ fmt(save.money) }}</span>
+          <span class="pill money">{{ fmt(save.money) }} ₽</span>
           <span class="pill" title="Rare Candies">🍬 {{ fmt(items['rare-candy']) }}</span>
           <span class="pill" title="Battle Points">BP {{ fmt(save.tower?.bp) }}</span>
           <span class="pill" title="Shards">💠 {{ fmt(items['event-shard']) }}</span>
@@ -54,16 +54,17 @@ const nav = [
       <RouterView v-else-if="data" />
       <p v-else class="muted">Loading game data…</p>
     </main>
+    <TypeTooltip />
   </div>
 </template>
 
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 250px 1fr;
   gap: 20px;
   padding: 20px;
-  max-width: 1600px;
+  max-width: 1680px;
   margin: 0 auto;
 }
 .side {
@@ -72,40 +73,25 @@ const nav = [
   align-self: start;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 .brand {
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 12px 14px;
-  background: var(--panel);
-  border: 2px solid var(--line);
-  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+.logo {
+  width: 40px;
+  height: 40px;
 }
 .brand b {
   display: block;
-  font-size: 1.3rem;
+  font-size: var(--fs-title-sm);
 }
 .brand small {
   color: var(--muted);
-}
-.ball {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, var(--red) 0 46%, #111 46% 54%, #f4f4f4 54%);
-  border: 3px solid #111;
-  box-shadow: inset 0 0 0 4px transparent;
-  position: relative;
-}
-.ball::after {
-  content: '';
-  position: absolute;
-  inset: 9px;
-  border-radius: 50%;
-  background: #f4f4f4;
-  border: 3px solid #111;
+  font-size: var(--fs-caption);
 }
 nav {
   display: flex;
@@ -116,24 +102,35 @@ nav {
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 12px 16px;
-  border-radius: 12px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: var(--r-md);
   background: var(--panel);
   border: 2px solid var(--line);
-  font-size: 1.15rem;
-  font-weight: 600;
+  font-family: var(--font-title);
+  font-size: var(--fs-title-sm);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
 }
 .nav:hover {
   background: var(--panel-2);
 }
 .nav.on {
-  background: linear-gradient(180deg, var(--red), var(--red-2));
-  border-color: #ff7a84;
-  box-shadow: 0 4px 0 #0008;
+  background: var(--red);
+  border-color: color-mix(in srgb, var(--red) 60%, #fff);
+  box-shadow:
+    var(--px-press),
+    0 3px 0 var(--red-dark);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.3);
+}
+.ico {
+  font-size: 18px;
 }
 footer {
-  font-size: 0.8rem;
+  font-size: var(--fs-caption);
   padding: 0 6px;
+}
+footer p {
+  margin: 6px 0;
 }
 main {
   display: flex;
@@ -145,22 +142,25 @@ main {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 18px;
+  padding: 10px 16px;
 }
-.who b {
-  font-size: 1.25rem;
+.who {
+  font-size: var(--fs-title-sm);
 }
 .pills {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .pill {
-  background: var(--bg-2);
+  background: var(--sunken);
   border: 2px solid var(--line);
-  border-radius: 10px;
-  padding: 6px 12px;
-  font-weight: 600;
+  border-radius: var(--r-sm);
+  padding: 4px 12px;
+  font-size: var(--fs-body);
+}
+.pill.money {
+  color: var(--yellow);
 }
 .err {
   color: #ff8a93;

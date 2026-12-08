@@ -6,6 +6,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.1 "Kalos", build `app.d013573e60`
+
+### Changed
+
+- Scoring uses the game's own move choice: runtime learnsets (pre-evolution moves included) run through the game's builder at extraction, battle power (signature moves, multi-hit), accuracy from power (`ACC_CURVE`), clamped type effectiveness. Moves are level-aware, so your copy's grade uses the moves it knows at its level.
+- New arcade look after the game's design: Jersey pixel fonts, solid colours, hard pixel shadows, rarity glow on cards, region colours, pixel Poké Ball favicon.
+- Rankings: game-style filter panel (several types with OR/AND, regions, rarities with icons; unpicked chips dim once a group has a pick), one shiny toggle, Underground and Pokéblock-boss pickers, your grade under the species grade.
+- Game-style dropdowns everywhere (sections, check on the current choice, sprites in the team picker); more sort keys with a descending/ascending switch.
+- Light type and region colours (Ice, Steel, Electric…) use a deeper tone so white text stays readable; no faked bold on the pixel fonts; pill-shaped progress bars.
+- Dashboard checklist: cards with a pixel tick instead of crossed-out text. Removed the "Elite wins today" line (Elite has no daily limit).
+
+### Fixed
+
+- Pokémon away on an Underground expedition count as owned again (the game moves them out of the PC while the run lasts).
+- Underground: removed the +30% stat bonus for theme-type Pokémon. The game dropped it in v0.4.82.
+
+### Added
+
+- Underground scoring against the real foes: the wild pool (by regions finished) and the guards (Sinnoh top-10 BST, ×2 stats, the floor's higher rank), using the game's own matchup value (`Tn`). Floor and region settings on the page.
+- Underground team check: guard-by-guard results at floors 100 and 150, a start-floor hint, and a run estimate (Monte Carlo with our own random numbers).
+- Core `battle.ts` (the game's damage, move choice, battle HP, auto-switch fights) and `underground.ts` (floor levels, ranks, guards, runs).
+- Pokémon detail view: stats (base, Lv100, yours), every damaging move it learns (main and yours marked), grades in every matchup, per-opponent breakdown. The header stays fixed while the body scrolls.
+- Type tooltip on hover (attacking and defending multipliers), as in the game.
+
 ## [0.1.0] - 2026-12-08
 
 **Game:** v0.6.1 "Kalos", build `app.d013573e60`
