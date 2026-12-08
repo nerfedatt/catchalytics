@@ -96,7 +96,8 @@ const name = (id: number) => data.value?.species.find((s) => s.id === id)?.name 
         <p class="hint">
           Start floor: <b class="gold">{{ result.floor }}</b>
           <span class="muted">
-            · 150 when it beats every rank II guard, 100 when it beats every rank I guard, else 75 (first guard at 80, rank 0).</span
+            · 150 when it survives every rank II guard at least half the time, 100 the same with rank I guards, else 75 (first guard at 80,
+            rank 0).</span
           >
         </p>
         <div class="guards">
@@ -107,7 +108,9 @@ const name = (id: number) => data.value?.species.find((s) => s.id === id)?.name 
             <div v-for="g in result.checks[f]" :key="g.id" class="g" :class="{ lost: !g.won }">
               <img :src="spriteUrl(g.id)" alt="" />
               <span>{{ name(g.id) }}</span>
-              <b>{{ g.won ? `✓ ${Math.round(g.hpLeft * 100)}% HP left` : '✗ loses' }}</b>
+              <b :title="g.winRate ? `${Math.round(g.hpLeft * 100)}% team HP left on average when it survives` : ''"
+                >{{ g.won ? '✓' : '✗' }} survives {{ Math.round(g.winRate * 100) }}%</b
+              >
             </div>
           </div>
           <div class="gcol">
@@ -119,7 +122,7 @@ const name = (id: number) => data.value?.species.find((s) => s.id === id)?.name 
             </div>
             <p class="muted note">
               Our own simulation (not the game's draws): random wild foes and guards, camps (full heal) before every guard and 17% of
-              floors, 1v1 fights with auto-switch, expected damage. Statuses aren't simulated.
+              floors, 1v1 fights with auto-switch, turn by turn with misses, crits, rolls and statuses (kept between fights until a camp).
             </p>
           </div>
         </div>

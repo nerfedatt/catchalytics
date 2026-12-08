@@ -24,6 +24,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Added
 
+- Statuses in the Underground scoring, from the game's battle code: status moves (used 30% of the time when they can land), status effects of damaging moves, burn and poison damage, paralysis, sleep, freeze, confusion and their stat cuts. Rankings use an expected-value model; the team check now simulates fights turn by turn (misses, crits, rolls, statuses) and shows how often the team survives each guard.
+- Status moves and status effects in the Pokémon detail move list.
+
 - Underground scoring against the real foes: the wild pool (by regions finished) and the guards (Sinnoh top-10 BST, ×2 stats, the floor's higher rank), using the game's own matchup value (`Tn`). Floor and region settings on the page.
 - Underground team check: guard-by-guard results at floors 100 and 150, a start-floor hint, and a run estimate (Monte Carlo with our own random numbers).
 - Core `battle.ts` (the game's damage, move choice, battle HP, auto-switch fights) and `underground.ts` (floor levels, ranks, guards, runs).

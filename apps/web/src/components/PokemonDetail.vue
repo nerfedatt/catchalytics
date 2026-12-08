@@ -55,9 +55,9 @@ const statsMine = computed(() => (mineCtx.value ? battleStats(base.value, mineCt
 const mainMove = computed(() => gameMove(d.value, props.species, 100));
 const myMove = computed(() => (props.mine ? gameMove(d.value, props.species, props.mine.level) : null));
 const move = (k: string | null) => (k ? d.value.moves[k] : null);
-/** Every damaging move it learns (the game's runtime learnset, pre-evolution moves included), by level. */
+/** Every move it learns that the game uses in battle (runtime learnset, pre-evolution moves included), by level. */
 const moves = computed(() =>
-  props.species.learn
+  [...props.species.learn, ...(props.species.learnStatus ?? [])]
     .map(([lv, k]) => ({ lv, k, m: d.value.moves[k] }))
     .filter((x) => x.m)
     .sort((a, b) => a.lv - b.lv || a.m.name.localeCompare(b.m.name)),
@@ -66,7 +66,9 @@ const moves = computed(() =>
 const duels = computed(() => {
   const list = (sel.value.mine ?? sel.value).detail.perFoe;
   if (!list.length || list[0].foeId == null) return null;
-  const byTn = (a: { tn?: number }, b: { tn?: number }) => (a.tn ?? 0) - (b.tn ?? 0);
+  // Hardest first: the foe KOs me fastest relative to how fast I KO it (statuses included).
+  const edge = (f: { kill?: number; die?: number }) => Math.log((f.die ?? 1) / (f.kill ?? 1));
+  const byTn = (a: { kill?: number; die?: number }, b: { kill?: number; die?: number }) => edge(a) - edge(b);
   return [
     ...list.filter((f) => f.guard).sort(byTn),
     ...list
@@ -75,6 +77,16 @@ const duels = computed(() => {
       .slice(0, 10),
   ];
 });
+const FX_TAGS: Record<string, string> = {
+  burn: 'BRN',
+  poison: 'PSN',
+  paralysis: 'PAR',
+  sleep: 'SLP',
+  freeze: 'FRZ',
+  confusion: 'CNF',
+  tri: 'TRI',
+};
+const FX_NAMES: Record<string, string> = { tri: 'burn, paralysis or freeze' };
 const spName = (id: number) => d.value.species.find((s) => s.id === id)?.name ?? String(id);
 const pct = (n: number, max: number) => `${Math.min(100, (100 * n) / max)}%`;
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -151,7 +163,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <p v-else class="muted">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
 
           <h3>
-            Moves <small class="muted">{{ moves.length }} damaging · main at Lv100<template v-if="mine"> · yours</template></small>
+            Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="mine"> · yours</template></small>
           </h3>
           <div class="moves">
             <div class="mvrow mhead muted"><span>Lv</span><span>Move</span><span>Pow</span><span>Acc</span><span>Cat</span></div>
@@ -164,12 +176,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               <span class="muted">{{ x.lv || '–' }}</span>
               <span class="mvname"
                 ><TypeChip :type="x.m.type" /><span>{{ x.m.name }}</span
+                ><span v-if="x.m.fx" class="fx" :title="`${x.m.fx[1]}% ${FX_NAMES[x.m.fx[0]] ?? x.m.fx[0]}`">{{
+                  FX_TAGS[x.m.fx[0]] ?? x.m.fx[0]
+                }}</span
                 ><span v-if="x.k === mainMove" class="mtag">Main</span
                 ><span v-if="mine && x.k === myMove && myMove !== mainMove" class="mtag yours">Yours</span></span
               >
-              <span>{{ x.m.power }}</span>
+              <span>{{ x.m.power || '–' }}</span>
               <span>{{ x.m.acc }}%</span>
-              <span class="muted">{{ x.m.cat === 'phys' ? 'Phys' : 'Spec' }}</span>
+              <span class="muted">{{ x.m.cat === 'phys' ? 'Phys' : x.m.cat === 'spec' ? 'Spec' : 'Stat' }}</span>
             </div>
             <p v-if="!moves.length" class="muted">None</p>
           </div>
@@ -198,7 +213,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <h3>{{ sel.matchup.label }} <small class="muted">per opponent</small></h3>
           <div v-if="duels" class="foes">
             <div class="drow fhead muted"><span>Opponent</span><span>Your move</span><span>KO in</span><span>Faints in</span></div>
-            <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.tn ?? 0) < 0 }">
+            <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.die ?? 0) < (f.kill ?? 0) }">
               <span class="dfoe"
                 ><img :src="spriteUrl(f.foeId!)" alt="" /><span>{{ spName(f.foeId!) }}</span
                 ><b v-if="f.guard" class="gbadge">Guard</b></span
@@ -220,7 +235,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           </div>
           <p v-if="duels" class="muted note">
             {{ sel.mine ? 'Your copy' : 'Lv100, rank 0' }} at floor {{ sel.matchup.floor }}: every guard, then the 10 hardest wild foes.
-            Hits needed to KO each other from full HP (the game's own matchup estimate, which its auto-switch uses); red when the foe wins.
+            Rounds needed to KO each other from full HP, statuses included (both sides' status moves and status effects, expected value);
+            red when the foe KOs first.
           </p>
           <p v-else class="muted note">
             {{ sel.mine ? 'Your copy.' : 'Lv100, rank 0.' }} Hit: expected damage value of the move the game picks against that opponent.
@@ -390,6 +406,15 @@ h4 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.fx {
+  flex: none;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line-hover);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  line-height: 14px;
 }
 .mtag {
   flex: none;
