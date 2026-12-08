@@ -24,6 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Added
 
+- "Scorer (Ref)" page: the old PokeCatch Scorer's grades (Overall with selectable modes, Bosses, Underground, Tower, League, Giant Chasm Carry), re-ranked in our style with owned/missing, shiny, type, rarity and search filters, per-boss, per-biome and per-trainer columns with the best teams, and a per-fight breakdown. `npm run scorer` pulls its data into `data/` (not committed); state lives in the URL.
 - Statuses in the Underground scoring, from the game's battle code: status moves (used 30% of the time when they can land), status effects of damaging moves, burn and poison damage, paralysis, sleep, freeze, confusion and their stat cuts. Rankings use an expected-value model; the team check now simulates fights turn by turn (misses, crits, rolls, statuses) and shows how often the team survives each guard.
 - Status moves and status effects in the Pokémon detail move list.
 - Rankings state lives in the URL (matchup, shiny, search, types and AND, regions, rarities, owned/missing, sort and direction, Underground floor and regions): it survives reloads and back/forward, and links can be shared.

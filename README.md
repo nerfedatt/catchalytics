@@ -22,6 +22,7 @@ Requires Node.js 23.6 or newer.
 npm install
 npm run extract        # download and extract the current game data into data/
 npm run save:export    # optional: copy your save from Edge/Chrome into private/save.json
+npm run scorer         # optional: pull the old PokeCatch Scorer's grades for the "Scorer (Ref)" page
 npm run dev            # open the dashboard
 ```
 

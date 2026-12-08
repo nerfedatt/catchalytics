@@ -14,6 +14,7 @@ const items = computed(() => save.value?.items ?? {});
 const nav = [
   { to: '/', label: 'Dashboard', icon: '🏠' },
   { to: '/rankings', label: 'Rankings', icon: '🏆' },
+  { to: '/scorer', label: 'Scorer (Ref)', icon: '📜' },
 ];
 </script>
 
