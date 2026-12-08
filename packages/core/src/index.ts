@@ -5,3 +5,5 @@ export * from './typechart.ts';
 export * from './rarity.ts';
 export * from './scoring.ts';
 export * from './save.ts';
+export * from './battle.ts';
+export * from './underground.ts';

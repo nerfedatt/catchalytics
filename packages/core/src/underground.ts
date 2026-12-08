@@ -1,0 +1,193 @@
+// Underground foes and runs, after the game's own rules (CONFIG.UNDERGROUND, functions `ce`, `W`, `ie`, `O`, `Te`).
+// - Every floor has a wild fight (from floor 250 up to 2 extra), every 10th floor a camp (full heal and revive) then a guard.
+// - Guards: the theme's 10 highest-BST Sinnoh species, all stats ×2, at the floor's higher foe rank.
+// - Wild foes: the theme's pool over the regions you've finished. Foe level min(100, 30 + 0.7·(floor−1)).
+// - A run ends when all 3 faint. There's no stat bonus for your theme-type Pokémon (removed in v0.4.82).
+import { fight, fighter, type Fighter, type Member } from './battle.ts';
+import type { GameData, Species, Theme } from './types.ts';
+
+export interface FoeSpec {
+  id: number;
+  level: number;
+  /** Rank; fractional for wild foes (the expected rank on that floor). */
+  rank: number;
+  statMult: number;
+  guard: boolean;
+  /** Share in a matchup score. */
+  weight: number;
+}
+
+const ug = (d: GameData) => d.rules.underground;
+
+export const foeLevel = (d: GameData, floor: number): number => Math.min(100, Math.round(ug(d).lv0 + (floor - 1) * ug(d).step));
+
+/** The floor's foe ranks (`ie`): wild foes are `high` with probability `p`, else `low`; guards are always `high`. */
+export function foeRanks(d: GameData, floor: number): { low: number; high: number; p: number } {
+  const r = ug(d).ranks;
+  if (floor < r.from) return { low: 0, high: 0, p: 1 };
+  const x = (floor - r.from) / r.every;
+  if (x >= r.max) return { low: r.max, high: r.max, p: 1 };
+  const high = Math.floor(x) + 1;
+  return { low: high - 1, high, p: x % 1 };
+}
+
+/** Floor strength (`O`): ×1 until every rank is reached, then +`after` per floor. */
+export const floorMult = (d: GameData, floor: number): number => {
+  const r = ug(d).ranks;
+  return 1 + Math.max(0, floor - (r.from + r.max * r.every)) * r.after;
+};
+
+export const themeOf = (d: GameData, key: string): Theme | undefined => d.rules.themes.find((t) => t.key === key);
+
+/** Wild pool for the regions you've finished: the highest bound not above `dexMax` (the game uses at least 151). */
+export function wildPool(theme: Theme, dexMax: number): number[] {
+  const bounds = Object.keys(theme.wild)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const b = bounds.filter((x) => x <= Math.max(151, dexMax)).pop() ?? bounds[0];
+  const pool = theme.wild[b] ?? [];
+  return pool.length ? pool : theme.guards;
+}
+
+/** How much guards weigh in a species' Underground score. Guards decide where runs end, so they count for half. */
+export const GUARD_SHARE = 0.5;
+
+/** The foes a Pokémon meets around one floor, weighted: wild foes (expected rank) and that floor's guards. */
+export function undergroundFoes(d: GameData, theme: Theme, floor: number, dexMax: number, guardShare = GUARD_SHARE): FoeSpec[] {
+  const level = foeLevel(d, floor),
+    rk = foeRanks(d, floor),
+    mult = floorMult(d, floor);
+  const wild = wildPool(theme, dexMax),
+    guards = theme.guards;
+  const ws = guards.length ? 1 - guardShare : 1;
+  return [
+    ...wild.map((id) => ({ id, level, rank: rk.low + rk.p * (rk.high - rk.low), statMult: mult, guard: false, weight: ws / wild.length })),
+    ...guards.map((id) => ({
+      id,
+      level,
+      rank: rk.high,
+      statMult: mult * ug(d).guardMult,
+      guard: true,
+      weight: guardShare / guards.length,
+    })),
+  ];
+}
+
+export function foeFighter(d: GameData, sp: Species, spec: Pick<FoeSpec, 'level' | 'rank' | 'statMult'>): Fighter {
+  return fighter(d, sp, { level: spec.level, rank: spec.rank, shinyBonus: 0, statMult: spec.statMult });
+}
+
+const trainerDamage = (d: GameData) => d.rules.battle.enemyDamage.trainer ?? 0.9;
+
+export interface GuardResult {
+  id: number;
+  won: boolean;
+  /** Team battle HP left after the fight, as a share of full HP. */
+  hpLeft: number;
+}
+
+/** Your team (full HP, as after the camp before every guard) against each guard of the theme on `floor`. */
+export function guardCheck(d: GameData, team: Fighter[], theme: Theme, floor: number): GuardResult[] {
+  const byId = new Map(d.species.map((s) => [s.id, s]));
+  const rk = foeRanks(d, floor);
+  const full = team.reduce((s, f) => s + f.hp, 0);
+  return theme.guards.map((id) => {
+    const foe = foeFighter(d, byId.get(id)!, { level: foeLevel(d, floor), rank: rk.high, statMult: floorMult(d, floor) * ug(d).guardMult });
+    const members: Member[] = team.map((f) => ({ f, hp: f.hp }));
+    const r = fight(d, members, foe, trainerDamage(d));
+    return { id, won: r.won, hpLeft: members.reduce((s, m) => s + Math.max(0, m.hp), 0) / full };
+  });
+}
+
+/** Small seeded PRNG for our own estimates (never the game's seed: we don't predict its draws). */
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface RunEstimate {
+  start: number;
+  /** Share of runs that clear the start floor's guard. */
+  firstGuard: number;
+  /** Floors reached: 25th, 50th and 75th percentile over the simulated runs. */
+  p25: number;
+  median: number;
+  p75: number;
+}
+
+/**
+ * Monte Carlo of whole runs from `start` (our own random foes, camps and ranks; expected damage per hit).
+ * Camps: one before every guard plus a 17% chance per floor (CONFIG.UNDERGROUND.CAMP), each a full heal.
+ */
+export function estimateRun(
+  d: GameData,
+  team: Fighter[],
+  theme: Theme,
+  start: number,
+  dexMax: number,
+  runs = 120,
+  maxFloor = 400,
+): RunEstimate {
+  const byId = new Map(d.species.map((s) => [s.id, s]));
+  const wild = wildPool(theme, dexMax).map((id) => byId.get(id)!);
+  const guards = theme.guards.map((id) => byId.get(id)!);
+  const rand = mulberry32(start * 7919 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
+  const camp = 0.17,
+    extra = { from: 250, to: 400, max: 2 };
+  const ends: number[] = [];
+  let firstOk = 0;
+  const foeCache = new Map<string, Fighter>();
+  const foeAt = (sp: Species, floor: number, rank: number, mult: number) => {
+    const key = `${sp.id}|${foeLevel(d, floor)}|${rank}|${mult}`;
+    let f = foeCache.get(key);
+    if (!f) foeCache.set(key, (f = foeFighter(d, sp, { level: foeLevel(d, floor), rank, statMult: mult })));
+    return f;
+  };
+  for (let r = 0; r < runs; r++) {
+    const members: Member[] = team.map((f) => ({ f, hp: f.hp }));
+    const heal = () => members.forEach((m) => (m.hp = m.f.hp));
+    let floor = start,
+      alive = true;
+    for (; floor <= maxFloor && alive; floor++) {
+      const rk = foeRanks(d, floor),
+        mult = floorMult(d, floor);
+      const wildRank = rand() < rk.p ? rk.high : rk.low;
+      const nWild = 1 + (floor > extra.from ? Math.floor(extra.max * Math.min(1, (floor - extra.from) / (extra.to - extra.from))) : 0);
+      for (let i = 0; i < nWild && alive; i++) {
+        alive = fight(d, members, foeAt(wild[Math.floor(rand() * wild.length)], floor, wildRank, mult), trainerDamage(d)).won;
+      }
+      if (!alive) break;
+      if (rand() < camp) heal();
+      if (floor % ug(d).guardEvery === 0) {
+        heal();
+        alive = fight(
+          d,
+          members,
+          foeAt(guards[Math.floor(rand() * guards.length)], floor, rk.high, mult * ug(d).guardMult),
+          trainerDamage(d),
+        ).won;
+        if (floor === start && alive) firstOk++;
+      }
+    }
+    ends.push(Math.min(floor, maxFloor));
+  }
+  ends.sort((a, b) => a - b);
+  const q = (p: number) => ends[Math.min(ends.length - 1, Math.floor(p * ends.length))];
+  return { start, firstGuard: start % ug(d).guardEvery === 0 ? firstOk / runs : 1, p25: q(0.25), median: q(0.5), p75: q(0.75) };
+}
+
+/**
+ * Start-floor hint: the highest start floor whose own guard the team beats in every case (from full HP, after the camp),
+ * checked at 150 (rank II guards) and 100 (rank I); otherwise 75, whose first guard is at 80 (rank 0).
+ */
+export function startFloorHint(d: GameData, team: Fighter[], theme: Theme): { floor: number; checks: Record<number, GuardResult[]> } {
+  const checks: Record<number, GuardResult[]> = {};
+  for (const f of [150, 100, 80]) checks[f] = guardCheck(d, team, theme, f);
+  const floor = checks[150].every((g) => g.won) ? 150 : checks[100].every((g) => g.won) ? 100 : 75;
+  return { floor, checks };
+}

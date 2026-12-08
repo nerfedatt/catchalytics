@@ -1,13 +1,13 @@
 import type { RegionKey } from './types.ts';
 
-/** National dex ranges per region, in game order. */
-export const REGIONS: { key: RegionKey; name: string; from: number; to: number }[] = [
-  { key: 'kanto', name: 'Kanto', from: 1, to: 151 },
-  { key: 'johto', name: 'Johto', from: 152, to: 251 },
-  { key: 'hoenn', name: 'Hoenn', from: 252, to: 386 },
-  { key: 'sinnoh', name: 'Sinnoh', from: 387, to: 493 },
-  { key: 'unova', name: 'Unova', from: 494, to: 649 },
-  { key: 'kalos', name: 'Kalos', from: 650, to: 721 },
+/** National dex ranges per region, in game order. Colours are the game's own (REGIONS[].color). */
+export const REGIONS: { key: RegionKey; name: string; from: number; to: number; color: string }[] = [
+  { key: 'kanto', name: 'Kanto', from: 1, to: 151, color: '#e3353b' },
+  { key: 'johto', name: 'Johto', from: 152, to: 251, color: '#c9a227' },
+  { key: 'hoenn', name: 'Hoenn', from: 252, to: 386, color: '#2f9e6e' },
+  { key: 'sinnoh', name: 'Sinnoh', from: 387, to: 493, color: '#6f7fd8' },
+  { key: 'unova', name: 'Unova', from: 494, to: 649, color: '#4a5260' },
+  { key: 'kalos', name: 'Kalos', from: 650, to: 721, color: '#3b6fe0' },
 ];
 
 export function regionOf(id: number): RegionKey {

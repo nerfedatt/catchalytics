@@ -10,6 +10,8 @@ export interface StatContext {
   shinyBonus: number;
   /** Per-stat taste multipliers (1 = neutral). HP is never affected. */
   taste?: Partial<Record<StatKey, number>>;
+  /** Extra multiplier on every stat, HP included (Underground floors and guards: `statMult`). */
+  statMult?: number;
 }
 
 export const DEFAULT_CONTEXT: StatContext = { level: 100, rank: 0, shinyBonus: 0 };
@@ -17,7 +19,7 @@ export const DEFAULT_CONTEXT: StatContext = { level: 100, rank: 0, shinyBonus: 0
 /** Same formula as the game: floor((floor(2·base·L/100) + 5) · mult · taste), HP gets +L+10 and no taste. */
 export function battleStats(base: Stats, ctx: StatContext, rankStat = 1.15): Stats {
   const L = Math.min(100, ctx.level);
-  const mult = (1 + ctx.shinyBonus) * rankStat ** ctx.rank;
+  const mult = (1 + ctx.shinyBonus) * (ctx.statMult ?? 1) * rankStat ** ctx.rank;
   const out = {} as Stats;
   for (const k of STAT_KEYS) {
     const core = Math.floor((2 * base[k] * L) / 100);
