@@ -7,6 +7,7 @@
   "scripts": {
     "extract": "node src/extract.ts",
     "save:export": "node src/export-save.ts",
+    "scorer": "node src/scorer.ts",
     "today": "node src/today.ts",
     "tonight": "node src/tonight.ts",
     "typecheck": "tsc -p tsconfig.json"

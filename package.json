@@ -11,6 +11,7 @@
   "scripts": {
     "extract": "npm run extract -w @pokecatch/cli",
     "save:export": "npm run save:export -w @pokecatch/cli",
+    "scorer": "npm run scorer -w @pokecatch/cli --",
     "dev": "npm run dev -w @pokecatch/web",
     "build": "npm run build -w @pokecatch/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
