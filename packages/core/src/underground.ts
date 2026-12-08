@@ -3,7 +3,8 @@
 // - Guards: the theme's 10 highest-BST Sinnoh species, all stats ×2, at the floor's higher foe rank.
 // - Wild foes: the theme's pool over the regions you've finished. Foe level min(100, 30 + 0.7·(floor−1)).
 // - A run ends when all 3 faint. There's no stat bonus for your theme-type Pokémon (removed in v0.4.82).
-import { fight, fighter, type Fighter, type Member } from './battle.ts';
+// - Fights are simulated turn by turn with statuses (battle.ts `simFight`), with our own random numbers.
+import { cleanStatus, fighter, simFight, type Fighter, type Member } from './battle.ts';
 import type { GameData, Species, Theme } from './types.ts';
 
 export interface FoeSpec {
@@ -81,26 +82,40 @@ const trainerDamage = (d: GameData) => d.rules.battle.enemyDamage.trainer ?? 0.9
 
 export interface GuardResult {
   id: number;
+  /** Survives this guard in at least half the simulated fights. */
   won: boolean;
-  /** Team battle HP left after the fight, as a share of full HP. */
+  /** Share of simulated fights the team survives. */
+  winRate: number;
+  /** Mean team battle HP left after the fights it survives, as a share of full HP. */
   hpLeft: number;
 }
 
-/** Your team (full HP, as after the camp before every guard) against each guard of the theme on `floor`. */
-export function guardCheck(d: GameData, team: Fighter[], theme: Theme, floor: number): GuardResult[] {
+/** Simulated fights per guard in a guard check. */
+export const GUARD_SIMS = 200;
+
+/** Your team (full HP and no status, as after the camp before every guard) against each guard of the theme on `floor`. */
+export function guardCheck(d: GameData, team: Fighter[], theme: Theme, floor: number, sims = GUARD_SIMS): GuardResult[] {
   const byId = new Map(d.species.map((s) => [s.id, s]));
   const rk = foeRanks(d, floor);
   const full = team.reduce((s, f) => s + f.hp, 0);
+  const rand = mulberry32(floor * 104729 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
   return theme.guards.map((id) => {
     const foe = foeFighter(d, byId.get(id)!, { level: foeLevel(d, floor), rank: rk.high, statMult: floorMult(d, floor) * ug(d).guardMult });
-    const members: Member[] = team.map((f) => ({ f, hp: f.hp }));
-    const r = fight(d, members, foe, trainerDamage(d));
-    return { id, won: r.won, hpLeft: members.reduce((s, m) => s + Math.max(0, m.hp), 0) / full };
+    let wins = 0,
+      left = 0;
+    for (let i = 0; i < sims; i++) {
+      const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
+      if (simFight(d, members, foe, trainerDamage(d), rand).survived) {
+        wins++;
+        left += members.reduce((s, m) => s + Math.max(0, m.hp), 0) / full;
+      }
+    }
+    return { id, won: wins / sims >= 0.5, winRate: wins / sims, hpLeft: wins ? left / wins : 0 };
   });
 }
 
 /** Small seeded PRNG for our own estimates (never the game's seed: we don't predict its draws). */
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;
@@ -121,7 +136,7 @@ export interface RunEstimate {
 }
 
 /**
- * Monte Carlo of whole runs from `start` (our own random foes, camps and ranks; expected damage per hit).
+ * Monte Carlo of whole runs from `start` (our own random foes, camps, ranks and fights with statuses).
  * Camps: one before every guard plus a 17% chance per floor (CONFIG.UNDERGROUND.CAMP), each a full heal.
  */
 export function estimateRun(
@@ -149,8 +164,12 @@ export function estimateRun(
     return f;
   };
   for (let r = 0; r < runs; r++) {
-    const members: Member[] = team.map((f) => ({ f, hp: f.hp }));
-    const heal = () => members.forEach((m) => (m.hp = m.f.hp));
+    const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
+    const heal = () =>
+      members.forEach((m) => {
+        m.hp = m.f.hp;
+        m.st = cleanStatus();
+      });
     let floor = start,
       alive = true;
     for (; floor <= maxFloor && alive; floor++) {
@@ -159,18 +178,19 @@ export function estimateRun(
       const wildRank = rand() < rk.p ? rk.high : rk.low;
       const nWild = 1 + (floor > extra.from ? Math.floor(extra.max * Math.min(1, (floor - extra.from) / (extra.to - extra.from))) : 0);
       for (let i = 0; i < nWild && alive; i++) {
-        alive = fight(d, members, foeAt(wild[Math.floor(rand() * wild.length)], floor, wildRank, mult), trainerDamage(d)).won;
+        alive = simFight(d, members, foeAt(wild[Math.floor(rand() * wild.length)], floor, wildRank, mult), trainerDamage(d), rand).survived;
       }
       if (!alive) break;
       if (rand() < camp) heal();
       if (floor % ug(d).guardEvery === 0) {
         heal();
-        alive = fight(
+        alive = simFight(
           d,
           members,
           foeAt(guards[Math.floor(rand() * guards.length)], floor, rk.high, mult * ug(d).guardMult),
           trainerDamage(d),
-        ).won;
+          rand,
+        ).survived;
         if (floor === start && alive) firstOk++;
       }
     }
@@ -182,7 +202,7 @@ export function estimateRun(
 }
 
 /**
- * Start-floor hint: the highest start floor whose own guard the team beats in every case (from full HP, after the camp),
+ * Start-floor hint: the highest start floor whose guards the team each survives at least half the time (from full HP, after the camp),
  * checked at 150 (rank II guards) and 100 (rank I); otherwise 75, whose first guard is at 80 (rank 0).
  */
 export function startFloorHint(d: GameData, team: Fighter[], theme: Theme): { floor: number; checks: Record<number, GuardResult[]> } {

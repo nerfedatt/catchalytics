@@ -12,6 +12,11 @@ export interface Move {
   /** In the slim file: the game's accuracy, which comes from power (CONFIG.ACC_CURVE). */
   acc: number;
   cat: 'phys' | 'spec' | 'status';
+  /**
+   * Status effect (STATUS.MOVES): [status, chance %]. Damaging moves: the secondary effect, chance already capped
+   * (STATUS.capOf). Status moves: the chance they land, min(accuracy, cap). `tri` picks burn, paralysis or freeze.
+   */
+  fx?: [string, number];
 }
 
 /** One species as the game's POKEDEX stores it (only the fields we use). */
@@ -54,6 +59,8 @@ export interface Species {
   final: boolean;
   /** Damaging moves from the game's runtime learnset (pre-evolution moves included): [level, move], by level, up to Lv100. */
   learn: [number, string][];
+  /** Status moves it learns that the game can use in battle (STATUS.MOVES, no power): [level, move]. */
+  learnStatus?: [number, string][];
 }
 
 export interface Theme {
@@ -91,6 +98,31 @@ export interface BattleRules {
   hpBoost: number;
 }
 
+/** Status rules (CONFIG.STATUS_FX, STATUS_RESIST and friends, STATUS module), see core/status.ts. */
+export interface StatusRules {
+  /** Stat cut while afflicted: status → [stat, multiplier]. */
+  stat: Record<string, [StatKey, number]>;
+  /** Burn and poison: 1/`dotDiv` of max HP per own action, for `dotTurns` actions. */
+  dotTurns: number;
+  dotDiv: number;
+  /** Paralysis lasts this many own actions. */
+  paraTurns: number;
+  /** Chance to use a status move instead of attacking, when one can land. */
+  moveChance: number;
+  fullPara: number;
+  thaw: number;
+  confSelfHit: number;
+  /** Sleep, freeze and paralysis land less each time in one battle: chance × max(floor, step^n). */
+  resist: { step: number; floor: number; on: string[] };
+  /** Types immune to each status. */
+  immune: Record<string, TypeKey[]>;
+  critChance: number;
+  critMult: number;
+  /** Rounds without damage before the fight ends without a KO (CONFIG.STALL_ROUNDS), and the hard cap. */
+  stallRounds: number;
+  maxRounds: number;
+}
+
 export interface BlocBoss {
   id: number;
   moves: string[];
@@ -117,5 +149,6 @@ export interface GameData {
     typeEffMax: number;
     underground: UndergroundRules;
     battle: BattleRules;
+    status?: StatusRules;
   };
 }

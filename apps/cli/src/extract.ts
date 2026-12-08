@@ -90,6 +90,12 @@ const species = POKEDEX.map((p) => {
     .filter(([lv, m]) => lv <= maxLevel && MOVES[m] && !blacklist.has(m) && power(m) > 0 && !seen.has(m) && seen.add(m))
     .map(([lv, m]): [number, string] => [lv, m]);
   learn.forEach(([, m]) => usedMoves.add(m));
+  // Status moves the battle engine can pick (`qo`): no power, listed in STATUS.MOVES. The game doesn't blacklist these.
+  const seenSt = new Set<string>();
+  const learnStatus = (LEARN.get(p.id) ?? p.learn)
+    .filter(([lv, m]) => lv <= maxLevel && MOVES[m] && power(m) <= 0 && STATUS?.MOVES?.[m] && !seenSt.has(m) && seenSt.add(m))
+    .map(([lv, m]): [number, string] => [lv, m]);
+  learnStatus.forEach(([, m]) => usedMoves.add(m));
   return {
     id: p.id,
     name: EN.pokemon[p.id]?.[0] ?? p.name,
@@ -104,20 +110,34 @@ const species = POKEDEX.map((p) => {
     tier: tiers.get(p.id) ?? 0,
     final: !evolvesInto.has(p.id),
     learn,
+    ...(learnStatus.length ? { learnStatus } : {}),
   };
 });
 for (const id of CONFIG.BLOC_BOSS.BOSSES) for (const m of CONFIG.BLOC_BOSS.MOVES[id] ?? []) if (MOVES[m]) usedMoves.add(m);
+/** The cap on a status chance (`STATUS.capOf`): signature moves and status moves 75, other damaging moves 30. */
+const capOf = (k: string): number => (typeof STATUS?.capOf === 'function' ? STATUS.capOf(k) : MOVES[k]?.power ? 30 : 75);
+const fxOf = (k: string): [string, number] | undefined => {
+  const e = STATUS?.MOVES?.[k];
+  if (!e) return undefined;
+  // Status moves land with min(accuracy or table chance, cap) (`qo`); damaging ones with min(table chance, cap) (`effectOf`).
+  return power(k) > 0 ? [e[0], Math.min(e[1], capOf(k))] : [e[0], Math.min(MOVES[k].acc || e[1], capOf(k))];
+};
 const moves = Object.fromEntries(
-  [...usedMoves].map((k) => [
-    k,
-    {
-      name: EN.moves[k] ?? MOVES[k].name,
-      type: MOVES[k].type,
-      power: Math.round(power(k) * 10) / 10,
-      acc: Math.round(accuracyOf(CONFIG, MOVES, power(k), k) * 10) / 10,
-      cat: MOVES[k].cat,
-    },
-  ]),
+  [...usedMoves].map((k) => {
+    const fx = fxOf(k);
+    const st = power(k) <= 0;
+    return [
+      k,
+      {
+        name: EN.moves[k] ?? MOVES[k].name,
+        type: MOVES[k].type,
+        power: st ? 0 : Math.round(power(k) * 10) / 10,
+        acc: st ? (fx?.[1] ?? 0) : Math.round(accuracyOf(CONFIG, MOVES, power(k), k) * 10) / 10,
+        cat: st ? 'status' : MOVES[k].cat,
+        ...(fx ? { fx } : {}),
+      },
+    ];
+  }),
 );
 // ---- Underground foe pools (the game's `W`/`ce`) ----
 const UG: Loose = CONFIG.UNDERGROUND;
@@ -187,6 +207,22 @@ const slim: GameData = {
       hpLevelScale: CONFIG.HP_LEVEL_SCALE,
       hpBoost: CONFIG.HP_BOOST,
     },
+    status: {
+      stat: CONFIG.STATUS_FX.STAT,
+      dotTurns: CONFIG.STATUS_FX.DOT_TURNS,
+      dotDiv: 8, // `eo`: max(1, floor(maxHp / 8)) outside boss fights
+      paraTurns: CONFIG.STATUS_FX.PARA_TURNS,
+      moveChance: CONFIG.STATUS_MOVE_CHANCE,
+      fullPara: CONFIG.FULL_PARA_CHANCE,
+      thaw: CONFIG.THAW_CHANCE,
+      confSelfHit: CONFIG.CONFUSION_SELF_HIT,
+      resist: { step: CONFIG.STATUS_RESIST.STEP, floor: CONFIG.STATUS_RESIST.FLOOR, on: CONFIG.STATUS_RESIST.ON },
+      immune: { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: [], sleep: [], confusion: [] }, // STATUS module `o`
+      critChance: CONFIG.CRIT_CHANCE,
+      critMult: CONFIG.CRIT_MULT,
+      stallRounds: CONFIG.STALL_ROUNDS,
+      maxRounds: CONFIG.MAX_ROUNDS,
+    },
     typeEffMin: CONFIG.TYPE_EFF_MIN ?? 0,
     typeEffMax: CONFIG.TYPE_EFF_MAX ?? 4,
     blocBosses: CONFIG.BLOC_BOSS.BOSSES.map((id: number) => ({ id, moves: CONFIG.BLOC_BOSS.MOVES[id] ?? [] })),
@@ -195,5 +231,5 @@ const slim: GameData = {
 fs.writeFileSync(path.join(dataDir, 'web', 'game.json'), JSON.stringify(slim));
 const count = (t: number) => species.filter((s) => s.tier === t).length;
 console.log(
-  `v${version} (${build}): ${species.length} species (common ${count(0)}, uncommon ${count(1)}, rare ${count(2)}, legendary ${count(3)}), ${Object.keys(moves).length} damaging moves → data/web/game.json`,
+  `v${version} (${build}): ${species.length} species (common ${count(0)}, uncommon ${count(1)}, rare ${count(2)}, legendary ${count(3)}), ${Object.values(moves).filter((m) => m.power > 0).length} damaging and ${Object.values(moves).filter((m) => m.power <= 0).length} status moves → data/web/game.json`,
 );
