@@ -6,6 +6,55 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+**Game:** v0.6.1 "Kalos", build `app.5d38d857f1` (same game data as `app.d013573e60`)
+
+### Changed
+
+- "Rankings" is now "Overall ranking" (`/ranking`) with the general matchups only; each event has its own page. The dashboard checklist links to them, and its gem table moved to Power-ups.
+- Pokémon detail card: animated sprite from the game, fixed height with scrolling only in the move list, the Pokéblock boss list and the per-opponent list; slim stat bars with a dark-to-light gradient per stat and quarter dividers; the family keeps its place when switching between members; a sort-by-grade switch on the Underground and Pokéblock boss grades.
+- Ice badges use a cyan tone instead of a grey one close to Steel; Electric a gold one instead of an olive one close to Ground.
+- Clean URLs (`/rankings` instead of `/#/rankings`). A static host needs to serve `index.html` for unknown paths.
+- Scoring uses the game's own move choice: runtime learnsets (pre-evolution moves included) run through the game's builder at extraction, battle power (signature moves, multi-hit), accuracy from power (`ACC_CURVE`), clamped type effectiveness. Moves are level-aware, so your copy's grade uses the moves it knows at its level.
+- New arcade look after the game's design: Jersey pixel fonts, solid colours, hard pixel shadows, rarity glow on cards, region colours, pixel Poké Ball favicon.
+- Rankings: game-style filter panel (several types with OR/AND, regions, rarities with icons; unpicked chips dim once a group has a pick), one shiny toggle, Underground and Pokéblock-boss pickers, your grade under the species grade.
+- Game-style dropdowns everywhere (sections, check on the current choice, sprites in the team picker); more sort keys with a descending/ascending switch.
+- Light type and region colours (Ice, Steel, Electric…) use a deeper tone so white text stays readable; no faked bold on the pixel fonts; pill-shaped progress bars.
+- Dashboard checklist: cards with a pixel tick instead of crossed-out text. Removed the "Elite wins today" line (Elite has no daily limit).
+
+### Fixed
+
+- The Shadowy bay was called “Dark”: bay names now come from the game's English file, and item names too.
+- Pokémon away on an Underground expedition count as owned again (the game moves them out of the PC while the run lasts).
+- Underground: removed the +30% stat bonus for theme-type Pokémon. The game dropped it in v0.4.82.
+
+### Added
+
+- Browser extension (`apps/extension`, Chrome and Edge, Manifest V3): reads the save on the game's page, read-only, and hands it to the dashboard in the same browser. The dashboard loads a newer save from it on start, or with **From extension**. Load it unpacked for now.
+- The dashboard is published on GitHub Pages (`https://nerfedatt.github.io/catchalytics/`): a workflow extracts the game data and pulls the reference grades at build time, then deploys on each release.
+- Credits for Poke'Catch and the PokeCatch Scorer (by Bobastic) in the sidebar, on the Scorer (Ref) page, in the extension and in the README.
+- Event pages, each with a Ranking tab and a Team tab built from your free Pokémon (not in the Underground, Day Care or a trade):
+  - Pokéblock boss: the game's fight ported (`BlocBoss.plan`: 150 s race, member clocks, specials, boss strikes, spread moves, step ladder, weekend ladder). Pick the boss and the taste; it suggests a team, compares it with your saved team and your last real fight. Checked against a real fight: 813k damage on average vs 814k real.
+  - Candy Factory: the game's rules (`CandyRun`): foe pool by type, level, rank and stat growth per floor, full heal every 5 floors. Pick the type; it suggests a team with the expected and median floor and the clear chance of each stretch. Checked against a real run: median floor 82 vs 82 real.
+  - Shiny raid: boss pool per region and the game's HP and damage scaling; ranks your Pokémon against the picked boss.
+  - Underground: the team check moved here, with the bay picker.
+  - Level-up picks: Pokémon under Lv100 that would raise the team's result at Lv100, and whom they replace.
+- Power-ups page: rank-ups you have the gems for (grade before and after, Big Candies to get back to Lv100), level-ups by grade gain, evolutions ready now. Bags open in a dialog: gems by type or by rarity, items by kind, Mega Stones (ready or in use, normal and shiny, with the species from the game's `MEGA_GEMS`).
+- Simulations run in a Web Worker so the page stays responsive.
+- The extractor writes the XP curve, Pokéblock, Candy Factory and raid rules, and the Mega Stone → species map to `game.json`.
+- "Scorer (Ref)" page: the old PokeCatch Scorer's grades (Overall with selectable modes, Bosses, Underground, Tower, League, Giant Chasm Carry), re-ranked in our style with owned/missing, shiny, type, rarity and search filters, per-boss, per-biome and per-trainer columns with the best teams, and a per-fight breakdown. `npm run scorer` pulls its data into `data/` (not committed); state lives in the URL.
+- Statuses in the Underground scoring, from the game's battle code: status moves (used 30% of the time when they can land), status effects of damaging moves, burn and poison damage, paralysis, sleep, freeze, confusion and their stat cuts. Rankings use an expected-value model; the team check now simulates fights turn by turn (misses, crits, rolls, statuses) and shows how often the team survives each guard.
+- Status moves and status effects in the Pokémon detail move list.
+- Evolution family in the Pokémon detail card, after the game's: branched families wrap to two rows, each step shows its level, item, partner, weather or time of day, owned members are marked, and clicking a member opens its card. Art is cropped to its opaque box like the game's (`SPRITE_BOUNDS`). The extractor now writes each species' evolutions and art bounds to `game.json`.
+- Rankings state lives in the URL (matchup, shiny, search, types and AND, regions, rarities, owned/missing, sort and direction, Underground floor and regions): it survives reloads and back/forward, and links can be shared.
+
+- Underground scoring against the real foes: the wild pool (by regions finished) and the guards (Sinnoh top-10 BST, ×2 stats, the floor's higher rank), using the game's own matchup value (`Tn`). Floor and region settings on the page.
+- Underground team check: guard-by-guard results at floors 100 and 150, a start-floor hint, and a run estimate (Monte Carlo with our own random numbers).
+- Core `battle.ts` (the game's damage, move choice, battle HP, auto-switch fights) and `underground.ts` (floor levels, ranks, guards, runs).
+- Pokémon detail view: stats (base, Lv100, yours), every damaging move it learns (main and yours marked), grades in every matchup, per-opponent breakdown. The header stays fixed while the body scrolls.
+- Type tooltip on hover (attacking and defending multipliers), as in the game.
+
 ## [0.1.0] - 2026-12-08
 
 **Game:** v0.6.1 "Kalos", build `app.d013573e60`

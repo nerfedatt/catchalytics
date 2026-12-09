@@ -1,10 +1,25 @@
-# @pokecatch/extension (planned)
+# @pokecatch/extension
 
-A Manifest V3 extension for Edge and Chrome that hands your save to the dashboard, so you don't have to export it by hand.
+A Manifest V3 extension for Chrome and Edge that hands your Poke'Catch save to the [Catchalytics dashboard](https://nerfedatt.github.io/catchalytics/), so you don't have to export it by hand.
 
-**Not built yet.** Design rules it must keep:
+## Install (unpacked)
 
-- **Read-only.** It reads one localStorage key, `gachamon-save-v1`, on the game's page. It never writes storage, clicks, injects into the page's own scripts, patches `fetch`, or calls the game's API. Since v0.6 the game treats any save change, and any tool that plays for you or reads draws in advance, as cheating.
+1. `npm run build -w @pokecatch/extension` (or download the zip from a [release](https://github.com/nerfedatt/catchalytics/releases) and unzip it).
+2. Open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick `apps/extension/dist` (or the unzipped folder).
+3. Open [Poke'Catch](https://pokecatch-online.app) once, then the dashboard. The dashboard loads the save by itself when the extension holds a newer one, or when you click **From extension**.
+
+## How it works
+
+- `game.js` runs on the game's page in the extension's isolated world. It reads one localStorage key, `gachamon-save-v1`, when the page loads and whenever you leave the tab, and copies it into the extension's own storage.
+- `dashboard.js` runs on the dashboard (GitHub Pages, and `localhost:5173`/`4173` for development). It answers the page's `window.postMessage` requests, from the same origin only.
+- `background.js` asks open game tabs for a fresh copy before the dashboard gets it.
+
+## Rules it keeps
+
+- **Read-only.** It never writes the game's storage, clicks, runs code in the page's own scripts, patches `fetch`, or calls the game's servers. Since v0.6 the game treats any save change, and any tool that plays for you or reads draws in advance, as cheating.
 - **Never the login token.** `sb-*-auth-token` is never read or stored.
-- **Local only.** The save goes to the dashboard in the same browser and nowhere else.
-- **Shared logic.** Parsing and scoring come from `@pokecatch/core`, the same code the dashboard uses.
+- **Local only.** The save goes to the dashboard in the same browser and nowhere else. Permissions: `storage`, plus access to the game's site.
+
+## Credits
+
+Unofficial fan tool for [Poke'Catch](https://pokecatch-online.app). The dashboard's reference grades come from the [PokeCatch Scorer](https://github.com/Bobastic/PokeCatchScorer) by Bobastic.

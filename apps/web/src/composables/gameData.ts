@@ -26,3 +26,19 @@ export function speciesById(d: GameData): Map<number, Species> {
 export function spriteUrl(id: number, shiny = false): string {
   return `https://pokecatch-online.app/assets/pokemon/${shiny ? 'shiny/' : ''}${id}.png`;
 }
+
+/**
+ * The game's art (`assets/pokemon/art/`), as on its Pokémon card: animated, or its still frame. Exists up to No. 721;
+ * fall back to spriteUrl on error.
+ */
+export function artUrl(id: number, shiny = false, still = false): string {
+  if (id > 721) return spriteUrl(id, shiny);
+  return `https://pokecatch-online.app/assets/pokemon/art/${shiny ? 'shiny/' : ''}${still ? `still/${id}.png` : `${id}.gif`}`;
+}
+
+/** An item's icon on the game's site (the Link Cable has its own, as in the game). */
+export function itemUrl(key: string): string {
+  return key === 'link-cable'
+    ? 'https://pokecatch-online.app/assets/ui/link-cable.svg'
+    : `https://pokecatch-online.app/assets/items/${key}.png`;
+}

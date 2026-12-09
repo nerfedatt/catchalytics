@@ -23,11 +23,39 @@ export interface RawSave {
   tradeOut?: { mon?: SaveMon };
   items?: Record<string, number>;
   dex?: Record<string, { caught?: number; shiny?: number }>;
-  candy?: { played?: string };
-  bloc?: { played?: string };
+  /** Event teams picked in the game, by event key ('bloc', 'candy', 'wb', …): Pokémon uids. */
+  eventTeams?: Record<string, string[]>;
+  /** Candy Factory: last finished run (its real result; the floor is the last one cleared). */
+  candy?: { played?: string; best?: number; last?: { day: string; type: string; from: number; floor: number; team: string[] } };
+  /** Pokéblock boss: the last fight's real result. */
+  bloc?: {
+    played?: string;
+    best?: number;
+    last?: {
+      day: string;
+      boss: number;
+      taste: string;
+      step: number;
+      pct: number;
+      dmg: number;
+      team: string[];
+      items?: Record<string, number>;
+    };
+  };
+  /** Mega Stones: `g` for normal Pokémon, `s` for shiny ones; stone → [ready, in use by a Mega-evolved Pokémon]. */
+  mega?: { g?: Record<string, [number, number]>; s?: Record<string, [number, number]> };
   raids?: { seen?: string; done?: Record<string, number> };
   tower?: { bp?: number; best?: { week?: string; floor?: number } };
-  under?: { day?: string; sent?: number; extra?: number; best?: number; gems?: Record<string, number>; used?: Record<string, unknown> };
+  under?: {
+    day?: string;
+    sent?: number;
+    extra?: number;
+    best?: number;
+    gems?: Record<string, number>;
+    used?: Record<string, unknown>;
+    /** Running expeditions. Their Pokémon leave `mons` until they come back. Only the team is read here, never the run's result. */
+    slots?: { mons?: SaveMon[] }[];
+  };
   elite?: Record<string, { t?: number; ats?: Record<string, number> }>;
 }
 
@@ -35,7 +63,7 @@ export interface Owned {
   /** Best copy (highest rank, then level) per species id, separately for normal and shiny. */
   normal: Map<number, SaveMon>;
   shiny: Map<number, SaveMon>;
-  where: Map<string, 'pc' | 'daycare' | 'trade'>;
+  where: Map<string, MonPlace>;
 }
 
 export function parseSave(text: string): RawSave {
@@ -44,18 +72,22 @@ export function parseSave(text: string): RawSave {
   return s as RawSave;
 }
 
-export function allMons(s: RawSave): { mon: SaveMon; where: 'pc' | 'daycare' | 'trade' }[] {
+/** Where a Pokémon is: the PC, the daycare, a trade offer, or away on an Underground expedition. */
+export type MonPlace = 'pc' | 'daycare' | 'trade' | 'underground';
+
+export function allMons(s: RawSave): { mon: SaveMon; where: MonPlace }[] {
   return [
     ...s.mons.map((mon) => ({ mon, where: 'pc' as const })),
     ...(s.pension?.mons ?? []).map((x) => ({ mon: x.mon, where: 'daycare' as const })),
     ...(s.tradeOut?.mon ? [{ mon: s.tradeOut.mon, where: 'trade' as const }] : []),
+    ...(s.under?.slots ?? []).flatMap((x) => (x?.mons ?? []).map((mon) => ({ mon, where: 'underground' as const }))),
   ];
 }
 
 export function ownedSpecies(s: RawSave): Owned {
   const normal = new Map<number, SaveMon>(),
     shiny = new Map<number, SaveMon>(),
-    where = new Map<string, 'pc' | 'daycare' | 'trade'>();
+    where = new Map<string, MonPlace>();
   const better = (a: SaveMon, b?: SaveMon) => !b || (a.rank ?? 0) > (b.rank ?? 0) || ((a.rank ?? 0) === (b.rank ?? 0) && a.level > b.level);
   for (const { mon, where: w } of allMons(s)) {
     where.set(mon.uid, w);

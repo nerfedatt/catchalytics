@@ -1,6 +1,6 @@
 {
   "name": "catchalytics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Unofficial, read-only planner and Pokémon rankings for Poke'Catch, built from the game's own public data.",
@@ -11,6 +11,7 @@
   "scripts": {
     "extract": "npm run extract -w @pokecatch/cli",
     "save:export": "npm run save:export -w @pokecatch/cli",
+    "scorer": "npm run scorer -w @pokecatch/cli --",
     "dev": "npm run dev -w @pokecatch/web",
     "build": "npm run build -w @pokecatch/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -34,6 +35,6 @@
   "license": "MIT",
   "pokecatch": {
     "gameVersion": "0.6.1",
-    "build": "app.d013573e60"
+    "build": "app.5d38d857f1"
   }
 }

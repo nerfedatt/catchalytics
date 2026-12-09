@@ -1,4 +1,4 @@
-// Shapes of the game data we extract (see apps/cli/src/extract.mjs) and of the slim file the web app loads.
+// Shapes of the game data we extract (see apps/cli/src/extract.ts) and of the slim file the web app loads.
 
 export type StatKey = 'hp' | 'atk' | 'def' | 'spa' | 'spd' | 'spe';
 export type Stats = Record<StatKey, number>;
@@ -7,9 +7,16 @@ export type TypeKey = string;
 export interface Move {
   name: string;
   type: TypeKey;
+  /** In the slim file: the power the game fights with (signature powers, overrides, multi-hit averages). */
   power: number;
+  /** In the slim file: the game's accuracy, which comes from power (CONFIG.ACC_CURVE). */
   acc: number;
   cat: 'phys' | 'spec' | 'status';
+  /**
+   * Status effect (STATUS.MOVES): [status, chance %]. Damaging moves: the secondary effect, chance already capped
+   * (STATUS.capOf). Status moves: the chance they land, min(accuracy, cap). `tri` picks burn, paralysis or freeze.
+   */
+  fx?: [string, number];
 }
 
 /** One species as the game's POKEDEX stores it (only the fields we use). */
@@ -50,14 +57,85 @@ export interface Species {
   tier: number;
   /** True when nothing evolves from it. */
   final: boolean;
-  /** Damaging moves it can use by Lv100. */
-  moves: string[];
+  /** Damaging moves from the game's runtime learnset (pre-evolution moves included): [level, move], by level, up to Lv100. */
+  learn: [number, string][];
+  /** Status moves it learns that the game can use in battle (STATUS.MOVES, no power): [level, move]. */
+  learnStatus?: [number, string][];
+  /** What it evolves into, as the game uses it at runtime. */
+  evo?: Evolution[];
+  /** Opaque box [x0, y0, x1, y1] of its still art (`art/still/<id>.png`), from the game's SPRITE_BOUNDS. */
+  artBox?: [number, number, number, number];
+}
+
+/** One evolution step: into `to`, at `level` or with `item`, optionally with `party` in the team, in `weather` or at a `time`. */
+export interface Evolution {
+  to: number;
+  level?: number;
+  item?: string;
+  party?: number;
+  weather?: string[];
+  /** Only by day or by night (the game's TIME_EVOLUTIONS). */
+  time?: 'day' | 'night';
 }
 
 export interface Theme {
   key: string;
   name: string;
+  /** The foes' types (there's no stat bonus for your Pokémon of these types since v0.4.82). */
   types: TypeKey[];
+  /** Guard pool: the 10 highest-BST fully evolved non-legendary Sinnoh species with a theme type. */
+  guards: number[];
+  /** Wild pool by the last dex number of the regions you've finished (151, 251, 386, 493, 649, 721). */
+  wild: Record<string, number[]>;
+}
+
+/** Underground floor rules (CONFIG.UNDERGROUND), see core/underground.ts. */
+export interface UndergroundRules {
+  lv0: number;
+  step: number;
+  guardEvery: number;
+  guardMult: number;
+  /** Foe ranks: from floor `from`, +1 every `every` floors up to `max`; after that +`after` strength per floor. */
+  ranks: { from: number; every: number; after: number; max: number };
+  startFloors: number[];
+}
+
+/** Battle constants (CONFIG). */
+export interface BattleRules {
+  levelGap: number;
+  /** Mean damage roll the game uses for its own matchup estimate. */
+  rollMean: number;
+  /** Foes' damage multiplier by fight kind (Underground fights are "trainer"). */
+  enemyDamage: Record<string, number>;
+  /** Battle max HP = stat HP × min(hpLevelMax, 1 + hpLevelScale·L/100) × hpBoost. */
+  hpLevelMax: number;
+  hpLevelScale: number;
+  hpBoost: number;
+}
+
+/** Status rules (CONFIG.STATUS_FX, STATUS_RESIST and friends, STATUS module), see core/status.ts. */
+export interface StatusRules {
+  /** Stat cut while afflicted: status → [stat, multiplier]. */
+  stat: Record<string, [StatKey, number]>;
+  /** Burn and poison: 1/`dotDiv` of max HP per own action, for `dotTurns` actions. */
+  dotTurns: number;
+  dotDiv: number;
+  /** Paralysis lasts this many own actions. */
+  paraTurns: number;
+  /** Chance to use a status move instead of attacking, when one can land. */
+  moveChance: number;
+  fullPara: number;
+  thaw: number;
+  confSelfHit: number;
+  /** Sleep, freeze and paralysis land less each time in one battle: chance × max(floor, step^n). */
+  resist: { step: number; floor: number; on: string[] };
+  /** Types immune to each status. */
+  immune: Record<string, TypeKey[]>;
+  critChance: number;
+  critMult: number;
+  /** Rounds without damage before the fight ends without a KO (CONFIG.STALL_ROUNDS), and the hard cap. */
+  stallRounds: number;
+  maxRounds: number;
 }
 
 export interface BlocBoss {
@@ -74,13 +152,94 @@ export interface GameData {
   tiers: Tier[];
   species: Species[];
   moves: Record<string, Move>;
+  /** English item names by key, from the game's translation file. */
+  itemNames: Record<string, string>;
+  /** Mega Stone key → the species it mega-evolves (MEGA_GEMS; mega form ids are 70000 + species·10 + n). */
+  megaStones?: Record<string, number>;
   rules: {
     rankStat: number;
     rankMax: number;
-    themeBonus: number;
     shinyDexMax: number;
     shinyDexSteps: number;
     themes: Theme[];
     blocBosses: BlocBoss[];
+    /** Type effectiveness is clamped to this range in battle. */
+    typeEffMin: number;
+    typeEffMax: number;
+    underground: UndergroundRules;
+    battle: BattleRules;
+    status?: StatusRules;
+    xp?: XpRules;
+    bloc?: BlocRules;
+    candy?: CandyRules;
+    raid?: RaidRules;
   };
+}
+
+/** XP curve and candies (CONFIG.XP_*, EXP_CANDIES, UNDERGROUND.RANK_XP). */
+export interface XpRules {
+  levelGrowth: number;
+  growthFrom: number;
+  scale: number;
+  /** XP per level ×rankXp per rank. */
+  rankXp: number;
+  /** Candy XP ×candyMult (and ×the region's XP factor, like levels, so it cancels out). */
+  candyMult: number;
+  /** Candy key → base XP. */
+  candies: Record<string, number>;
+}
+
+/** One step of the Pokéblock boss: level, rank, taste blocks (`g`) and rainbow blocks (`rb`) for reaching it, HP share. */
+export interface BlocStep {
+  lv: number;
+  r?: number;
+  g?: number;
+  rb?: number;
+  hp?: number;
+}
+
+/** CONFIG.BLOC_BOSS: the timed damage race (`BlocBoss.plan`). Times in seconds. */
+export interface BlocRules {
+  TEAM: number;
+  RIPOSTE_S: number;
+  HIT_S: number;
+  SPECIAL_S: number;
+  SPECIAL_X: number;
+  BOSS_S: number;
+  SPREAD_X: number;
+  LIKE: number;
+  BST: number;
+  HP_K: number;
+  TEAM_K: number;
+  BOSS_K: number;
+  SPREAD: string[];
+  STEPS: BlocStep[];
+  MULTI: { TASTE: string; STEPS: BlocStep[] };
+}
+
+/** CONFIG.CANDY_RUN: floor level curve, ranks and strength, camps. */
+export interface CandyRules {
+  TEAM: number;
+  SIZE: number;
+  CURVE: [number, number][];
+  RANK_FROM: number;
+  RANK_EVERY: number;
+  OVER_AFTER: number;
+  CAMP: number;
+  STEP: number;
+  SB_DAY: number;
+}
+
+/** CONFIG.RAID: the boss (level, HP and power scaling by base-stat total), team sizes, weather, and boss pools by region. */
+export interface RaidRules {
+  LEVEL: number;
+  MINE: number;
+  ALLIES: number;
+  BOSS: { HP: number; POWER: number; BST_REF: number; HP_EXP: number; POWER_EXP: number; ADJ: Record<string, number> };
+  WEATHER_BOOST: number;
+  ENEMY_HP_PER_ALLY: number;
+  TEAM_SIZE: number;
+  weather: Record<string, string>;
+  weatherDamage: Record<string, Record<string, number>>;
+  pools: Record<string, number[]>;
 }

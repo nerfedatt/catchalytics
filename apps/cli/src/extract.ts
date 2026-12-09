@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { computeTiers } from '../../../packages/core/src/rarity.ts';
 import { regionOf } from '../../../packages/core/src/regions.ts';
 import type { GameData, Move, RawSpecies } from '../../../packages/core/src/types.ts';
-
-/** The game's literals are only loosely shaped; we type what we read. */
-type Loose = Record<string, any>;
+import { accuracyOf, buildLearnsets, evalLiteral, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
 
 const ORIGIN = 'https://pokecatch-online.app';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -33,49 +31,42 @@ async function getBundles(): Promise<{ build: string; src: string; en: string | 
   return { build: path.basename(app), src: await cached(app), en: en ? await cached(en) : null };
 }
 
-/** Text of the balanced {...} or [...] literal that starts right after `marker`. */
-function literalAfter(src: string, marker: string): string {
-  let i = src.indexOf(marker);
-  if (i < 0) throw new Error(`Marker not found: ${marker}`);
-  i += marker.length;
-  let depth = 0,
-    quote: string | null = null;
-  for (let j = i; j < src.length; j++) {
-    const c = src[j];
-    if (quote) {
-      if (c === '\\') j++;
-      else if (c === quote) quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') quote = c;
-    else if ('{[('.includes(c)) depth++;
-    else if ('}])'.includes(c) && --depth === 0) return src.slice(i, j + 1);
-  }
-  throw new Error(`Unbalanced literal after ${marker}`);
-}
-
-// The literals are plain data (CONFIG has a few small arrow functions and getters); evaluating them runs no game code.
-// `a` stands in for the game namespace that a few CONFIG getters read (e.g. VERSION reads a.CHANGELOG).
-const evalLiteral = (text: string, a: Loose = {}): any => Function('a', `"use strict"; return (${text});`)(a);
-
 const { build, src, en } = await getBundles();
 const take = (name: string): any => evalLiteral(literalAfter(src, `a.${name}=`));
 const CHANGELOG = take('CHANGELOG');
 const POKEDEX: RawSpecies[] = take('POKEDEX');
 const MOVES: Record<string, Move> = take('MOVES');
-const EVOLUTIONS: Record<string, { to: number }[]> = take('EVOLUTIONS');
+/** One evolution step in the game's EVOLUTIONS table. */
+interface RawEvolution {
+  to: number;
+  level?: number;
+  item?: string;
+  party?: number;
+  weather?: string[];
+}
+const EVOLUTIONS: Record<string, RawEvolution[]> = take('EVOLUTIONS');
 const HABITATS = take('HABITATS');
+/** Opaque box of each sprite, [x0, y0, x1, y1], keyed by asset path: the game crops its art with it. */
+const SPRITE_BOUNDS: Record<string, [number, number, number, number]> = take('SPRITE_BOUNDS');
 const TYPES: Record<string, { fr: string; color: string }> = take('TYPES');
 const TYPE_CHART = take('TYPE_CHART');
 const CONFIG: Loose = evalLiteral(literalAfter(src, 'a.CONFIG='), { CHANGELOG, POKEDEX, MOVES });
+const STATUS = evalTable(src, 'STATUS', { CONFIG, POKEDEX, MOVES });
+// The game's runtime learnsets (pre-evolution moves merged, levels re-spread, patches applied). It mutates what it gets: pass copies.
+// The same pass also edits EVOLUTIONS (e.g. Porygon's line becomes a family, not evolutions): keep its copy, the game uses it at runtime.
+const RUNTIME_EVOLUTIONS: Record<string, RawEvolution[]> = structuredClone(EVOLUTIONS);
+const LEARN = buildLearnsets(src, { CONFIG, MOVES, STATUS, POKEDEX: structuredClone(POKEDEX), EVOLUTIONS: RUNTIME_EVOLUTIONS });
 const version = /v(\d+(?:\.\d+)+)/.exec(CHANGELOG[0]?.title || '')?.[1] || '?';
 
 // English names from the game's own translation file (window.I18N_DATA.en).
-let EN: { pokemon: Record<number, string[]>; moves: Record<string, string> } = { pokemon: {}, moves: {} };
+let EN: { pokemon: Record<number, string[]>; moves: Record<string, string>; items?: Record<string, string> } = { pokemon: {}, moves: {} };
+/** The game's UI strings, French → English (window.I18N.en). */
+let UI: Record<string, string> = {};
 if (en) {
   const window: Loose = {};
   Function('window', en)(window);
   EN = window.I18N_DATA.en;
+  UI = window.I18N?.en ?? {};
 }
 
 // ---- Full dump (CONFIG functions kept as source so a diff still shows changes) ----
@@ -98,16 +89,38 @@ fs.writeFileSync(path.join(dataDir, 'game-latest.json'), JSON.stringify(full));
 // ---- Slim file for the dashboard ----
 const tiers = computeTiers(POKEDEX, EVOLUTIONS, HABITATS, CONFIG.TIER_MIN);
 const blacklist = new Set<string>(CONFIG.MOVE_BLACKLIST);
-const power = (key: string): number => CONFIG.MOVE_POWER_OVERRIDES?.[key] ?? MOVES[key]?.power ?? 0;
+const power = movePowerOf(CONFIG, MOVES);
+const maxLevel: number = CONFIG.MAX_LEVEL ?? 100;
 const evolvesInto = new Set(
   Object.entries(EVOLUTIONS)
     .filter(([, l]) => l.some((e) => POKEDEX.some((p) => p.id === e.to)))
     .map(([f]) => +f),
 );
+const dexIds = new Set(POKEDEX.map((p) => p.id));
 const usedMoves = new Set<string>();
 const species = POKEDEX.map((p) => {
-  const moves = [...new Set(p.learn.filter(([lv, m]) => lv <= 100 && MOVES[m] && !blacklist.has(m) && power(m) > 0).map(([, m]) => m))];
-  moves.forEach((m) => usedMoves.add(m));
+  const seen = new Set<string>();
+  const learn = (LEARN.get(p.id) ?? p.learn)
+    .filter(([lv, m]) => lv <= maxLevel && MOVES[m] && !blacklist.has(m) && power(m) > 0 && !seen.has(m) && seen.add(m))
+    .map(([lv, m]): [number, string] => [lv, m]);
+  learn.forEach(([, m]) => usedMoves.add(m));
+  // Status moves the battle engine can pick (`qo`): no power, listed in STATUS.MOVES. The game doesn't blacklist these.
+  const seenSt = new Set<string>();
+  const learnStatus = (LEARN.get(p.id) ?? p.learn)
+    .filter(([lv, m]) => lv <= maxLevel && MOVES[m] && power(m) <= 0 && STATUS?.MOVES?.[m] && !seenSt.has(m) && seenSt.add(m))
+    .map(([lv, m]): [number, string] => [lv, m]);
+  learnStatus.forEach(([, m]) => usedMoves.add(m));
+  // Evolutions as the game uses them at runtime (its family card reads the same table).
+  const evo = (RUNTIME_EVOLUTIONS[p.id] ?? [])
+    .filter((e) => dexIds.has(e.to))
+    .map(({ to, level, item, party, weather }) => ({
+      to,
+      ...(level ? { level } : {}),
+      ...(item ? { item } : {}),
+      ...(party ? { party } : {}),
+      ...(weather ? { weather } : {}),
+      ...(CONFIG.TIME_EVOLUTIONS?.[to] ? { time: CONFIG.TIME_EVOLUTIONS[to] } : {}),
+    }));
   return {
     id: p.id,
     name: EN.pokemon[p.id]?.[0] ?? p.name,
@@ -121,24 +134,130 @@ const species = POKEDEX.map((p) => {
     region: regionOf(p.id),
     tier: tiers.get(p.id) ?? 0,
     final: !evolvesInto.has(p.id),
-    moves,
+    learn,
+    ...(learnStatus.length ? { learnStatus } : {}),
+    ...(evo.length ? { evo } : {}),
+    ...(SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] ? { artBox: SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] } : {}),
   };
 });
+for (const id of CONFIG.BLOC_BOSS.BOSSES) for (const m of CONFIG.BLOC_BOSS.MOVES[id] ?? []) if (MOVES[m]) usedMoves.add(m);
+/** The cap on a status chance (`STATUS.capOf`): signature moves and status moves 75, other damaging moves 30. */
+const capOf = (k: string): number => (typeof STATUS?.capOf === 'function' ? STATUS.capOf(k) : MOVES[k]?.power ? 30 : 75);
+const fxOf = (k: string): [string, number] | undefined => {
+  const e = STATUS?.MOVES?.[k];
+  if (!e) return undefined;
+  // Status moves land with min(accuracy or table chance, cap) (`qo`); damaging ones with min(table chance, cap) (`effectOf`).
+  return power(k) > 0 ? [e[0], Math.min(e[1], capOf(k))] : [e[0], Math.min(MOVES[k].acc || e[1], capOf(k))];
+};
 const moves = Object.fromEntries(
-  [...usedMoves].map((k) => [
-    k,
-    { name: EN.moves[k] ?? MOVES[k].name, type: MOVES[k].type, power: power(k), acc: MOVES[k].acc ?? 100, cat: MOVES[k].cat },
-  ]),
+  [...usedMoves].map((k) => {
+    const fx = fxOf(k);
+    const st = power(k) <= 0;
+    return [
+      k,
+      {
+        name: EN.moves[k] ?? MOVES[k].name,
+        type: MOVES[k].type,
+        power: st ? 0 : Math.round(power(k) * 10) / 10,
+        acc: st ? (fx?.[1] ?? 0) : Math.round(accuracyOf(CONFIG, MOVES, power(k), k) * 10) / 10,
+        cat: st ? 'status' : MOVES[k].cat,
+        ...(fx ? { fx } : {}),
+      },
+    ];
+  }),
 );
+// ---- Underground foe pools (the game's `W`/`ce`) ----
+const UG: Loose = CONFIG.UNDERGROUND;
+const bstOf = (p: RawSpecies) => Object.values(p.stats).reduce((a, b) => a + b, 0);
+/** Fully evolved within [lo, hi] (evolutions past hi don't count), non-legendary, non-baby, with a theme type. */
+const foePool = (lo: number, hi: number, types: string[]) =>
+  POKEDEX.filter(
+    (p) =>
+      p.id >= lo &&
+      p.id <= hi &&
+      !p.legendary &&
+      !p.mythical &&
+      !p.baby &&
+      !(p as Loose).unique &&
+      p.types.some((t) => types.includes(t)) &&
+      !(RUNTIME_EVOLUTIONS[p.id] ?? []).some((e) => e.to <= hi && dexIds.has(e.to)),
+  );
+const DEX_BOUNDS = [151, 251, 386, 493, 649, 721];
+const undergroundPools = (types: string[]) => {
+  const guards = foePool(387, 493, types)
+    .sort((a, b) => bstOf(b) - bstOf(a))
+    .slice(0, UG.GUARD_POOL)
+    .map((p) => p.id);
+  const wild = Object.fromEntries(DEX_BOUNDS.map((hi) => [hi, foePool(1, hi, types).map((p) => p.id)]));
+  return { guards, wild };
+};
+
+/** Fallback when the English file is missing (--bundle runs); the game's own English names otherwise. */
 const THEME_NAMES: Record<string, string> = {
   flooded: 'Flooded',
   volcanic: 'Volcanic',
   crystal: 'Crystal',
-  dark: 'Dark',
+  dark: 'Shadowy',
   ancient: 'Ancient',
   galleries: 'Tunnels',
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** Pokéblock boss fight (`BlocBoss.plan`): a timed damage race, see packages/core/src/bloc.ts. */
+function blocRules() {
+  const B = CONFIG.BLOC_BOSS;
+  const pick = (o: Loose) =>
+    Object.fromEntries(
+      ['TEAM', 'RIPOSTE_S', 'HIT_S', 'SPECIAL_S', 'SPECIAL_X', 'BOSS_S', 'SPREAD_X', 'LIKE', 'BST', 'HP_K', 'TEAM_K', 'BOSS_K'].map((k) => [
+        k,
+        o[k],
+      ]),
+    );
+  return { ...pick(B), SPREAD: B.SPREAD ?? [], STEPS: B.STEPS, MULTI: B.MULTI } as NonNullable<GameData['rules']['bloc']>;
+}
+
+/** Candy Factory (`CandyRun`): floor levels, ranks, strength, camps and the foe pool rule. */
+function candyRules() {
+  const C = CONFIG.CANDY_RUN;
+  return {
+    TEAM: C.TEAM,
+    SIZE: C.SIZE,
+    CURVE: C.CURVE,
+    RANK_FROM: C.RANK_FROM,
+    RANK_EVERY: C.RANK_EVERY,
+    OVER_AFTER: C.OVER_AFTER,
+    CAMP: C.CAMP,
+    STEP: C.STEP,
+    SB_DAY: C.SB_DAY,
+  };
+}
+
+/** Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool (`Q`, `Ue`, `oe`). */
+function raidRules() {
+  const R = CONFIG.RAID;
+  const out = new Set<number>([...(R.NO_BOSS ?? []), ...(R.NO_SPECIAL ?? []), ...(R.RARE_OUT ?? []).flatMap((x: Loose) => x.ids)]);
+  const pools: Record<string, number[]> = {};
+  for (const p of POKEDEX) {
+    if (p.legendary || p.mythical || out.has(p.id) || !((p as Loose).captureRate > 45)) continue;
+    (pools[regionOf(p.id)] ??= []).push(p.id);
+  }
+  return {
+    LEVEL: R.LEVEL,
+    MINE: R.MINE,
+    ALLIES: R.ALLIES,
+    BOSS: R.BOSS,
+    WEATHER_BOOST: R.WEATHER_BOOST,
+    ENEMY_HP_PER_ALLY: CONFIG.ENEMY_HP_PER_ALLY,
+    TEAM_SIZE: CONFIG.TEAM_SIZE,
+    weather: Object.fromEntries(
+      Object.entries(R.PLACES as Record<string, Loose>)
+        .filter(([, v]) => v.weather)
+        .map(([k, v]) => [k, v.weather]),
+    ),
+    weatherDamage: Object.fromEntries(Object.entries(CONFIG.WEATHER.TYPES as Record<string, Loose>).map(([k, v]) => [k, v.damage ?? {}])),
+    pools,
+  };
+}
 const slim: GameData = {
   version,
   build,
@@ -148,18 +267,70 @@ const slim: GameData = {
   tiers: CONFIG.TIERS.map((t: Loose) => ({ key: t.key, label: cap(t.key), color: t.color })),
   species,
   moves,
+  itemNames: EN.items ?? {},
+  megaStones: Object.fromEntries((take('MEGA_GEMS') as Loose[]).map((g) => [g.key, Math.floor((g.mega - 70000) / 10)])),
   rules: {
     rankStat: CONFIG.UNDERGROUND.RANK_STAT,
     rankMax: CONFIG.UNDERGROUND.RANK_MAX,
-    themeBonus: 0.3, // changelog: theme-type Pokémon get +30% stats in the Underground
     shinyDexMax: CONFIG.SHINY_DEX?.MAX ?? 0.1,
     shinyDexSteps: CONFIG.SHINY_DEX?.STEPS ?? 1,
-    themes: CONFIG.UNDERGROUND.THEMES.map((t: Loose) => ({ key: t.key, name: THEME_NAMES[t.key] ?? t.name, types: t.types })),
+    // No stat bonus for theme-type Pokémon: removed in v0.4.82 ("+30% → none").
+    themes: UG.THEMES.map((t: Loose) => ({
+      key: t.key,
+      name: UI[t.name] ?? THEME_NAMES[t.key] ?? t.name,
+      types: t.types,
+      ...undergroundPools(t.types),
+    })),
+    underground: {
+      lv0: UG.LV0,
+      step: UG.STEP,
+      guardEvery: UG.GUARD_EVERY,
+      guardMult: UG.GUARD_MULT,
+      ranks: { from: UG.FOE_RANKS.FROM, every: UG.FOE_RANKS.EVERY, after: UG.FOE_RANKS.AFTER, max: UG.RANK_MAX },
+      startFloors: UG.START_FLOORS,
+    },
+    battle: {
+      levelGap: CONFIG.LEVEL_GAP,
+      rollMean: 0.925, // the game's own matchup estimate (`Tn`) uses the mean roll 0.925
+      enemyDamage: CONFIG.ENEMY_DAMAGE,
+      hpLevelMax: CONFIG.HP_LEVEL_MAX,
+      hpLevelScale: CONFIG.HP_LEVEL_SCALE,
+      hpBoost: CONFIG.HP_BOOST,
+    },
+    status: {
+      stat: CONFIG.STATUS_FX.STAT,
+      dotTurns: CONFIG.STATUS_FX.DOT_TURNS,
+      dotDiv: 8, // `eo`: max(1, floor(maxHp / 8)) outside boss fights
+      paraTurns: CONFIG.STATUS_FX.PARA_TURNS,
+      moveChance: CONFIG.STATUS_MOVE_CHANCE,
+      fullPara: CONFIG.FULL_PARA_CHANCE,
+      thaw: CONFIG.THAW_CHANCE,
+      confSelfHit: CONFIG.CONFUSION_SELF_HIT,
+      resist: { step: CONFIG.STATUS_RESIST.STEP, floor: CONFIG.STATUS_RESIST.FLOOR, on: CONFIG.STATUS_RESIST.ON },
+      immune: { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: [], sleep: [], confusion: [] }, // STATUS module `o`
+      critChance: CONFIG.CRIT_CHANCE,
+      critMult: CONFIG.CRIT_MULT,
+      stallRounds: CONFIG.STALL_ROUNDS,
+      maxRounds: CONFIG.MAX_ROUNDS,
+    },
+    typeEffMin: CONFIG.TYPE_EFF_MIN ?? 0,
+    typeEffMax: CONFIG.TYPE_EFF_MAX ?? 4,
     blocBosses: CONFIG.BLOC_BOSS.BOSSES.map((id: number) => ({ id, moves: CONFIG.BLOC_BOSS.MOVES[id] ?? [] })),
+    xp: {
+      levelGrowth: CONFIG.XP_LEVEL_GROWTH,
+      growthFrom: CONFIG.XP_GROWTH_FROM,
+      scale: CONFIG.XP_SCALE,
+      rankXp: UG.RANK_XP,
+      candyMult: CONFIG.EXP_CANDY_MULT,
+      candies: Object.fromEntries(Object.entries(CONFIG.EXP_CANDIES as Record<string, Loose>).map(([k, v]) => [k, v.xp])),
+    },
+    bloc: blocRules(),
+    candy: candyRules(),
+    raid: raidRules(),
   },
 };
 fs.writeFileSync(path.join(dataDir, 'web', 'game.json'), JSON.stringify(slim));
 const count = (t: number) => species.filter((s) => s.tier === t).length;
 console.log(
-  `v${version} (${build}): ${species.length} species (common ${count(0)}, uncommon ${count(1)}, rare ${count(2)}, legendary ${count(3)}), ${Object.keys(moves).length} damaging moves → data/web/game.json`,
+  `v${version} (${build}): ${species.length} species (common ${count(0)}, uncommon ${count(1)}, rare ${count(2)}, legendary ${count(3)}), ${Object.values(moves).filter((m) => m.power > 0).length} damaging and ${Object.values(moves).filter((m) => m.power <= 0).length} status moves → data/web/game.json`,
 );

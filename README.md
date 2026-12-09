@@ -4,10 +4,15 @@ Catch + analytics. An unofficial, **read-only** companion for [Poke'Catch](https
 
 > Fan project. Not affiliated with Poke'Catch, Nintendo, Game Freak or The Pokémon Company.
 
+**Open it:** [nerfedatt.github.io/catchalytics](https://nerfedatt.github.io/catchalytics/). Load your save with the extension below, or paste it.
+
 ## Features
 
-- **Dashboard**: resources, today's activity checklist, Pokédex and shiny-dex progress (with your shiny stat bonus per region), your strongest Pokémon, gem bag.
-- **Rankings**: every species graded overall, per Underground theme and per Pokéblock boss. Normal or shiny view; Pokémon you don't own are greyed out, as in the Pokédex. With your save loaded, each card also shows how _your_ copy scores (level, rank, shiny bonus, taste).
+- **Dashboard**: resources, today's activity checklist (each item opens its event page), Pokédex and shiny-dex progress (with your shiny stat bonus per region), your strongest Pokémon.
+- **Overall ranking**: every species graded across the general matchups. Normal or shiny view; Pokémon you don't own are greyed out, as in the Pokédex. With your save loaded, each card also shows how _your_ copy scores (level, rank, shiny bonus, taste).
+- **Event pages** (Underground, Pokéblock boss, Candy Factory, Shiny raid): a ranking against that event's real opponents, and a Team tab that suggests a team from your free Pokémon, compares it with your current team and your last real result, and lists the level-ups that would help most. The Pokéblock fight and the Candy Factory rules are ported from the game's code and checked against real results.
+- **Power-ups**: rank-ups you have the gems for, level-ups, evolutions ready now, and your gem, item and Mega Stone bags.
+- **Browser extension** (Chrome, Edge): hands your save to the dashboard, read-only. See [apps/extension](apps/extension/README.md).
 - **Game data extractor**: pulls species, moves, rules and update notes from the game's public bundle, and computes rarity tiers with the game's own rule.
 
 ## Fair play
@@ -22,6 +27,7 @@ Requires Node.js 23.6 or newer.
 npm install
 npm run extract        # download and extract the current game data into data/
 npm run save:export    # optional: copy your save from Edge/Chrome into private/save.json
+npm run scorer         # optional: pull the old PokeCatch Scorer's grades for the "Scorer (Ref)" page
 npm run dev            # open the dashboard
 ```
 
@@ -36,11 +42,12 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SCORING.md](docs/SCOR
 | `packages/core`  | Shared TypeScript logic: stats, type chart, rarity, scoring, save model |
 | `apps/web`       | Vite + Vue 3 dashboard                                                  |
 | `apps/cli`       | Node scripts: extract, save export, reports                             |
-| `apps/extension` | Planned browser extension                                               |
+| `apps/extension` | Read-only MV3 extension that hands your save to the dashboard           |
 
 ## Credits
 
-Inspired by [PokeCatchScorer](https://github.com/Bobastic/PokeCatchScorer). This project shares no code with it: its scores are rebuilt from scratch from the game data.
+- **[Poke'Catch](https://pokecatch-online.app)**: the game. All game data (species, moves, rules), sprites, art and item icons come from it. The dashboard extracts the data from the game's public bundle and shows the art from the game's own server.
+- **[PokeCatch Scorer](https://github.com/Bobastic/PokeCatchScorer)** by Bobastic ([live page](https://bobastic.github.io/PokeCatchScorer/)): the project that inspired this one. The "Scorer (Ref)" page shows its grades as published, re-ranked and filtered by what you own. Our own scores share no code with it and are rebuilt from the game data.
 
 ## Versions
 
@@ -48,4 +55,4 @@ Each release in [CHANGELOG.md](CHANGELOG.md) names the game version and build it
 
 ## Licence
 
-[MIT](LICENSE) for the code. Game data and sprites belong to their owners and are not included in this repository.
+[MIT](LICENSE) for the code. Game data, sprites and art belong to Poke'Catch and its owners, and the reference grades to the PokeCatch Scorer. None of them is in this repository: the published dashboard fetches them at build time and credits them on every page.

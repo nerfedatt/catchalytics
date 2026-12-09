@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { Species } from '@pokecatch/core';
+import { useGameData } from '../composables/gameData.ts';
+import FamilyBranch, { type FamilyNode } from './FamilyBranch.vue';
+
+const props = defineProps<{
+  speciesId: number;
+  shiny: boolean;
+  /** Whether you own this species (in the current normal/shiny mode); omitted without a save. */
+  isOwned?: (id: number) => boolean;
+}>();
+const emit = defineEmits<{ open: [id: number] }>();
+const { data } = useGameData();
+
+const byId = computed(() => new Map<number, Species>((data.value?.species ?? []).map((s) => [s.id, s])));
+const parentOf = computed(() => {
+  const m = new Map<number, number>();
+  for (const s of data.value?.species ?? []) for (const e of s.evo ?? []) m.set(e.to, s.id);
+  return m;
+});
+
+/** The whole family, from its root. */
+const root = computed<FamilyNode | null>(() => {
+  let id = props.speciesId;
+  const seen = new Set<number>();
+  while (parentOf.value.has(id) && !seen.has(id)) {
+    seen.add(id);
+    id = parentOf.value.get(id)!;
+  }
+  const build = (sid: number, depth: number): FamilyNode => ({
+    id: sid,
+    kids: depth > 4 ? [] : (byId.value.get(sid)?.evo ?? []).map((e) => ({ ...build(e.to, depth + 1), how: e })),
+  });
+  const tree = build(id, 0);
+  return tree.kids.length ? tree : null;
+});
+const size = computed(() => {
+  const count = (n: FamilyNode): number => 1 + n.kids.reduce((a, k) => a + count(k), 0);
+  return root.value ? count(root.value) : 0;
+});
+const ownedCount = computed(() => {
+  if (!props.isOwned || !root.value) return null;
+  const count = (n: FamilyNode): number => (props.isOwned!(n.id) ? 1 : 0) + n.kids.reduce((a, k) => a + count(k), 0);
+  return count(root.value);
+});
+</script>
+
+<template>
+  <div v-if="root" class="family">
+    <div class="ftitle">
+      Family<span v-if="ownedCount != null" class="fcount" :class="{ full: ownedCount === size }">{{ ownedCount }} / {{ size }}</span>
+    </div>
+    <div class="ftree">
+      <FamilyBranch :node="root" :current="speciesId" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event)" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.family {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ftitle {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: var(--fs-caption);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.fcount.full {
+  color: var(--green);
+}
+.ftree {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+</style>

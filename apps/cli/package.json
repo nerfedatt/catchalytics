@@ -1,12 +1,13 @@
 {
   "name": "@pokecatch/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Node scripts: extract game data from the public bundle, export your local save (read-only), daily reports.",
   "scripts": {
     "extract": "node src/extract.ts",
     "save:export": "node src/export-save.ts",
+    "scorer": "node src/scorer.ts",
     "today": "node src/today.ts",
     "tonight": "node src/tonight.ts",
     "typecheck": "tsc -p tsconfig.json"

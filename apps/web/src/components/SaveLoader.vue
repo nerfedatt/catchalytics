@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { extensionPresent } from '../composables/extension.ts';
 import { useSave } from '../composables/save.ts';
 
-const { save, loadedAt, loadFile, loadText, loadLocal, clear } = useSave();
+const { save, loadedAt, loadFile, loadText, loadLocal, loadExtension, clear } = useSave();
 const error = ref<string | null>(null);
 const pasting = ref(false);
 const pasted = ref('');
@@ -27,7 +28,15 @@ function onFile(ev: Event) {
 <template>
   <div class="loader">
     <div class="row">
-      <label class="btn primary">
+      <button
+        v-if="extensionPresent"
+        class="btn primary"
+        title="Read by the Catchalytics extension from the game's page"
+        @click="run(loadExtension)"
+      >
+        From extension
+      </button>
+      <label class="btn" :class="{ primary: !extensionPresent }">
         Load save file
         <input type="file" accept=".json,application/json" hidden @change="onFile" />
       </label>
