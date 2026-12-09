@@ -15,3 +15,4 @@ export * from './teams.ts';
 export * from './assign.ts';
 export * from './xp.ts';
 export * from './today.ts';
+export * from './legend.ts';
