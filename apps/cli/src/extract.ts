@@ -202,6 +202,62 @@ const THEME_NAMES: Record<string, string> = {
   galleries: 'Tunnels',
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** Pokéblock boss fight (`BlocBoss.plan`): a timed damage race, see packages/core/src/bloc.ts. */
+function blocRules() {
+  const B = CONFIG.BLOC_BOSS;
+  const pick = (o: Loose) =>
+    Object.fromEntries(
+      ['TEAM', 'RIPOSTE_S', 'HIT_S', 'SPECIAL_S', 'SPECIAL_X', 'BOSS_S', 'SPREAD_X', 'LIKE', 'BST', 'HP_K', 'TEAM_K', 'BOSS_K'].map((k) => [
+        k,
+        o[k],
+      ]),
+    );
+  return { ...pick(B), SPREAD: B.SPREAD ?? [], STEPS: B.STEPS, MULTI: B.MULTI } as NonNullable<GameData['rules']['bloc']>;
+}
+
+/** Candy Factory (`CandyRun`): floor levels, ranks, strength, camps and the foe pool rule. */
+function candyRules() {
+  const C = CONFIG.CANDY_RUN;
+  return {
+    TEAM: C.TEAM,
+    SIZE: C.SIZE,
+    CURVE: C.CURVE,
+    RANK_FROM: C.RANK_FROM,
+    RANK_EVERY: C.RANK_EVERY,
+    OVER_AFTER: C.OVER_AFTER,
+    CAMP: C.CAMP,
+    STEP: C.STEP,
+    SB_DAY: C.SB_DAY,
+  };
+}
+
+/** Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool (`Q`, `Ue`, `oe`). */
+function raidRules() {
+  const R = CONFIG.RAID;
+  const out = new Set<number>([...(R.NO_BOSS ?? []), ...(R.NO_SPECIAL ?? []), ...(R.RARE_OUT ?? []).flatMap((x: Loose) => x.ids)]);
+  const pools: Record<string, number[]> = {};
+  for (const p of POKEDEX) {
+    if (p.legendary || p.mythical || out.has(p.id) || !((p as Loose).captureRate > 45)) continue;
+    (pools[regionOf(p.id)] ??= []).push(p.id);
+  }
+  return {
+    LEVEL: R.LEVEL,
+    MINE: R.MINE,
+    ALLIES: R.ALLIES,
+    BOSS: R.BOSS,
+    WEATHER_BOOST: R.WEATHER_BOOST,
+    ENEMY_HP_PER_ALLY: CONFIG.ENEMY_HP_PER_ALLY,
+    TEAM_SIZE: CONFIG.TEAM_SIZE,
+    weather: Object.fromEntries(
+      Object.entries(R.PLACES as Record<string, Loose>)
+        .filter(([, v]) => v.weather)
+        .map(([k, v]) => [k, v.weather]),
+    ),
+    weatherDamage: Object.fromEntries(Object.entries(CONFIG.WEATHER.TYPES as Record<string, Loose>).map(([k, v]) => [k, v.damage ?? {}])),
+    pools,
+  };
+}
 const slim: GameData = {
   version,
   build,
@@ -212,6 +268,7 @@ const slim: GameData = {
   species,
   moves,
   itemNames: EN.items ?? {},
+  megaStones: Object.fromEntries((take('MEGA_GEMS') as Loose[]).map((g) => [g.key, Math.floor((g.mega - 70000) / 10)])),
   rules: {
     rankStat: CONFIG.UNDERGROUND.RANK_STAT,
     rankMax: CONFIG.UNDERGROUND.RANK_MAX,
@@ -259,6 +316,17 @@ const slim: GameData = {
     typeEffMin: CONFIG.TYPE_EFF_MIN ?? 0,
     typeEffMax: CONFIG.TYPE_EFF_MAX ?? 4,
     blocBosses: CONFIG.BLOC_BOSS.BOSSES.map((id: number) => ({ id, moves: CONFIG.BLOC_BOSS.MOVES[id] ?? [] })),
+    xp: {
+      levelGrowth: CONFIG.XP_LEVEL_GROWTH,
+      growthFrom: CONFIG.XP_GROWTH_FROM,
+      scale: CONFIG.XP_SCALE,
+      rankXp: UG.RANK_XP,
+      candyMult: CONFIG.EXP_CANDY_MULT,
+      candies: Object.fromEntries(Object.entries(CONFIG.EXP_CANDIES as Record<string, Loose>).map(([k, v]) => [k, v.xp])),
+    },
+    bloc: blocRules(),
+    candy: candyRules(),
+    raid: raidRules(),
   },
 };
 fs.writeFileSync(path.join(dataDir, 'web', 'game.json'), JSON.stringify(slim));
