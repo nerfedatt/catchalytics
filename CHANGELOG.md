@@ -6,6 +6,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Shiny Raid page: today's boss as a card (region, types, locked once fought, caught or redrawn), the regions' pools ranked by value for you (potential grade of the evolution line, ×1 when the shiny is new to you), and keep-or-redraw advice. The picked boss is kept in the URL.
+- Underground Team tab: all bays at once like the game, from your save (theme, running teams, expeditions left, Pokémon already sent today). Each open bay gets a suggested team without overlap, a searchable swap list, Optimize and Preset buttons, an automatic guard check and a run estimate. Click a Pokémon for its detail card.
+- Extension: reads today's Candy Factory type, Pokéblock boss and taste, and your revealed Shiny Raid boss from the game's home screen. The Candy Factory and Pokéblock pages pick them by themselves.
+- Extension popup: today's to-do list with progress; each line opens its team planner.
+- Chrome Web Store listing (`apps/extension/STORE.md`) and a privacy policy (`PRIVACY.md`).
+
+### Changed
+
+- Searchable dropdowns with bigger sprites. On the Pokéblock ranking, the boss's type badges sit next to the picker, on the Shiny button's row.
+- Power-ups: each section folds; click its header to open it.
+- Page names are capitalized (Overall Ranking, Pokéblock Boss, Power-Ups…). The Underground "Team check" tab is now "Team".
+
+### Fixed
+
+- Bosses resist statuses as in the game: burn and poison deal maxHp/60 for 4 actions instead of maxHp/8 for 5. Raid grades that leaned on burn or poison are lower.
+
 ## [0.2.1] - 2026-12-09
 
 **Game:** v0.6.1 "Kalos", build `app.5d38d857f1`
