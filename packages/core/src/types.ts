@@ -61,6 +61,19 @@ export interface Species {
   learn: [number, string][];
   /** Status moves it learns that the game can use in battle (STATUS.MOVES, no power): [level, move]. */
   learnStatus?: [number, string][];
+  /** What it evolves into, as the game uses it at runtime. */
+  evo?: Evolution[];
+}
+
+/** One evolution step: into `to`, at `level` or with `item`, optionally with `party` in the team, in `weather` or at a `time`. */
+export interface Evolution {
+  to: number;
+  level?: number;
+  item?: string;
+  party?: number;
+  weather?: string[];
+  /** Only by day or by night (the game's TIME_EVOLUTIONS). */
+  time?: 'day' | 'night';
 }
 
 export interface Theme {

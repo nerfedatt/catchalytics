@@ -36,7 +36,15 @@ const take = (name: string): any => evalLiteral(literalAfter(src, `a.${name}=`))
 const CHANGELOG = take('CHANGELOG');
 const POKEDEX: RawSpecies[] = take('POKEDEX');
 const MOVES: Record<string, Move> = take('MOVES');
-const EVOLUTIONS: Record<string, { to: number }[]> = take('EVOLUTIONS');
+/** One evolution step in the game's EVOLUTIONS table. */
+interface RawEvolution {
+  to: number;
+  level?: number;
+  item?: string;
+  party?: number;
+  weather?: string[];
+}
+const EVOLUTIONS: Record<string, RawEvolution[]> = take('EVOLUTIONS');
 const HABITATS = take('HABITATS');
 const TYPES: Record<string, { fr: string; color: string }> = take('TYPES');
 const TYPE_CHART = take('TYPE_CHART');
@@ -44,7 +52,7 @@ const CONFIG: Loose = evalLiteral(literalAfter(src, 'a.CONFIG='), { CHANGELOG, P
 const STATUS = evalTable(src, 'STATUS', { CONFIG, POKEDEX, MOVES });
 // The game's runtime learnsets (pre-evolution moves merged, levels re-spread, patches applied). It mutates what it gets: pass copies.
 // The same pass also edits EVOLUTIONS (e.g. Porygon's line becomes a family, not evolutions): keep its copy, the game uses it at runtime.
-const RUNTIME_EVOLUTIONS: Record<string, { to: number }[]> = structuredClone(EVOLUTIONS);
+const RUNTIME_EVOLUTIONS: Record<string, RawEvolution[]> = structuredClone(EVOLUTIONS);
 const LEARN = buildLearnsets(src, { CONFIG, MOVES, STATUS, POKEDEX: structuredClone(POKEDEX), EVOLUTIONS: RUNTIME_EVOLUTIONS });
 const version = /v(\d+(?:\.\d+)+)/.exec(CHANGELOG[0]?.title || '')?.[1] || '?';
 
@@ -83,6 +91,7 @@ const evolvesInto = new Set(
     .filter(([, l]) => l.some((e) => POKEDEX.some((p) => p.id === e.to)))
     .map(([f]) => +f),
 );
+const dexIds = new Set(POKEDEX.map((p) => p.id));
 const usedMoves = new Set<string>();
 const species = POKEDEX.map((p) => {
   const seen = new Set<string>();
@@ -96,6 +105,17 @@ const species = POKEDEX.map((p) => {
     .filter(([lv, m]) => lv <= maxLevel && MOVES[m] && power(m) <= 0 && STATUS?.MOVES?.[m] && !seenSt.has(m) && seenSt.add(m))
     .map(([lv, m]): [number, string] => [lv, m]);
   learnStatus.forEach(([, m]) => usedMoves.add(m));
+  // Evolutions as the game uses them at runtime (its family card reads the same table).
+  const evo = (RUNTIME_EVOLUTIONS[p.id] ?? [])
+    .filter((e) => dexIds.has(e.to))
+    .map(({ to, level, item, party, weather }) => ({
+      to,
+      ...(level ? { level } : {}),
+      ...(item ? { item } : {}),
+      ...(party ? { party } : {}),
+      ...(weather ? { weather } : {}),
+      ...(CONFIG.TIME_EVOLUTIONS?.[to] ? { time: CONFIG.TIME_EVOLUTIONS[to] } : {}),
+    }));
   return {
     id: p.id,
     name: EN.pokemon[p.id]?.[0] ?? p.name,
@@ -111,6 +131,7 @@ const species = POKEDEX.map((p) => {
     final: !evolvesInto.has(p.id),
     learn,
     ...(learnStatus.length ? { learnStatus } : {}),
+    ...(evo.length ? { evo } : {}),
   };
 });
 for (const id of CONFIG.BLOC_BOSS.BOSSES) for (const m of CONFIG.BLOC_BOSS.MOVES[id] ?? []) if (MOVES[m]) usedMoves.add(m);
@@ -141,7 +162,6 @@ const moves = Object.fromEntries(
 );
 // ---- Underground foe pools (the game's `W`/`ce`) ----
 const UG: Loose = CONFIG.UNDERGROUND;
-const dexIds = new Set(POKEDEX.map((p) => p.id));
 const bstOf = (p: RawSpecies) => Object.values(p.stats).reduce((a, b) => a + b, 0);
 /** Fully evolved within [lo, hi] (evolutions past hi don't count), non-legendary, non-baby, with a theme type. */
 const foePool = (lo: number, hi: number, types: string[]) =>
