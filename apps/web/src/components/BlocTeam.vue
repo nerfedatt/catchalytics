@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { BLOC_TASTES, blocLoot, blocSteps, type BlocEstimate } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
+import { liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { simulate, useCandidates } from '../composables/sim.ts';
 import { roman, type PixelOption } from '../ui.ts';
@@ -14,8 +15,15 @@ const { save } = useSave();
 const { free, byUid } = useCandidates(data, 50);
 
 const last = computed(() => save.value?.bloc?.last ?? null);
-const boss = ref<number>(last.value?.boss ?? data.value?.rules.blocBosses[0]?.id ?? 143);
-const taste = ref<string>(last.value?.taste ?? 'atk');
+/** Today's boss and taste as the game shows them, read by the extension. */
+const fromGame = computed(() => liveBloc(data.value, gameDay()));
+const boss = ref<number>(fromGame.value?.id ?? last.value?.boss ?? data.value?.rules.blocBosses[0]?.id ?? 143);
+const taste = ref<string>(fromGame.value?.taste ?? last.value?.taste ?? 'atk');
+watch(fromGame, (g) => {
+  if (!g) return;
+  boss.value = g.id;
+  if (g.taste) taste.value = g.taste;
+});
 const multi = computed(() => data.value?.rules.bloc?.MULTI.TASTE ?? 'all');
 const bossOptions = computed<PixelOption<number>[]>(() =>
   (data.value?.rules.blocBosses ?? []).map((b) => ({
@@ -95,7 +103,10 @@ const today = gameDay();
 
 <template>
   <div class="opts">
-    <span class="opt">Boss <PixelSelect v-model="boss" :options="bossOptions" /></span>
+    <span class="opt"
+      >Boss<small v-if="fromGame?.id === boss" class="muted"> · today's, from the game</small>
+      <PixelSelect v-model="boss" :options="bossOptions" searchable big
+    /></span>
     <span class="opt"
       >Taste of the day
       <span class="seg">

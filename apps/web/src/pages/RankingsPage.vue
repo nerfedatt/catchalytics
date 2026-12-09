@@ -7,15 +7,26 @@ import TypeChip from '../components/TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qList, qNum, qNumList, qStr, useQueryState } from '../composables/queryState.ts';
 import { useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
-import { useSave } from '../composables/save.ts';
+import { live, liveBloc } from '../composables/extension.ts';
+import { gameDay, useSave } from '../composables/save.ts';
 import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
 
 /** Which matchups this view ranks: Overall alone, or one event's (Underground bays, Pokéblock bosses, Candy types, raid bosses). */
-const props = withDefaults(defineProps<{ scope?: MatchupGroup; title?: string; icon?: string }>(), {
-  scope: 'general',
-  title: 'Overall ranking',
-  icon: '🏆',
-});
+const props = withDefaults(
+  defineProps<{
+    scope?: MatchupGroup;
+    title?: string;
+    icon?: string;
+    /** The matchup is picked by the page around it (raid boss): no picker here, and not in the URL. */
+    fixedKey?: string;
+  }>(),
+  {
+    scope: 'general',
+    title: 'Overall Ranking',
+    icon: '🏆',
+    fixedKey: undefined,
+  },
+);
 const { data } = useGameData();
 const { save } = useSave();
 const matchupKey = ref(props.scope === 'general' ? 'overall' : '');
@@ -36,7 +47,12 @@ const guards = computed(() => [...new Set((matchup.value?.foeMons ?? []).filter(
 
 // ---- Matchups of this scope ----
 const inGroup = computed(() => matchups.value.filter((m) => m.group === props.scope));
-const firstKey = computed(() => inGroup.value[0]?.key ?? 'overall');
+const firstKey = computed(() => {
+  // Candy Factory: today's type when the extension has read it from the game.
+  const lb = props.scope === 'bloc' ? liveBloc(data.value, gameDay()) : null;
+  const t = props.scope === 'candy' && live.value.candy?.day === gameDay() ? `candy:${live.value.candy.type}` : lb ? `bloc:${lb.id}` : null;
+  return (t && inGroup.value.some((m) => m.key === t) ? t : null) ?? inGroup.value[0]?.key ?? 'overall';
+});
 // An empty or foreign key falls back to the scope's first matchup.
 watch(
   [matchupKey, inGroup],
@@ -56,6 +72,16 @@ const raidBosses = computed<PixelOption<string>[]>(() =>
     .sort((a, b) => a.label.localeCompare(b.label))
     .map((m) => ({ value: m.key, label: m.label, img: spriteUrl(Number(m.key.split(':')[1]), true) })),
 );
+// Pokéblock bosses: the game's fixed BOSSES list.
+const blocBosses = computed<PixelOption<string>[]>(() =>
+  inGroup.value
+    .filter((m) => m.group === 'bloc')
+    .map((m) => ({ value: m.key, label: m.label, img: spriteUrl(Number(m.key.split(':')[1])) })),
+);
+const bossTypes = computed(() => {
+  const id = Number(matchupKey.value.split(':')[1]);
+  return data.value?.species.find((s) => s.id === id)?.types ?? [];
+});
 const CANDY_FLOORS = [50, 60, 70, 75, 80, 85].map((f) => ({ value: f, label: String(f) }));
 
 // ---- Filters (the game's filter panel: several types, regions and rarities at once) ----
@@ -86,8 +112,15 @@ const candyFloor = computed({
   get: () => underOpts.value.candyFloor,
   set: (v: number) => (underOpts.value = { ...underOpts.value, candyFloor: v }),
 });
+watch(
+  () => props.fixedKey,
+  (k) => {
+    if (k) matchupKey.value = k;
+  },
+  { immediate: true },
+);
 useQueryState({
-  m: qStr(matchupKey, firstKey.value),
+  ...(props.fixedKey === undefined ? { m: qStr(matchupKey, firstKey.value) } : {}),
   shiny: qBool(shiny),
   q: qStr(search),
   types: qList(types),
@@ -199,6 +232,12 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
 
     <div class="panel-body controls">
       <div class="row">
+        <template v-if="scope === 'bloc' || scope === 'raid'">
+          <PixelSelect v-if="scope === 'bloc'" v-model="matchupKey" :options="blocBosses" prefix="Boss:" searchable big class="boss-pick" />
+          <PixelSelect v-else-if="!fixedKey" v-model="matchupKey" :options="raidBosses" prefix="Boss:" searchable big class="boss-pick" />
+          <b v-else class="boss-name">{{ matchup?.label }}</b>
+          <span class="boss-types"><TypeChip v-for="t in bossTypes" :key="t" :type="t" /></span>
+        </template>
         <p class="note muted grow">
           <template v-if="scope === 'general'"
             >Every type equally: how a Pokémon does against anything. Event pages rank by their own foes.</template
@@ -220,7 +259,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         </button>
       </div>
 
-      <div v-if="scope === 'raid'" class="row sub">
+      <div v-if="scope === 'raid' && !fixedKey" class="row sub">
         <button
           v-for="r in REGIONS.filter((x) => data?.rules.raid?.pools[x.key]?.length)"
           :key="r.key"
@@ -231,7 +270,6 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         >
           {{ r.name }}
         </button>
-        <PixelSelect v-model="matchupKey" :options="raidBosses" prefix="Boss:" />
       </div>
       <div v-else-if="scope === 'candy'" class="row sub">
         <button
@@ -249,7 +287,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         <span class="opt">Floor <PixelSelect v-model="candyFloor" :options="CANDY_FLOORS" /></span>
         <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
       </div>
-      <div v-if="scope === 'underground' || scope === 'bloc'" class="row sub">
+      <div v-if="scope === 'underground'" class="row sub">
         <button
           v-for="m in inGroup"
           :key="m.key"
@@ -424,6 +462,16 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
 .seg {
   display: flex;
   gap: 6px;
+}
+.boss-pick {
+  min-width: 230px;
+}
+.boss-name {
+  font-size: var(--fs-md, 18px);
+}
+.boss-types {
+  display: flex;
+  gap: 4px;
 }
 .shiny {
   margin-left: auto;
