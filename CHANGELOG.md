@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+
+**Game:** v0.6.1 "Kalos", build `app.5d38d857f1`
+
 ### Changed
 
 - Rounder pixel Poké Ball (logo, favicon and extension icons): an even outline all around, and a round centre button instead of a diamond.
