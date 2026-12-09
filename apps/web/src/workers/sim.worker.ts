@@ -5,10 +5,13 @@ import {
   estimateCandyFloor,
   fighter,
   levelUpPicks,
+  planLegend,
   suggestBlocTeam,
   suggestCandyTeam,
   type Candidate,
   type GameData,
+  type LegendMember,
+  type LegendSetup,
   type StatContext,
   type TypeKey,
 } from '@pokecatch/core';
@@ -23,8 +26,27 @@ function hydrate(list: WireCandidate[]): Candidate[] {
 }
 const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
 
+function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): SimResponse {
+  const zone = d.rules.legend?.zones.find((z) => z.id === req.setup.zone);
+  if (!zone) throw new Error(`Unknown legend zone ${req.setup.zone}`);
+  const setup: LegendSetup = { zone, foe: req.setup.foe, tier: req.setup.tier, weather: req.setup.weather, night: req.setup.night };
+  const shiny = new Set([...req.pool, ...req.current].filter((c) => c.shiny).map((c) => c.key));
+  const toMember = (list: WireCandidate[]): LegendMember[] => hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
+  const plan = planLegend(d, setup, toMember(req.pool), toMember(req.current));
+  const back = (t: LegendMember[]): WireCandidate[] => t.map((m) => ({ ...wire(m), ...(m.shiny ? { shiny: true } : {}) }));
+  return {
+    kind: 'legend',
+    team: back(plan.team),
+    estimate: plan.estimate,
+    game: back(plan.game),
+    gameEstimate: plan.gameEstimate,
+    current: plan.current,
+  };
+}
+
 function run(req: SimRequest): SimResponse {
   const d = data!;
+  if (req.kind === 'legend') return runLegend(d, req);
   if (req.kind === 'bloc') {
     const pool = hydrate(req.pool);
     const boss = byId().get(req.boss)!;

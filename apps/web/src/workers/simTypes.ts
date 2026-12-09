@@ -1,15 +1,26 @@
-import type { BlocEstimate, CandyFloorEstimate, StatContext } from '@pokecatch/core';
+import type { BlocEstimate, CandyFloorEstimate, LegendEstimate, LegendTier, StatContext } from '@pokecatch/core';
 
-/** A candidate sent to the worker: species id, battle context and save uid. */
+/** A candidate sent to the worker: species id, battle context and save uid (`shiny` only matters for legend zones). */
 export interface WireCandidate {
   id: number;
   ctx: StatContext;
   key: string;
+  shiny?: boolean;
+}
+
+/** Where a legend fight happens: zone, boss (its form), tier, arena weather and night. */
+export interface WireLegendSetup {
+  zone: number;
+  foe: number;
+  tier: LegendTier;
+  weather: string | null;
+  night: boolean;
 }
 
 export type SimRequest =
   | { kind: 'bloc'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string }
-  | { kind: 'candy'; pool: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number };
+  | { kind: 'candy'; pool: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
+  | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup };
 
 export interface WirePick {
   after: WireCandidate;
@@ -20,4 +31,12 @@ export interface WirePick {
 
 export type SimResponse =
   | { kind: 'bloc'; team: WireCandidate[]; estimate: BlocEstimate; current: BlocEstimate | null; picks: WirePick[] }
-  | { kind: 'candy'; team: WireCandidate[]; estimate: CandyFloorEstimate; current: CandyFloorEstimate | null; picks: WirePick[] };
+  | { kind: 'candy'; team: WireCandidate[]; estimate: CandyFloorEstimate; current: CandyFloorEstimate | null; picks: WirePick[] }
+  | {
+      kind: 'legend';
+      team: WireCandidate[];
+      estimate: LegendEstimate;
+      game: WireCandidate[];
+      gameEstimate: LegendEstimate;
+      current: LegendEstimate | null;
+    };

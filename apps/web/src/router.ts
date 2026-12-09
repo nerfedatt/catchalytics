@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import CandyPage from './pages/CandyPage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
+import LegendPage from './pages/LegendPage.vue';
 import PokeblockPage from './pages/PokeblockPage.vue';
 import PowerUpsPage from './pages/PowerUpsPage.vue';
 import RaidPage from './pages/RaidPage.vue';
@@ -18,6 +19,7 @@ export const router = createRouter({
     { path: '/pokeblock', name: 'pokeblock', component: PokeblockPage, meta: { title: 'Pokéblock Boss' } },
     { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },
     { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny Raid' } },
+    { path: '/legends', name: 'legends', component: LegendPage, meta: { title: 'Legendary Bosses' } },
     { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },
   ],

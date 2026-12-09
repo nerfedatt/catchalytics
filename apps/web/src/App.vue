@@ -19,6 +19,7 @@ const nav = [
   { to: '/pokeblock', label: 'Pokéblock Boss', icon: '🥊' },
   { to: '/candy', label: 'Candy Factory', icon: '🍬' },
   { to: '/raid', label: 'Shiny Raid', icon: '✨' },
+  { to: '/legends', label: 'Legendary Bosses', icon: '🐉' },
   { to: '/power-ups', label: 'Power-Ups', icon: '💪' },
   { to: '/scorer', label: 'Scorer (Ref)', icon: '📜' },
 ];
