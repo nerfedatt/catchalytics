@@ -17,12 +17,13 @@ window.addEventListener('message', async (e: MessageEvent) => {
   } catch {
     /* worker asleep or no game tab: use the last copy */
   }
-  const { save } = (await chrome.storage.local.get('save')) as { save?: { text: string; at: number } };
+  const { save, live } = (await chrome.storage.local.get(['save', 'live'])) as { save?: { text: string; at: number }; live?: unknown };
   post({
     type: 'save',
     id: e.data.id,
     text: save?.text ?? null,
     at: save?.at ?? 0,
+    live: live ?? null,
     error: save ? undefined : "No save yet: open Poke'Catch once in this browser with the extension on.",
   });
 });

@@ -13,12 +13,12 @@ export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'dashboard', component: DashboardPage, meta: { title: 'Dashboard' } },
-    { path: '/ranking', name: 'ranking', component: RankingsPage, meta: { title: 'Overall ranking' }, alias: '/rankings' },
+    { path: '/ranking', name: 'ranking', component: RankingsPage, meta: { title: 'Overall Ranking' }, alias: '/rankings' },
     { path: '/underground', name: 'underground', component: UndergroundPage, meta: { title: 'Underground' } },
-    { path: '/pokeblock', name: 'pokeblock', component: PokeblockPage, meta: { title: 'Pokéblock boss' } },
+    { path: '/pokeblock', name: 'pokeblock', component: PokeblockPage, meta: { title: 'Pokéblock Boss' } },
     { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },
-    { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny raid' } },
-    { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-ups' } },
+    { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny Raid' } },
+    { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },
   ],
 });

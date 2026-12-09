@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import type { CandyFloorEstimate } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
+import { live } from '../composables/extension.ts';
 import { useUndergroundOptions } from '../composables/rankings.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { simulate, useCandidates } from '../composables/sim.ts';
@@ -15,7 +16,13 @@ const { free, byUid } = useCandidates(data, 60);
 const opts = useUndergroundOptions();
 
 const last = computed(() => save.value?.candy?.last ?? null);
-const type = ref<string>(last.value?.type ?? 'normal');
+const today = gameDay();
+/** Today's type as the game shows it, read by the extension. */
+const liveType = computed(() => (live.value.candy?.day === today ? live.value.candy.type : null));
+const type = ref<string>(liveType.value ?? (last.value?.day === today ? last.value.type : null) ?? last.value?.type ?? 'normal');
+watch(liveType, (t) => {
+  if (t) type.value = t;
+});
 const types = computed(() => Object.entries(data.value?.types ?? {}).map(([k, t]) => ({ key: k, name: t.name, color: t.color })));
 
 const current = computed(() => (save.value?.eventTeams?.candy ?? []).map((u) => byUid.value.get(u)).filter((x) => !!x));
@@ -57,12 +64,11 @@ const suggested = computed(() => {
 const currentCards = computed(() => current.value.map((x) => ({ mon: x!.mon, sp: x!.sp })));
 const lastMatch = computed(() => (last.value && last.value.type === type.value ? last.value : null));
 const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? '?') : '');
-const today = gameDay();
 </script>
 
 <template>
   <div class="opts">
-    <span class="lbl">Type of the day</span>
+    <span class="lbl">Type of the day<small v-if="liveType" class="muted from"> · from the game</small></span>
     <button
       v-for="t in types"
       :key="t.key"

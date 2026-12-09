@@ -29,5 +29,6 @@ export function raidBoss(d: GameData, sp: Species): FoeSpec {
     weight: 1,
     hpMult: field * R.BOSS.HP * ratio ** R.BOSS.HP_EXP * adj,
     dmgMult: R.BOSS.POWER * ratio ** R.BOSS.POWER_EXP * adj,
+    boss: true,
   };
 }

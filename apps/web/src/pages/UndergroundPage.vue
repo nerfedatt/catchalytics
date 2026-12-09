@@ -1,23 +1,42 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { baseSpeciesId, type SaveMon, type Species } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
-import UndergroundTeamCheck from '../components/UndergroundTeamCheck.vue';
-import { useGameData } from '../composables/gameData.ts';
-import { qEnum, qStr, useQueryState } from '../composables/queryState.ts';
-import { useRankings, useUndergroundOptions } from '../composables/rankings.ts';
+import PokemonDetail from '../components/PokemonDetail.vue';
+import UndergroundBay from '../components/UndergroundBay.vue';
+import { speciesById, useGameData } from '../composables/gameData.ts';
+import { qEnum, useQueryState } from '../composables/queryState.ts';
+import { useShinyBonus, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
-import { badgeBg } from '../ui.ts';
+import { useUndergroundPlan } from '../composables/underPlan.ts';
 import RankingsPage from './RankingsPage.vue';
 
 const { data } = useGameData();
 const { save } = useSave();
-const tab = ref<'ranking' | 'team'>('ranking');
-const theme = ref('flooded');
+const tab = ref<'ranking' | 'team'>('team');
+useQueryState({ tab: qEnum(tab, 'team', ['ranking', 'team'] as const) });
 const opts = useUndergroundOptions();
-const key = computed(() => `under:${theme.value}`);
-const { rows } = useRankings(data, key, ref(false));
-const grades = computed(() => new Map(rows.value.map((r) => [r.species.id, r.grade])));
-useQueryState({ tab: qEnum(tab, 'ranking', ['ranking', 'team'] as const), bay: qStr(theme, 'flooded') });
+const bonus = useShinyBonus(data);
+const { bays, available, left } = useUndergroundPlan(data, save);
+
+// Each bay's team: our suggestion until you change it here (only in this page, never in the game).
+const teams = ref<string[][]>([]);
+watch(
+  bays,
+  (b) => {
+    teams.value = b.map((bay, i) => (teams.value[i]?.length && !bay.running ? teams.value[i] : [...bay.recommended]));
+  },
+  { immediate: true },
+);
+const elsewhere = (i: number) => new Set(teams.value.flatMap((t, j) => (j === i ? [] : t)));
+const resetAll = () => (teams.value = bays.value.map((b) => [...b.recommended]));
+
+const opened = ref<{ species: Species; mon: SaveMon; theme: string } | null>(null);
+const open = (mon: SaveMon, theme: string) => {
+  const sp = data.value ? speciesById(data.value).get(baseSpeciesId(mon.id)) : undefined;
+  if (sp) opened.value = { species: sp, mon, theme };
+};
+const running = computed(() => bays.value.filter((b) => b.running).length);
 </script>
 
 <template>
@@ -27,35 +46,72 @@ useQueryState({ tab: qEnum(tab, 'ranking', ['ranking', 'team'] as const), bay: q
     icon="⛏️"
     color="orange"
     :tabs="[
+      { key: 'team', label: 'Team' },
       { key: 'ranking', label: 'Ranking' },
-      { key: 'team', label: 'Team check' },
     ]"
   >
-    <div v-if="tab === 'team'" class="themes">
-      <button
-        v-for="t in data?.rules.themes"
-        :key="t.key"
-        class="chip solid"
-        :class="{ on: theme === t.key, dim: theme !== t.key }"
-        :style="{ '--c': badgeBg(data?.types[t.types[0]]?.color) }"
-        @click="theme = t.key"
-      >
-        {{ t.name }}
-      </button>
-    </div>
+    <template v-if="tab === 'team'">
+      <p v-if="!save" class="muted">Load your save to plan today's expeditions.</p>
+      <template v-else>
+        <div class="topbar">
+          <span
+            >Expeditions left today: <b class="gold">{{ left }}</b> / 10</span
+          >
+          <span v-if="running" class="muted">· {{ running }} running</span>
+          <span class="muted">· {{ available.length }} Pokémon free (PC, Lv50+, not sent today)</span>
+          <span class="grow" />
+          <button class="btn" @click="resetAll">⚡ Optimize all</button>
+        </div>
+        <p class="muted note">
+          Today's bays from your save. Suggestions put your best copies for each theme first, never twice; the guard check runs by itself
+          (floors 100 and 150, rank I and II guards ×2). Click a Pokémon for its stats and grades; change it from the list to try another.
+        </p>
+        <p v-if="!bays.length" class="muted">No bay found in your save.</p>
+        <div class="grid">
+          <UndergroundBay
+            v-for="(b, i) in bays"
+            :key="b.index"
+            v-model="teams[i]"
+            :bay="b"
+            :available="available"
+            :dex-max="opts.dexMax"
+            :elsewhere="elsewhere(i)"
+            @open="(m) => open(m, b.theme)"
+          />
+        </div>
+      </template>
+    </template>
   </PageTabs>
   <RankingsPage v-if="tab === 'ranking'" scope="underground" title="Ranking" icon="📊" />
-  <template v-else>
-    <p v-if="!save" class="muted">Load your save to check a team.</p>
-    <UndergroundTeamCheck v-else :theme="theme" :dex-max="opts.dexMax" :grades="grades" />
-  </template>
+  <PokemonDetail
+    v-if="opened && data"
+    :species="opened.species"
+    :shiny="!!opened.mon.shiny"
+    :mine="opened.mon"
+    :bonus="bonus"
+    :matchup-key="`under:${opened.theme}`"
+    @close="opened = null"
+  />
 </template>
 
 <style scoped>
-.themes {
+.topbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   margin-top: 12px;
+}
+.grow {
+  flex: 1;
+}
+.note {
+  font-size: var(--fs-caption);
+  margin: 6px 0 12px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  gap: 12px;
 }
 </style>

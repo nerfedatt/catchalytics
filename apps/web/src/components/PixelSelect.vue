@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string | number">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { PixelOption } from '../ui.ts';
 
 /** The game's sort menu: a button that opens a list with section titles, the current choice in yellow with a check. */
@@ -12,6 +12,10 @@ const props = defineProps<{
   /** Shows the Descending / Ascending switch on top (v-model:desc). */
   withDir?: boolean;
   align?: 'left' | 'right';
+  /** Shows a search field on top of the list that filters the options by label. */
+  searchable?: boolean;
+  /** Bigger sprites (Pokémon pickers). */
+  big?: boolean;
 }>();
 const model = defineModel<T>({ required: true });
 const desc = defineModel<boolean>('desc', { default: true });
@@ -19,14 +23,32 @@ const desc = defineModel<boolean>('desc', { default: true });
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 const current = computed(() => props.options.find((o) => o.value === model.value));
+const query = ref('');
+const search = ref<HTMLInputElement | null>(null);
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const shown = computed(() => {
+  const q = fold(query.value.trim());
+  return q ? props.options.filter((o) => fold(o.label).includes(q) || fold(o.group ?? '').includes(q)) : props.options;
+});
+watch(open, async (o) => {
+  if (!o) return;
+  query.value = '';
+  if (props.searchable) {
+    await nextTick();
+    search.value?.focus();
+  }
+});
+const onSearchKey = (e: KeyboardEvent) => {
+  if (e.key === 'Enter' && shown.value.length) pick(shown.value[0]);
+};
 const pick = (o: PixelOption<T>) => {
   if (o.disabled) return;
   model.value = o.value;
   open.value = false;
 };
 const showGroup = (i: number) => {
-  const g = props.options[i].group;
-  return !!g && (i === 0 || props.options[i - 1].group !== g);
+  const g = shown.value[i].group;
+  return !!g && (i === 0 || shown.value[i - 1].group !== g);
 };
 
 const onDoc = (e: MouseEvent) => {
@@ -46,7 +68,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="psel" :class="{ open }">
+  <div ref="root" class="psel" :class="{ open, big }">
     <button type="button" class="trigger" :disabled="disabled" :aria-expanded="open" @click="open = !open">
       <img v-if="current?.img" :src="current.img" alt="" class="ico" />
       <span class="val">
@@ -61,8 +83,19 @@ onUnmounted(() => {
         <button type="button" :class="{ on: desc }" @click="desc = true">↓ Descending</button>
         <button type="button" :class="{ on: !desc }" @click="desc = false">↑ Ascending</button>
       </div>
+      <input
+        v-if="searchable"
+        ref="search"
+        v-model="query"
+        class="input search"
+        type="search"
+        placeholder="Search…"
+        aria-label="Search the options"
+        @keydown="onSearchKey"
+      />
       <div class="list">
-        <template v-for="(o, i) in options" :key="String(o.value)">
+        <p v-if="!shown.length" class="none">No match</p>
+        <template v-for="(o, i) in shown" :key="String(o.value)">
           <span v-if="showGroup(i)" class="grp">{{ o.group }}</span>
           <button
             type="button"
@@ -143,6 +176,29 @@ onUnmounted(() => {
   height: 28px;
   margin: -4px 0;
   object-fit: contain;
+}
+.big .ico {
+  width: 40px;
+  height: 40px;
+  margin: -8px -2px;
+  image-rendering: pixelated;
+}
+.big .item .ico {
+  width: 48px;
+  height: 48px;
+  margin: -6px -4px;
+}
+.big .item {
+  min-height: 44px;
+}
+.search {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.none {
+  margin: 6px 10px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 .menu {
   position: absolute;

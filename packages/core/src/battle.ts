@@ -11,6 +11,8 @@ export interface Fighter {
   stats: Stats;
   /** Battle max HP. */
   hp: number;
+  /** A boss (raid boss): boss status rules apply to it. */
+  boss?: boolean;
 }
 
 /** Battle effectiveness: the game clamps the type multiplier (CONFIG.TYPE_EFF_MIN/MAX). */
@@ -160,6 +162,7 @@ export function duel(data: GameData, me: Fighter, foe: Fighter): Duel {
       move: theirs.move,
       statusMoves: statusMovesAt(foe.sp, foe.level),
       selfHit: selfHitDamage(foe),
+      boss: foe.boss,
     },
   );
   return { tn: Math.log2(d0 / k0), kill: st.kill, die: st.die, move: mine.move, foeMove: theirs.move, status: st.any };

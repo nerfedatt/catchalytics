@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { BLOC_TASTES, type GameData } from '@pokecatch/core';
 
 // Talks to the Catchalytics browser extension, when it's installed. Its content script on this page answers
 // window messages from this origin only. The save stays in this browser.
@@ -8,12 +9,30 @@ const EXT = 'catchalytics-ext';
 /** True once the extension has answered on this page. */
 export const extensionPresent = ref(false);
 
+/** What the extension read on the game's home screen (shown to you there already). */
+export interface LiveData {
+  candy?: { day: string; type: string };
+  bloc?: { day: string; name: string; item: string | null };
+  raid?: { day: string; id: number; canReroll: boolean };
+}
+
+/** The latest live data from the extension, kept for this browser. */
+export const live = ref<LiveData>(readLive());
+function readLive(): LiveData {
+  try {
+    return JSON.parse(localStorage.getItem('pctk.live') ?? '{}') as LiveData;
+  } catch {
+    return {};
+  }
+}
+
 export interface ExtensionSave {
   /** The raw `gachamon-save-v1` text, or null when the extension has none yet. */
   text: string | null;
   /** When the extension read it from the game's page (ms). */
   at: number;
   error?: string;
+  live?: LiveData | null;
 }
 
 const fromExtension = (e: MessageEvent) => e.source === window && e.origin === location.origin && e.data?.source === EXT;
@@ -36,10 +55,33 @@ export function requestExtensionSave(timeout = 4000): Promise<ExtensionSave | nu
       if (!fromExtension(e) || e.data.type !== 'save' || e.data.id !== id) return;
       extensionPresent.value = true;
       const { text, at, error } = e.data;
+      if (e.data.live && typeof e.data.live === 'object') {
+        live.value = e.data.live as LiveData;
+        localStorage.setItem('pctk.live', JSON.stringify(live.value));
+      }
       done({ text: typeof text === 'string' ? text : null, at: Number(at) || 0, error: typeof error === 'string' ? error : undefined });
     };
     const timer = setTimeout(() => done(null), timeout);
     window.addEventListener('message', on);
     window.postMessage({ source: PAGE, type: 'get-save', id }, location.origin);
   });
+}
+
+/** Today's Pokéblock boss and taste from the extension, matched to the game's boss list. Null when unknown or not today. */
+export function liveBloc(d: GameData | null, day: string): { id: number; taste: string | null } | null {
+  const b = live.value.bloc;
+  if (!d || !b || b.day !== day) return null;
+  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const name = fold(b.name);
+  const boss = (d.rules.blocBosses ?? [])
+    .map((x) => d.species.find((s) => s.id === x.id))
+    .find((s) => s && (fold(s.name) === name || fold(s.nameFr ?? '') === name));
+  if (!boss) return null;
+  const flavor = /^taste-(\w+)$/.exec(b.item ?? '')?.[1];
+  const taste = flavor
+    ? (BLOC_TASTES.find((t) => t.flavor.toLowerCase() === flavor)?.key ?? null)
+    : b.item === 'mystery-candy'
+      ? (d.rules.bloc?.MULTI.TASTE ?? 'all')
+      : null;
+  return { id: boss.id, taste };
 }

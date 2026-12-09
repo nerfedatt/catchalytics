@@ -120,6 +120,8 @@ export interface StatusRules {
   /** Burn and poison: 1/`dotDiv` of max HP per own action, for `dotTurns` actions. */
   dotTurns: number;
   dotDiv: number;
+  /** Boss fights (raid bosses, legend zones: `rageMax` set): burn and poison deal 1/`hurt` of max HP for `dotTurns` actions. */
+  boss?: { hurt: number; dotTurns: number };
   /** Paralysis lasts this many own actions. */
   paraTurns: number;
   /** Chance to use a status move instead of attacking, when one can land. */

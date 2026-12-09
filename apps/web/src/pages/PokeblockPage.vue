@@ -12,7 +12,7 @@ useQueryState({ tab: qEnum(tab, 'ranking', ['ranking', 'team'] as const) });
 <template>
   <PageTabs
     v-model="tab"
-    title="Pokéblock boss"
+    title="Pokéblock Boss"
     icon="🥊"
     color="blue"
     :tabs="[

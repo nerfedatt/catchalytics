@@ -1,8 +1,10 @@
-// Builds the extension into dist/: TypeScript sources become plain scripts (types stripped by Node, no bundler),
-// and the manifest takes its version from package.json. Load dist/ unpacked in chrome://extensions.
+// Builds the extension into dist/. The content scripts and the worker are plain scripts (types stripped by Node, no
+// bundler, no imports); the popup is bundled by Vite with @pokecatch/core. The manifest takes its version from
+// package.json. Load dist/ unpacked in chrome://extensions.
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
+import { build } from 'vite';
 
 const here = import.meta.dirname;
 const src = path.join(here, 'src');
@@ -24,4 +26,11 @@ for (const f of fs.readdirSync(src)) {
   }
 }
 fs.cpSync(path.join(here, 'icons'), path.join(out, 'icons'), { recursive: true });
+await build({
+  configFile: false,
+  root: path.join(here, 'popup'),
+  base: './',
+  logLevel: 'warn',
+  build: { outDir: path.join(out, 'popup'), emptyOutDir: true, target: 'chrome120', modulePreload: false },
+});
 console.log(`Catchalytics extension ${version} → ${path.relative(process.cwd(), out)}`);

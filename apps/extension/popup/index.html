@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Catchalytics</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../icons/48.png" alt="" />
+      <div>
+        <h1>Catchalytics</h1>
+        <small id="status" class="muted">…</small>
+      </div>
+    </header>
+    <h2>Today</h2>
+    <ul id="today" class="today"></ul>
+    <a id="open" class="btn" href="#">Open the dashboard</a>
+    <p class="muted small">
+      Read-only: it copies your save, and what the game's home screen shows, to the dashboard in this browser. It never changes your save,
+      never reads your login and never sends anything anywhere.
+    </p>
+    <p class="muted small">
+      Unofficial fan tool for <a href="https://pokecatch-online.app" target="_blank" rel="noopener">Poke'Catch</a>. Reference grades from
+      the <a href="https://github.com/Bobastic/PokeCatchScorer" target="_blank" rel="noopener">PokeCatch Scorer</a> by Bobastic.
+      <a href="https://github.com/nerfedatt/catchalytics" target="_blank" rel="noopener">Source</a>.
+    </p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

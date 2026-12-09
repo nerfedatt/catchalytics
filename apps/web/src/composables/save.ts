@@ -78,7 +78,4 @@ export function useSave() {
   };
 }
 
-/** The game's day key: days roll over at midnight Paris time. */
-export function gameDay(t = Date.now()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(t);
-}
+export { gameDay } from '@pokecatch/core';
