@@ -2,7 +2,7 @@
 // - A move's status lands with its chance (damaging moves: secondary effect, capped at 30% or 75% for signature moves).
 // - A Pokémon that knows a status move the target can get uses it 30% of the time instead of attacking (the last such
 //   move it learned). Sleep, freeze and paralysis land less each time in one battle (×0.6 per landing, at least ×0.25).
-// - Burn: Atk ×0.75, 1/8 max HP per own action for 5 actions. Poison: SpA ×0.75, same damage. Fire / Poison, Steel immune.
+// - Burn: Atk ×0.75, 1/8 max HP per own action for 5 actions (bosses: 1/60 for 4, CONFIG.BOSS_STATUS). Poison: SpA ×0.75, same damage. Fire / Poison, Steel immune.
 // - Paralysis: 25% chance to lose the action, Speed ×0.25, 3 actions. Sleep: Def ×0.75, skips 1–3 actions.
 // - Freeze: SpD ×0.75, 80% chance to stay frozen each action, a Fire hit thaws it. Ice immune.
 // - Confusion (on top of a status): 2–5 actions, 33% chance to hit itself (power 40) instead. Cleared on switch-out.
@@ -17,6 +17,7 @@ const DEFAULT_RULES: StatusRules = {
   stat: { burn: ['atk', 0.75], poison: ['spa', 0.75], sleep: ['def', 0.75], freeze: ['spd', 0.75] },
   dotTurns: 5,
   dotDiv: 8,
+  boss: { hurt: 60, dotTurns: 4 },
   paraTurns: 3,
   moveChance: 0.3,
   fullPara: 0.25,
@@ -88,6 +89,8 @@ export interface StatusSide {
   statusMoves: string[];
   /** Confusion self-hit damage (`Gn`: power 40, own Atk vs own Def). */
   selfHit: number;
+  /** A boss (raid boss): burn and poison use the boss rules (1/60 of max HP, 4 actions). */
+  boss?: boolean;
 }
 
 // Status chain states for one Pokémon: none, burn/poison by actions taken, paralysis by actions, sleep by actions left, freeze.
@@ -184,8 +187,9 @@ export function statusDuel(d: GameData, me: StatusSide, foe: StatusSide, maxRoun
           act += p;
           if (k === cutStat) atkCut += p;
           const bit = i - (k === 'burn' ? BURN : POIS) + 1;
-          taken[a] += p * Math.max(1, Math.floor(A.hp / r.dotDiv));
-          if (bit >= r.dotTurns) nextSt[a][NONE] += p;
+          const dot = A.boss && r.boss ? r.boss : { hurt: r.dotDiv, dotTurns: r.dotTurns };
+          taken[a] += p * Math.max(1, Math.floor(A.hp / dot.hurt));
+          if (bit >= dot.dotTurns) nextSt[a][NONE] += p;
           else nextSt[a][(k === 'burn' ? BURN : POIS) + bit] += p;
         } else if (k === 'paralysis') {
           act += p * (1 - r.fullPara);

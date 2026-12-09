@@ -301,6 +301,7 @@ const slim: GameData = {
       stat: CONFIG.STATUS_FX.STAT,
       dotTurns: CONFIG.STATUS_FX.DOT_TURNS,
       dotDiv: 8, // `eo`: max(1, floor(maxHp / 8)) outside boss fights
+      boss: { hurt: CONFIG.BOSS_STATUS.HURT, dotTurns: CONFIG.BOSS_STATUS.DOT_TURNS }, // boss fights (`rageMax`): maxHp / HURT
       paraTurns: CONFIG.STATUS_FX.PARA_TURNS,
       moveChance: CONFIG.STATUS_MOVE_CHANCE,
       fullPara: CONFIG.FULL_PARA_CHANCE,
