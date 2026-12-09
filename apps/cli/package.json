@@ -1,6 +1,6 @@
 {
   "name": "@pokecatch/cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Node scripts: extract game data from the public bundle, export your local save (read-only), daily reports.",
