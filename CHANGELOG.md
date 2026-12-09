@@ -8,11 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Changed
 
+- Underground bays: "Recommended start floor" now comes from the run estimate and picks the start with the most expected gem value (geodes at the shop's gem prices plus shards, with the start bonus, counting only the floors from the start on). Before an estimate it falls back to the guard check, and says so. Each estimate row shows the median end floor, gem value and the chance to wipe within 10 floors. Guards that win under 90% of the time are flagged. One line per item, with the estimate button always on the right.
+- Underground: running bays show our estimate of where the run ends (never the game's worked-out result), and finished runs say to take them back.
+- Extractor: Underground loot tables, start bonus, gem prices and geode upgrade odds in `game.json`.
 - Shiny Raid page: the pool is now today's lane, one boss per region, ranked by value, with your catch status for each boss's family (caught, shiny caught). Paste the game's daily Discord post, or pick each region's boss; your drawn boss fills itself in. The lane is kept for the day, and the keep-or-redraw advice uses it.
 
 ### Fixed
 
 - Pokémon detail header: legendaries showed the Legendary badge twice.
+- Underground: running expeditions showed in the wrong bay and with the bay's next theme instead of the run's.
 
 ## [0.3.0] - 2026-12-09
 
