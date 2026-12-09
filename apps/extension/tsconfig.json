@@ -4,5 +4,5 @@
     "types": ["chrome", "node"],
     "moduleDetection": "force"
   },
-  "include": ["src/**/*.ts", "build.ts"]
+  "include": ["src/**/*.ts", "popup/**/*.ts", "build.ts"]
 }

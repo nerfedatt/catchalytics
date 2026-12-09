@@ -12,6 +12,10 @@
     "node": ">=23.6"
   },
   "devDependencies": {
-    "@types/chrome": "^0.3.10"
+    "@types/chrome": "^0.3.10",
+    "vite": "^7.0.0"
+  },
+  "dependencies": {
+    "@pokecatch/core": "*"
   }
 }
