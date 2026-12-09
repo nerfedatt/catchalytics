@@ -150,6 +150,12 @@ const moveName = (k: string | null) => (k ? data.value?.moves[k]?.name : null);
 
 // ---- Detail ----
 const opened = ref<RankRow | null>(null);
+const rowById = computed(() => new Map(rows.value.map((r) => [r.species.id, r])));
+const isOwned = (id: number) => !!rowById.value.get(id)?.mine;
+const openSpecies = (id: number) => {
+  const r = rowById.value.get(id);
+  if (r) opened.value = r;
+};
 
 // Close the filter panel on outside click.
 const filterBox = ref<HTMLElement | null>(null);
@@ -341,6 +347,8 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
     :mine="opened.mine"
     :bonus="bonus"
     :matchup-key="matchupKey"
+    :is-owned="save ? isOwned : undefined"
+    @open="openSpecies"
     @close="opened = null"
   />
 </template>

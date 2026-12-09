@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   REGIONS,
   STAT_KEYS,
@@ -13,9 +13,10 @@ import {
   type Species,
   type StatContext,
 } from '@pokecatch/core';
-import { spriteUrl, useGameData } from '../composables/gameData.ts';
+import { artUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { allGrades, GENERIC_SHINY_BONUS } from '../composables/rankings.ts';
-import { gradeColor, roman, STAT_COLORS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
+import { gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
+import FamilyTree from './FamilyTree.vue';
 import TypeChip from './TypeChip.vue';
 
 const props = defineProps<{
@@ -25,8 +26,10 @@ const props = defineProps<{
   bonus: Record<RegionKey, number> | null;
   /** Matchup to open the breakdown on. */
   matchupKey: string;
+  /** Whether you own a species (current normal/shiny mode), for the family section. */
+  isOwned?: (id: number) => boolean;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; open: [id: number] }>();
 const { data } = useGameData();
 const d = computed(() => data.value!);
 
@@ -37,6 +40,13 @@ const ctx = computed<StatContext>(() => ({ level: 100, rank: 0, shinyBonus: shin
 const mineCtx = computed(() => (props.mine && props.bonus ? statContextOf(props.mine, props.bonus) : null));
 
 const grades = computed(() => allGrades(d.value, props.species, ctx.value, mineCtx.value));
+/** Groups whose rows are sorted by grade (best first) instead of the game's order. */
+const sortedGroups = ref(new Set<string>());
+const toggleSort = (g: string) => {
+  const s = new Set(sortedGroups.value);
+  if (!s.delete(g)) s.add(g);
+  sortedGroups.value = s;
+};
 const groups = computed(() =>
   (
     [
@@ -44,7 +54,11 @@ const groups = computed(() =>
       ['underground', 'Underground'],
       ['bloc', 'Pokéblock boss'],
     ] as const
-  ).map(([g, label]) => ({ label, rows: grades.value.filter((x) => x.matchup.group === g) })),
+  ).map(([g, label]) => {
+    const rows = grades.value.filter((x) => x.matchup.group === g);
+    const sorted = sortedGroups.value.has(g);
+    return { key: g, label, sorted, rows: sorted ? [...rows].sort((a, b) => b.grade - a.grade) : rows };
+  }),
 );
 const selected = ref(props.matchupKey);
 const sel = computed(() => grades.value.find((g) => g.matchup.key === selected.value) ?? grades.value[0]);
@@ -88,7 +102,18 @@ const FX_TAGS: Record<string, string> = {
 };
 const FX_NAMES: Record<string, string> = { tri: 'burn, paralysis or freeze' };
 const spName = (id: number) => d.value.species.find((s) => s.id === id)?.name ?? String(id);
-const pct = (n: number, max: number) => `${Math.min(100, (100 * n) / max)}%`;
+/** Stat bars run to 180 base; the gradient spans the whole track, so only high stats reach its light end. */
+const STAT_MAX = 180;
+const barStyle = (k: string, n: number) => {
+  const w = Math.max(2, Math.min(100, (100 * n) / STAT_MAX));
+  const [a, b] = STAT_GRADIENTS[k];
+  return { width: `${w}%`, background: `linear-gradient(90deg, ${a}, ${b}) 0 0 / ${(100 * 100) / w}% 100%` };
+};
+const artFailed = ref(false);
+watch(
+  () => [props.species.id, props.shiny],
+  () => (artFailed.value = false),
+);
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 const tasteText = computed(() => {
@@ -115,7 +140,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   <div class="backdrop" @click.self="emit('close')">
     <section class="modal panel" role="dialog" :aria-label="species.name">
       <header class="head" :style="{ background: `${glow}, var(--panel-2)` }">
-        <img :src="spriteUrl(species.id, shiny)" :alt="species.name" class="sprite" :class="{ missing: !mine }" />
+        <div class="art" :class="{ missing: !mine }">
+          <img
+            :key="`${species.id}-${shiny}`"
+            :src="artFailed ? spriteUrl(species.id, shiny) : artUrl(species.id, shiny)"
+            :alt="species.name"
+            @error="artFailed = true"
+          />
+        </div>
         <div class="id">
           <small class="muted">No. {{ species.id }}</small>
           <h2>
@@ -131,6 +163,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
             }}</span>
           </div>
         </div>
+        <FamilyTree class="fam" :species-id="species.id" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event)" />
         <button class="btn close" aria-label="Close" @click="emit('close')">✕</button>
       </header>
 
@@ -142,7 +175,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <div v-for="k in STAT_KEYS" :key="k" class="stat">
             <span class="lbl">{{ STAT_LABELS[k] }}</span>
             <b>{{ base[k] }}</b>
-            <div class="bar"><span :style="{ width: pct(base[k], 180), '--c': STAT_COLORS[k] }" /></div>
+            <div class="sbar"><span :style="barStyle(k, base[k])" /></div>
             <span class="num muted">{{ statsR0[k] }}</span>
             <span v-if="statsMine" class="num mine">{{ statsMine[k] }}</span>
           </div>
@@ -165,7 +198,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <h3>
             Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="mine"> · yours</template></small>
           </h3>
-          <div class="moves">
+          <div class="moves scroll">
             <div class="mvrow mhead muted"><span>Lv</span><span>Move</span><span>Pow</span><span>Acc</span><span>Cat</span></div>
             <div
               v-for="x in moves"
@@ -192,26 +225,39 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 
         <div class="col">
           <h3>Grades <small class="muted">species · yours · move</small></h3>
-          <div v-for="g in groups" :key="g.label" class="grp">
-            <h4>{{ g.label }}</h4>
-            <button
-              v-for="x in g.rows"
-              :key="x.matchup.key"
-              class="mrow"
-              :class="{ on: x.matchup.key === selected }"
-              @click="selected = x.matchup.key"
-            >
-              <span class="mname">{{ x.matchup.label }}</span>
-              <span class="g" :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
-              <span class="g mine">{{ x.mine ? Math.round(x.mine.grade) : '–' }}</span>
-              <span class="mv muted">{{ move(x.detail.bestMove)?.name ?? '–' }}</span>
-            </button>
+          <div v-for="g in groups" :key="g.label" class="grp" :class="{ fill: g.key === 'bloc' }">
+            <h4>
+              {{ g.label }}
+              <button
+                v-if="g.key !== 'general'"
+                class="sortbtn"
+                :class="{ on: g.sorted }"
+                :title="g.sorted ? 'Sorted by grade, best first. Click for the game order.' : 'Sort by grade, best first'"
+                @click="toggleSort(g.key)"
+              >
+                {{ g.sorted ? 'Grade ↓' : 'Sort' }}
+              </button>
+            </h4>
+            <div class="rows" :class="{ scroll: g.key === 'bloc' }">
+              <button
+                v-for="x in g.rows"
+                :key="x.matchup.key"
+                class="mrow"
+                :class="{ on: x.matchup.key === selected }"
+                @click="selected = x.matchup.key"
+              >
+                <span class="mname">{{ x.matchup.label }}</span>
+                <span class="g" :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
+                <span class="g mine">{{ x.mine ? Math.round(x.mine.grade) : '–' }}</span>
+                <span class="mv muted">{{ move(x.detail.bestMove)?.name ?? '–' }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
         <div class="col">
           <h3>{{ sel.matchup.label }} <small class="muted">per opponent</small></h3>
-          <div v-if="duels" class="foes">
+          <div v-if="duels" class="foes scroll">
             <div class="drow fhead muted"><span>Opponent</span><span>Your move</span><span>KO in</span><span>Faints in</span></div>
             <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.die ?? 0) < (f.kill ?? 0) }">
               <span class="dfoe"
@@ -223,7 +269,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
               <span>{{ f.die! >= 1000 ? '∞' : f.die!.toFixed(1) }}</span>
             </div>
           </div>
-          <div v-else class="foes">
+          <div v-else class="foes scroll">
             <div class="frow fhead muted"><span>Opponent</span><span>Move</span><span>×</span><span>Hit</span><span>Lasts</span></div>
             <div v-for="(f, i) in (sel.mine ?? sel).detail.perFoe" :key="i" class="frow">
               <span class="ftypes"><TypeChip v-for="t in f.foe" :key="t" :type="t" /></span>
@@ -262,7 +308,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   display: flex;
   flex-direction: column;
   width: min(1240px, 100%);
-  max-height: calc(100vh - 48px);
+  height: min(900px, calc(100vh - 48px));
   overflow: hidden;
   box-shadow: 0 8px 0 rgba(0, 0, 0, 0.5);
 }
@@ -275,13 +321,30 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   border-bottom: 2px solid var(--line);
   border-radius: calc(var(--r-md) - 2px) calc(var(--r-md) - 2px) 0 0;
 }
-.sprite {
-  width: 112px;
-  height: 112px;
-  object-fit: contain;
+.art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 120px;
 }
-.sprite.missing {
+.art img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 70%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.art.missing img {
   filter: grayscale(1) brightness(0.6);
+}
+.id {
+  flex: none;
+}
+.fam {
+  flex: 1;
+  align-items: center;
+  align-self: center;
 }
 .id h2 {
   margin: 0 0 6px;
@@ -316,13 +379,87 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 .body {
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 1.2fr;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 22px;
+  padding: 16px 18px 16px;
+}
+/* Each column fits the card; only its long list scrolls. */
+.col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  display: grid;
-  align-items: start;
-  grid-template-columns: 1fr 1.1fr 1.2fr;
-  gap: 22px;
-  padding: 16px 18px 20px;
+  padding-right: 2px;
+}
+.grp {
+  flex: none;
+}
+.grp.fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sortbtn {
+  padding: 0 6px;
+  border: 2px solid var(--line);
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-micro);
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.sortbtn:hover {
+  border-color: var(--line-hover);
+  color: var(--text);
+}
+.sortbtn.on {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+.mhead,
+.fhead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.sbar {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 2px var(--line);
+  overflow: hidden;
+}
+.sbar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+/* Dividers every 45 base points (a quarter of the track), drawn over the fill like the game's. */
+.sbar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent calc(100% - 2px), rgba(10, 12, 22, 0.55) 0) 0 0 / 25% 100% repeat-x;
+  pointer-events: none;
 }
 h3 {
   margin: 4px 0 10px;
@@ -523,8 +660,25 @@ h4 {
   line-height: 1.25;
 }
 @media (max-width: 1000px) {
+  .modal {
+    height: calc(100vh - 48px);
+  }
+  .head {
+    flex-wrap: wrap;
+  }
+  .fam {
+    order: 3;
+    flex-basis: 100%;
+  }
   .body {
+    overflow-y: auto;
     grid-template-columns: 1fr;
+    grid-template-rows: none;
+  }
+  .scroll,
+  .grp.fill {
+    flex: none;
+    overflow: visible;
   }
 }
 </style>

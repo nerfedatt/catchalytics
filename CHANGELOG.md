@@ -6,10 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
-**Game:** v0.6.1 "Kalos", build `app.d013573e60`
+**Game:** v0.6.1 "Kalos", build `app.5d38d857f1` (same game data as `app.d013573e60`)
 
 ### Changed
 
+- Pokémon detail card: animated sprite from the game, fixed height with scrolling only in the move list, the Pokéblock boss list and the per-opponent list; stat bars with a dark-to-light gradient per stat and quarter dividers; a sort-by-grade switch on the Underground and Pokéblock boss grades.
+- Ice badges use a cyan tone instead of a grey one close to Steel.
 - Scoring uses the game's own move choice: runtime learnsets (pre-evolution moves included) run through the game's builder at extraction, battle power (signature moves, multi-hit), accuracy from power (`ACC_CURVE`), clamped type effectiveness. Moves are level-aware, so your copy's grade uses the moves it knows at its level.
 - New arcade look after the game's design: Jersey pixel fonts, solid colours, hard pixel shadows, rarity glow on cards, region colours, pixel Poké Ball favicon.
 - Rankings: game-style filter panel (several types with OR/AND, regions, rarities with icons; unpicked chips dim once a group has a pick), one shiny toggle, Underground and Pokéblock-boss pickers, your grade under the species grade.
@@ -27,6 +29,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - "Scorer (Ref)" page: the old PokeCatch Scorer's grades (Overall with selectable modes, Bosses, Underground, Tower, League, Giant Chasm Carry), re-ranked in our style with owned/missing, shiny, type, rarity and search filters, per-boss, per-biome and per-trainer columns with the best teams, and a per-fight breakdown. `npm run scorer` pulls its data into `data/` (not committed); state lives in the URL.
 - Statuses in the Underground scoring, from the game's battle code: status moves (used 30% of the time when they can land), status effects of damaging moves, burn and poison damage, paralysis, sleep, freeze, confusion and their stat cuts. Rankings use an expected-value model; the team check now simulates fights turn by turn (misses, crits, rolls, statuses) and shows how often the team survives each guard.
 - Status moves and status effects in the Pokémon detail move list.
+- Evolution family in the Pokémon detail card, after the game's: branched families wrap to two rows, each step shows its level, item, partner or weather, owned members are marked, and clicking a member opens its card. The extractor now writes each species' evolutions to `game.json`.
 - Rankings state lives in the URL (matchup, shiny, search, types and AND, regions, rarities, owned/missing, sort and direction, Underground floor and regions): it survives reloads and back/forward, and links can be shared.
 
 - Underground scoring against the real foes: the wild pool (by regions finished) and the guards (Sinnoh top-10 BST, ×2 stats, the floor's higher rank), using the game's own matchup value (`Tn`). Floor and region settings on the page.
