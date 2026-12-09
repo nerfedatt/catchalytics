@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Catchalytics</title>
+    <style>
+      body {
+        width: 300px;
+        margin: 0;
+        padding: 12px 14px;
+        font:
+          13px/1.45 system-ui,
+          sans-serif;
+        background: #1b1d29;
+        color: #e8eaf2;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 6px;
+      }
+      p {
+        margin: 6px 0;
+      }
+      a {
+        color: #8fb4ff;
+      }
+      .muted {
+        color: #9aa3bb;
+        font-size: 12px;
+      }
+      .btn {
+        display: block;
+        margin: 10px 0;
+        padding: 8px;
+        text-align: center;
+        background: #e3393f;
+        color: #fff;
+        text-decoration: none;
+        border-radius: 4px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Catchalytics</h1>
+    <p id="status" class="muted">…</p>
+    <a id="open" class="btn" href="https://nerfedatt.github.io/catchalytics/" target="_blank" rel="noopener">Open the dashboard</a>
+    <p class="muted">
+      Read-only: it copies your save from the game's page to the dashboard in this browser. It never changes your save, never reads your
+      login and never sends anything anywhere.
+    </p>
+    <p class="muted">
+      Unofficial fan tool for <a href="https://pokecatch-online.app" target="_blank" rel="noopener">Poke'Catch</a>. Reference grades from
+      the <a href="https://github.com/Bobastic/PokeCatchScorer" target="_blank" rel="noopener">PokeCatch Scorer</a> by Bobastic.
+      <a href="https://github.com/nerfedatt/catchalytics" target="_blank" rel="noopener">Source</a>.
+    </p>
+    <script src="popup.js"></script>
+  </body>
+</html>

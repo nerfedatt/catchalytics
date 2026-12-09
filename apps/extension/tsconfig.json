@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["chrome", "node"],
+    "moduleDetection": "force"
+  },
+  "include": ["src/**/*.ts", "build.ts"]
+}
