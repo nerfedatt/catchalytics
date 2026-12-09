@@ -140,7 +140,61 @@ export interface RunEstimate {
   p25: number;
   median: number;
   p75: number;
+  /** Share of runs that faint within 10 floors of the start. */
+  earlyWipe: number;
+  /** Mean gem value of the run's loot, in shards (see `floorGemValue`). */
+  gems: number;
 }
+
+/**
+ * A geode's worth in shards, by tier: the shop price of its gem (`GEM_PRICE`), counting the chance that opening it
+ * upgrades the tier (`GEODE_UP`, a chain). Tier 4 (Mega geode) is priced like the shop's Opal.
+ */
+export function geodeValues(d: GameData): number[] {
+  const p = ug(d).gemPrice ?? [],
+    up = ug(d).geodeUp ?? [];
+  const v: number[] = [];
+  for (let t = p.length - 1; t >= 0; t--) v[t] = t < up.length ? (1 - up[t]) * p[t] + up[t] * (v[t + 1] ?? p[t]) : p[t];
+  return v;
+}
+
+/**
+ * Expected gem value (shards plus geodes priced by `geodeValues`) of clearing one floor, after the game's loot code:
+ * `wallRolls` rolls on the floor's band, each doubled with chance (bonus − 1), and on guard floors `guardShards`·bonus
+ * shards plus `guardRolls` rolls among guard items. bonus = START_BONUS of the start floor × LOOT_MULT. Floors below the
+ * start give nothing. Mega geodes need Mega Evolution unlocked (`mega`).
+ */
+export function floorGemValue(d: GameData, floor: number, start: number, mega = true): number {
+  const u = ug(d),
+    L = u.loot;
+  if (!L || floor < start) return 0;
+  const bonus = (u.startBonus?.[start] ?? 1) * (u.lootMult ?? 1);
+  let band = 0;
+  L.bands.forEach((b, i) => {
+    if (floor >= b) band = i;
+  });
+  const geo = geodeValues(d);
+  const roll = (guard: boolean) => {
+    let w = 0,
+      v = 0;
+    for (const it of L.items) {
+      const wi = it.w[band] ?? 0;
+      if (wi <= 0 || (guard && !it.guard) || (it.tier === 4 && !mega)) continue;
+      w += wi;
+      if (it.kind === 'shards') v += wi * L.shards[band];
+      else if (it.kind === 'geode') v += wi * (geo[it.tier ?? 0] ?? 0);
+    }
+    return w ? v / w : 0;
+  };
+  const perRoll = Math.min(2, bonus);
+  let value = L.wallRolls * perRoll * roll(false);
+  if (floor % u.guardEvery === 0) value += L.guardShards[band] * bonus + L.guardRolls * perRoll * roll(true);
+  return value;
+}
+
+/** The start floor with the most expected gem value among the estimates. */
+export const bestStart = (runs: RunEstimate[]): RunEstimate | undefined =>
+  runs.reduce<RunEstimate | undefined>((a, r) => (!a || r.gems > a.gems ? r : a), undefined);
 
 /**
  * Monte Carlo of whole runs from `start` (our own random foes, camps, ranks and fights with statuses).
@@ -154,6 +208,7 @@ export function estimateRun(
   dexMax: number,
   runs = 120,
   maxFloor = 400,
+  mega = true,
 ): RunEstimate {
   const byId = new Map(d.species.map((s) => [s.id, s]));
   const wild = wildPool(theme, dexMax).map((id) => byId.get(id)!);
@@ -162,6 +217,9 @@ export function estimateRun(
   const camp = 0.17,
     extra = { from: 250, to: 400, max: 2 };
   const ends: number[] = [];
+  // Loot value cleared up to each floor (floors start … f − 1), for the gem value of a run that faints on f.
+  const cum = [0];
+  for (let f = 1; f <= maxFloor; f++) cum[f] = cum[f - 1] + floorGemValue(d, f - 1, start, mega);
   let firstOk = 0;
   const foeCache = new Map<string, Fighter>();
   const foeAt = (sp: Species, floor: number, rank: number, mult: number) => {
@@ -205,7 +263,15 @@ export function estimateRun(
   }
   ends.sort((a, b) => a - b);
   const q = (p: number) => ends[Math.min(ends.length - 1, Math.floor(p * ends.length))];
-  return { start, firstGuard: start % ug(d).guardEvery === 0 ? firstOk / runs : 1, p25: q(0.25), median: q(0.5), p75: q(0.75) };
+  return {
+    start,
+    firstGuard: start % ug(d).guardEvery === 0 ? firstOk / runs : 1,
+    p25: q(0.25),
+    median: q(0.5),
+    p75: q(0.75),
+    earlyWipe: ends.filter((f) => f < start + 10).length / runs,
+    gems: ends.reduce((a, f) => a + cum[f], 0) / runs,
+  };
 }
 
 /**
