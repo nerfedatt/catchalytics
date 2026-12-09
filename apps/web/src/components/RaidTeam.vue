@@ -1,39 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { matchups, REGIONS, scoreIn, letter, type RegionKey } from '@pokecatch/core';
+import { computed } from 'vue';
+import { matchups, scoreIn, letter } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { scaleFor, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates } from '../composables/sim.ts';
-import { badgeBg, gradeColor, type PixelOption } from '../ui.ts';
-import PixelSelect from './PixelSelect.vue';
+import { gradeColor } from '../ui.ts';
 import TeamGrid from './TeamGrid.vue';
 
+/** The boss picked on the page (today's when the game has tied you to it). */
+const props = defineProps<{ bossId: number | null }>();
 const { data } = useGameData();
 const { save } = useSave();
 const { free } = useCandidates(data, 50);
 const opts = useUndergroundOptions();
 
-const region = ref<RegionKey>('kanto');
-const all = computed(() => (data.value ? matchups(data.value, opts.value).filter((m) => m.group === 'raid') : []));
-const bossOptions = computed<PixelOption<string>[]>(() =>
-  all.value
-    .filter((m) => m.region === region.value)
-    .sort((a, b) => a.label.localeCompare(b.label))
-    .map((m) => ({ value: m.key, label: m.label, img: spriteUrl(Number(m.key.split(':')[1]), true) })),
-);
-const key = ref('');
-const mu = computed(() => all.value.find((m) => m.key === key.value) ?? all.value.find((m) => m.region === region.value));
-const pickRegion = (r: RegionKey) => {
-  region.value = r;
-  key.value = bossOptions.value[0]?.value ?? '';
-};
-watch(
-  bossOptions,
-  (o) => {
-    if (!o.some((x) => x.value === key.value)) key.value = o[0]?.value ?? '';
-  },
-  { immediate: true },
+const mu = computed(() =>
+  data.value && props.bossId ? matchups(data.value, opts.value).find((m) => m.key === `raid:${props.bossId}`) : undefined,
 );
 
 /** Your Pokémon against this boss, best first (one line per Pokémon, not per species). */
@@ -60,19 +43,6 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
 </script>
 
 <template>
-  <div class="opts">
-    <button
-      v-for="r in REGIONS.filter((x) => data?.rules.raid?.pools[x.key]?.length)"
-      :key="r.key"
-      class="chip solid"
-      :class="{ on: region === r.key, dim: region !== r.key }"
-      :style="{ '--c': badgeBg(r.color) }"
-      @click="pickRegion(r.key)"
-    >
-      {{ r.name }}
-    </button>
-    <PixelSelect v-model="key" :options="bossOptions" prefix="Boss:" placeholder="Pick the boss" />
-  </div>
   <p class="muted note">
     You bring {{ data?.rules.raid?.MINE ?? 2 }} Pokémon; {{ data?.rules.raid?.ALLIES ?? 2 }} other trainers bring theirs. The boss is Lv{{
       data?.rules.raid?.LEVEL ?? 100
