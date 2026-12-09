@@ -154,6 +154,8 @@ export interface GameData {
   moves: Record<string, Move>;
   /** English item names by key, from the game's translation file. */
   itemNames: Record<string, string>;
+  /** Mega Stone key → the species it mega-evolves (MEGA_GEMS; mega form ids are 70000 + species·10 + n). */
+  megaStones?: Record<string, number>;
   rules: {
     rankStat: number;
     rankMax: number;
@@ -167,5 +169,77 @@ export interface GameData {
     underground: UndergroundRules;
     battle: BattleRules;
     status?: StatusRules;
+    xp?: XpRules;
+    bloc?: BlocRules;
+    candy?: CandyRules;
+    raid?: RaidRules;
   };
+}
+
+/** XP curve and candies (CONFIG.XP_*, EXP_CANDIES, UNDERGROUND.RANK_XP). */
+export interface XpRules {
+  levelGrowth: number;
+  growthFrom: number;
+  scale: number;
+  /** XP per level ×rankXp per rank. */
+  rankXp: number;
+  /** Candy XP ×candyMult (and ×the region's XP factor, like levels, so it cancels out). */
+  candyMult: number;
+  /** Candy key → base XP. */
+  candies: Record<string, number>;
+}
+
+/** One step of the Pokéblock boss: level, rank, taste blocks (`g`) and rainbow blocks (`rb`) for reaching it, HP share. */
+export interface BlocStep {
+  lv: number;
+  r?: number;
+  g?: number;
+  rb?: number;
+  hp?: number;
+}
+
+/** CONFIG.BLOC_BOSS: the timed damage race (`BlocBoss.plan`). Times in seconds. */
+export interface BlocRules {
+  TEAM: number;
+  RIPOSTE_S: number;
+  HIT_S: number;
+  SPECIAL_S: number;
+  SPECIAL_X: number;
+  BOSS_S: number;
+  SPREAD_X: number;
+  LIKE: number;
+  BST: number;
+  HP_K: number;
+  TEAM_K: number;
+  BOSS_K: number;
+  SPREAD: string[];
+  STEPS: BlocStep[];
+  MULTI: { TASTE: string; STEPS: BlocStep[] };
+}
+
+/** CONFIG.CANDY_RUN: floor level curve, ranks and strength, camps. */
+export interface CandyRules {
+  TEAM: number;
+  SIZE: number;
+  CURVE: [number, number][];
+  RANK_FROM: number;
+  RANK_EVERY: number;
+  OVER_AFTER: number;
+  CAMP: number;
+  STEP: number;
+  SB_DAY: number;
+}
+
+/** CONFIG.RAID: the boss (level, HP and power scaling by base-stat total), team sizes, weather, and boss pools by region. */
+export interface RaidRules {
+  LEVEL: number;
+  MINE: number;
+  ALLIES: number;
+  BOSS: { HP: number; POWER: number; BST_REF: number; HP_EXP: number; POWER_EXP: number; ADJ: Record<string, number> };
+  WEATHER_BOOST: number;
+  ENEMY_HP_PER_ALLY: number;
+  TEAM_SIZE: number;
+  weather: Record<string, string>;
+  weatherDamage: Record<string, Record<string, number>>;
+  pools: Record<string, number[]>;
 }

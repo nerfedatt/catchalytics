@@ -23,8 +23,27 @@ export interface RawSave {
   tradeOut?: { mon?: SaveMon };
   items?: Record<string, number>;
   dex?: Record<string, { caught?: number; shiny?: number }>;
-  candy?: { played?: string };
-  bloc?: { played?: string };
+  /** Event teams picked in the game, by event key ('bloc', 'candy', 'wb', …): Pokémon uids. */
+  eventTeams?: Record<string, string[]>;
+  /** Candy Factory: last finished run (its real result; the floor is the last one cleared). */
+  candy?: { played?: string; best?: number; last?: { day: string; type: string; from: number; floor: number; team: string[] } };
+  /** Pokéblock boss: the last fight's real result. */
+  bloc?: {
+    played?: string;
+    best?: number;
+    last?: {
+      day: string;
+      boss: number;
+      taste: string;
+      step: number;
+      pct: number;
+      dmg: number;
+      team: string[];
+      items?: Record<string, number>;
+    };
+  };
+  /** Mega Stones: `g` for normal Pokémon, `s` for shiny ones; stone → [ready, in use by a Mega-evolved Pokémon]. */
+  mega?: { g?: Record<string, [number, number]>; s?: Record<string, [number, number]> };
   raids?: { seen?: string; done?: Record<string, number> };
   tower?: { bp?: number; best?: { week?: string; floor?: number } };
   under?: {

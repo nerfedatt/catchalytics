@@ -5,13 +5,17 @@
 // - Overall and Pokéblock bosses: by type, with a reference attack for the foe (no foe stats).
 import { battleEff, duel, fighter, gameMove, type Fighter } from './battle.ts';
 import { battleStats, DEFAULT_CONTEXT, type StatContext } from './stats.ts';
-import type { GameData, Species, Stats, TypeKey } from './types.ts';
+import { candyFoes } from './candy.ts';
+import { raidBoss } from './raid.ts';
+import type { GameData, RegionKey, Species, Stats, TypeKey } from './types.ts';
 import { foeFighter, undergroundFoes, type FoeSpec } from './underground.ts';
+
+export type MatchupGroup = 'general' | 'underground' | 'bloc' | 'candy' | 'raid';
 
 export interface Matchup {
   key: string;
   label: string;
-  group: 'general' | 'underground' | 'bloc';
+  group: MatchupGroup;
   /** Foe types: the score averages over them. */
   foes: TypeKey[][];
   /** Specific foe moves (Pokéblock boss); otherwise foes use their own-type attacks. */
@@ -23,6 +27,8 @@ export interface Matchup {
   /** Underground: the reference floor and wild pool bound (part of the cache key). */
   floor?: number;
   dexMax?: number;
+  /** Raid: the boss's region. */
+  region?: RegionKey;
 }
 
 export interface FoeDetail {
@@ -56,12 +62,14 @@ export interface MatchupOptions {
   floor?: number;
   /** Last dex number of the regions you've finished (wild pool). */
   dexMax?: number;
+  /** Candy Factory reference floor (foe level, rank and strength). */
+  candyFloor?: number;
 }
-export const DEFAULT_MATCHUP_OPTIONS: Required<MatchupOptions> = { floor: 100, dexMax: 493 };
+export const DEFAULT_MATCHUP_OPTIONS: Required<MatchupOptions> = { floor: 100, dexMax: 493, candyFloor: 75 };
 
 /** All matchups the rankings page offers. */
 export function matchups(data: GameData, opts: MatchupOptions = {}): Matchup[] {
-  const { floor, dexMax } = { ...DEFAULT_MATCHUP_OPTIONS, ...opts };
+  const { floor, dexMax, candyFloor } = { ...DEFAULT_MATCHUP_OPTIONS, ...opts };
   const byId = new Map(data.species.map((s) => [s.id, s]));
   const all = Object.keys(data.types);
   const list: Matchup[] = [{ key: 'overall', label: 'Overall', group: 'general', foes: all.map((t) => [t]) }];
@@ -82,11 +90,39 @@ export function matchups(data: GameData, opts: MatchupOptions = {}): Matchup[] {
     const s = byId.get(b.id);
     if (s) list.push({ key: `bloc:${b.id}`, label: s.name, group: 'bloc', foes: [s.types], foeMoves: b.moves });
   }
+  if (data.rules.candy)
+    for (const t of all) {
+      const foeMons = candyFoes(data, t, candyFloor, dexMax);
+      list.push({
+        key: `candy:${t}`,
+        label: data.types[t].name,
+        group: 'candy',
+        foes: foeMons.map((f) => byId.get(f.id)?.types ?? []),
+        themeTypes: [t],
+        foeMons,
+        floor: candyFloor,
+        dexMax,
+      });
+    }
+  if (data.rules.raid)
+    for (const [region, ids] of Object.entries(data.rules.raid.pools))
+      for (const id of ids) {
+        const s = byId.get(id);
+        if (s)
+          list.push({
+            key: `raid:${id}`,
+            label: s.name,
+            group: 'raid',
+            foes: [s.types],
+            foeMons: [raidBoss(data, s)],
+            region: region as RegionKey,
+          });
+      }
   return list;
 }
 
 /** Cache key of a matchup's content (its options included). */
-export const matchupId = (mu: Matchup): string => (mu.foeMons ? `${mu.key}@${mu.floor}/${mu.dexMax}` : mu.key);
+export const matchupId = (mu: Matchup): string => (mu.foeMons && mu.floor ? `${mu.key}@${mu.floor}/${mu.dexMax}` : mu.key);
 
 const FOE_ATTACK = 90; // reference power of a foe's own-type attack
 
@@ -138,6 +174,7 @@ function scoreDuels(data: GameData, sp: Species, mu: Matchup, ctx: StatContext):
   const moveVotes = new Map<string, number>();
   const perFoe: FoeDetail[] = mu.foeMons!.map((spec, i) => {
     const d = duel(data, me, foes[i]);
+    if (spec.dmgMult) d.die /= spec.dmgMult;
     off += spec.weight * Math.log(1 / d.kill);
     bulk += spec.weight * Math.log(d.die);
     if (d.move) moveVotes.set(d.move, (moveVotes.get(d.move) ?? 0) + spec.weight);

@@ -16,6 +16,10 @@ export interface FoeSpec {
   guard: boolean;
   /** Share in a matchup score. */
   weight: number;
+  /** Battle HP multiplier (raid bosses). */
+  hpMult?: number;
+  /** Damage multiplier on its attacks (raid bosses). */
+  dmgMult?: number;
 }
 
 const ug = (d: GameData) => d.rules.underground;
@@ -74,8 +78,9 @@ export function undergroundFoes(d: GameData, theme: Theme, floor: number, dexMax
   ];
 }
 
-export function foeFighter(d: GameData, sp: Species, spec: Pick<FoeSpec, 'level' | 'rank' | 'statMult'>): Fighter {
-  return fighter(d, sp, { level: spec.level, rank: spec.rank, shinyBonus: 0, statMult: spec.statMult });
+export function foeFighter(d: GameData, sp: Species, spec: Pick<FoeSpec, 'level' | 'rank' | 'statMult' | 'hpMult'>): Fighter {
+  const f = fighter(d, sp, { level: spec.level, rank: spec.rank, shinyBonus: 0, statMult: spec.statMult });
+  return spec.hpMult ? { ...f, hp: Math.round(f.hp * spec.hpMult) } : f;
 }
 
 const trainerDamage = (d: GameData) => d.rules.battle.enemyDamage.trainer ?? 0.9;
