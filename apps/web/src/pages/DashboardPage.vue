@@ -11,6 +11,7 @@ import {
   baseSpeciesId,
   letter,
   REGIONS,
+  dailyChecklist,
 } from '@pokecatch/core';
 import SaveLoader from '../components/SaveLoader.vue';
 import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
@@ -41,13 +42,7 @@ const resources = computed(() => {
 const checklist = computed(() => {
   const s = save.value;
   if (!s) return [];
-  const sent = s.under?.day === today ? (s.under?.sent ?? 0) : 0;
-  return [
-    { label: 'Candy Factory', icon: '🍬', to: '/candy?tab=team', done: s.candy?.played === today },
-    { label: 'Pokéblock boss', icon: '🥊', to: '/pokeblock?tab=team', done: s.bloc?.played === today },
-    { label: 'Shiny raid', icon: '✨', to: '/raid?tab=team', done: Object.keys(s.raids?.done ?? {}).some((k) => k.endsWith(today)) },
-    { label: 'Underground', icon: '⛏️', to: '/underground?tab=team', done: sent >= 10, progress: `${sent}/10` },
-  ];
+  return dailyChecklist(s, today).map((x) => ({ ...x, to: x.path }));
 });
 
 const strongest = computed(() => {

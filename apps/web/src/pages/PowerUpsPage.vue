@@ -13,7 +13,7 @@ import {
 } from '@pokecatch/core';
 import TypeChip from '../components/TypeChip.vue';
 import { itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { qEnum, useQueryState } from '../composables/queryState.ts';
+import { qEnum, qList, useQueryState } from '../composables/queryState.ts';
 import { scaleFor } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
@@ -26,7 +26,16 @@ const { all } = useCandidates(data, 1);
 // ---------------------------------------------------------------- Bags
 const bag = ref<'' | 'gems' | 'items' | 'mega'>('');
 const gemGroup = ref<'type' | 'rarity'>('type');
-useQueryState({ bag: qEnum(bag, '', ['', 'gems', 'items', 'mega'] as const), gems: qEnum(gemGroup, 'type', ['type', 'rarity'] as const) });
+// Sections start folded; the open ones live in the URL.
+type Sec = 'rank' | 'level' | 'evolve';
+const openSecs = ref<Sec[]>([]);
+const isOpen = (s: Sec) => openSecs.value.includes(s);
+const toggle = (s: Sec) => (openSecs.value = isOpen(s) ? openSecs.value.filter((x) => x !== s) : [...openSecs.value, s]);
+useQueryState({
+  bag: qEnum(bag, '', ['', 'gems', 'items', 'mega'] as const),
+  gems: qEnum(gemGroup, 'type', ['type', 'rarity'] as const),
+  open: qList(openSecs),
+});
 
 const gems = computed(() => save.value?.under?.gems ?? {});
 const gemCount = (type: string, tier: number) => gems.value[`${type}:${tier}`] ?? 0;
@@ -194,7 +203,7 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
 
 <template>
   <section class="panel">
-    <div class="panel-head green">💪 Power-ups <span class="aside">Ranks, levels, evolutions and Mega Stones</span></div>
+    <div class="panel-head green">💪 Power-Ups <span class="aside">Ranks, levels, evolutions and Mega Stones</span></div>
     <div class="panel-body">
       <p v-if="!save" class="muted">Load your save on the Dashboard to see what you can upgrade.</p>
       <div v-else class="bags">
@@ -205,7 +214,7 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
         </button>
       </div>
       <p class="muted note">
-        Grades are the Overall ranking's. Event teams (Underground, Pokéblock, Candy Factory) have their own level-up picks on their Team
+        Grades are the Overall Ranking's. Event teams (Underground, Pokéblock, Candy Factory) have their own level-up picks on their Team
         tabs. A rank-up resets the level to 5 and makes each level cost ×1.5 XP; a ranked Pokémon can't evolve.
       </p>
     </div>
@@ -296,8 +305,17 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
 
   <template v-if="save && data">
     <section class="panel">
-      <div class="panel-head blue">⭐ Rank up now <span class="aside">Lv100 copies you have the gems for</span></div>
-      <div class="panel-body">
+      <button
+        type="button"
+        class="panel-head blue fold"
+        :class="{ open: isOpen('rank') }"
+        :aria-expanded="isOpen('rank')"
+        @click="toggle('rank')"
+      >
+        <i class="caret" />⭐ Rank up now <span class="count">{{ rankUps.length }}</span>
+        <span class="aside">Lv100 copies you have the gems for</span>
+      </button>
+      <div v-if="isOpen('rank')" class="panel-body">
         <p v-if="!rankUps.length" class="muted">No rank-up you can pay right now.</p>
         <div v-for="r in rankUps" :key="r.x.mon.uid" class="urow">
           <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
@@ -317,8 +335,17 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
     </section>
 
     <section class="panel">
-      <div class="panel-head orange">🍬 Level up <span class="aside">your strongest copies under Lv100</span></div>
-      <div class="panel-body">
+      <button
+        type="button"
+        class="panel-head orange fold"
+        :class="{ open: isOpen('level') }"
+        :aria-expanded="isOpen('level')"
+        @click="toggle('level')"
+      >
+        <i class="caret" />🍬 Level up <span class="count">{{ levelUps.length }}</span>
+        <span class="aside">your strongest copies under Lv100</span>
+      </button>
+      <div v-if="isOpen('level')" class="panel-body">
         <div v-for="r in levelUps" :key="r.x.mon.uid" class="urow">
           <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
           <span class="who"
@@ -335,8 +362,17 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
     </section>
 
     <section class="panel">
-      <div class="panel-head red">🧬 Evolve <span class="aside">ready now, or a species you don't own yet</span></div>
-      <div class="panel-body">
+      <button
+        type="button"
+        class="panel-head red fold"
+        :class="{ open: isOpen('evolve') }"
+        :aria-expanded="isOpen('evolve')"
+        @click="toggle('evolve')"
+      >
+        <i class="caret" />🧬 Evolve <span class="count">{{ evolutions.filter((e) => e.ready).length }}</span>
+        <span class="aside">ready now, or a species you don't own yet</span>
+      </button>
+      <div v-if="isOpen('evolve')" class="panel-body">
         <p v-if="!evolutions.length" class="muted">Nothing to evolve.</p>
         <div v-for="e in evolutions" :key="e.x.mon.uid + e.to.id" class="urow" :class="{ wait: !e.ready }">
           <img :src="spriteUrl(e.x.mon.id, !!e.x.mon.shiny)" alt="" />
@@ -466,6 +502,32 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 6px;
+}
+.fold {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.fold .caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 10px;
+  border-left: 7px solid currentColor;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  transition: transform 0.12s;
+}
+.fold.open .caret {
+  transform: rotate(90deg);
+}
+.fold .count {
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: var(--fs-sm);
 }
 .item.mega {
   grid-column: span 2;
