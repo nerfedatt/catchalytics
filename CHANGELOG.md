@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 **Game:** v0.6.1 "Kalos", build `app.5d38d857f1` (same game data as `app.d013573e60`)
 
 ### Changed
