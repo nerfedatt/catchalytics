@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import {
   matchups,
   ownedSpecies,
@@ -33,6 +33,44 @@ export interface BossValue {
 
 /** Share of the value kept when the shiny is already in your dex. */
 const OWNED_SHINY = 0.35;
+
+/** Today's lane: one boss per region, the same for every player (the game's Discord bot posts it at midnight Paris time). */
+export type Lane = Partial<Record<RegionKey, number>>;
+
+const LANE_KEY = 'catchalytics:raidLane';
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+function loadLane(day: string): Lane {
+  try {
+    const v = JSON.parse(localStorage.getItem(LANE_KEY) ?? 'null') as { day?: string; lane?: Lane } | null;
+    return v?.day === day ? (v.lane ?? {}) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Reads the Discord post ("Kanto · Graveler", one line per region; `-`, `:` or `|` also work). A name only counts
+ * when it is in that region's raid pool; other lines are skipped.
+ */
+export function parseLane(text: string, d: GameData): Lane {
+  const pools = d.rules.raid?.pools ?? {};
+  const byName = new Map(d.species.map((s) => [fold(s.name), s.id]));
+  const out: Lane = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^[^A-Za-z]*([A-Za-z]+)[\s*]*[·•:|\-–—]\s*(.+?)\s*$/.exec(line);
+    if (!m) continue;
+    const region = REGIONS.find((r) => fold(r.name) === fold(m[1]))?.key;
+    const id = byName.get(fold(m[2]));
+    if (region && id && pools[region]?.includes(id)) out[region] = id;
+  }
+  return out;
+}
 
 export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null>, free: Ref<OwnedMon[]>) {
   const opts = useUndergroundOptions();
@@ -79,6 +117,26 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
   });
   const valueOf = (id: number) => values.value.find((v) => v.id === id);
 
+  /** The boss's whole family from its root, in evolution order, with what you've caught (normal / shiny). */
+  const familyOf = (id: number): { id: number; normal: boolean; shiny: boolean }[] => {
+    const d = data.value;
+    if (!d) return [];
+    const parent = new Map<number, number>();
+    for (const s of d.species) for (const e of s.evo ?? []) parent.set(e.to, s.id);
+    const byId = new Map(d.species.map((s) => [s.id, s]));
+    let root = id;
+    for (let i = 0; i < 5 && parent.has(root); i++) root = parent.get(root)!;
+    const owned = save.value ? ownedSpecies(save.value) : null;
+    const out: { id: number; normal: boolean; shiny: boolean }[] = [];
+    const walk = (sid: number) => {
+      if (out.some((x) => x.id === sid) || out.length > 12) return;
+      out.push({ id: sid, normal: !!owned?.normal.has(sid), shiny: !!owned?.shiny.has(sid) });
+      for (const e of byId.get(sid)?.evo ?? []) walk(e.to);
+    };
+    walk(root);
+    return out;
+  };
+
   /** Your best pair against a boss: grades, and the rounds the best one needs to KO it alone. */
   const easeOf = (id: number) => {
     const d = data.value,
@@ -122,9 +180,40 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     return { id: l?.id ?? null, region, locked, why };
   });
 
+  /** Today's lane, kept in this browser for the day. Your drawn boss fills its region by itself. */
+  const lane = ref<Lane>(loadLane(today));
+  watch(
+    lane,
+    (l) => {
+      try {
+        localStorage.setItem(LANE_KEY, JSON.stringify({ day: today, lane: l }));
+      } catch {
+        /* storage off */
+      }
+    },
+    { deep: true },
+  );
+  watch(
+    todayBoss,
+    (t) => {
+      if (t?.id && t.region && lane.value[t.region] !== t.id) lane.value = { ...lane.value, [t.region]: t.id };
+    },
+    { immediate: true },
+  );
+
+  /** The lane's bosses, valued and ranked; `raidable` says whether the region is in your draw (its League won). */
+  const laneValues = computed(() =>
+    REGIONS.filter((r) => data.value?.rules.raid?.pools[r.key]?.length)
+      .map((r) => {
+        const id = lane.value[r.key];
+        return { region: r.key, v: id ? (valueOf(id) ?? null) : null, raidable: regions.value.includes(r.key) };
+      })
+      .sort((a, b) => Number(b.raidable) - Number(a.raidable) || (b.v?.value ?? -1) - (a.v?.value ?? -1)),
+  );
+
   /**
-   * Keep or redraw. The redraw goes to another region you can raid; its boss there is hidden until then, so this
-   * averages each region's whole pool (assumed equally likely; the game doesn't say).
+   * Keep or redraw. The redraw goes to another region you can raid, decided by the server (taken as equally likely).
+   * Each region counts with its lane boss when filled in, else with its pool's average.
    */
   const advice = computed(() => {
     const t = todayBoss.value;
@@ -132,15 +221,19 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     const cur = valueOf(t.id);
     const others = regions.value.filter((r) => r !== t.region);
     if (!cur || !others.length) return null;
-    const regionMean = (r: RegionKey) => {
+    const regionValue = (r: RegionKey) => {
+      const id = lane.value[r];
+      const known = id ? valueOf(id) : undefined;
+      if (known) return known.value;
       const v = values.value.filter((x) => x.region === r);
       return v.reduce((a, x) => a + x.value, 0) / Math.max(1, v.length);
     };
-    const redraw = others.reduce((a, r) => a + regionMean(r), 0) / others.length;
-    const better = values.value.filter((x) => others.includes(x.region) && x.value > cur.value).length;
-    const total = values.value.filter((x) => others.includes(x.region)).length;
-    return { keep: cur.value >= redraw, current: cur.value, redraw, betterShare: total ? better / total : 0, others };
+    const each = others.map(regionValue);
+    const redraw = each.reduce((a, x) => a + x, 0) / others.length;
+    const better = each.filter((x) => x > cur.value).length;
+    const known = others.filter((r) => lane.value[r]).length;
+    return { keep: cur.value >= redraw, current: cur.value, redraw, better, others, known };
   });
 
-  return { values, valueOf, easeOf, regions, todayBoss, advice, muOf };
+  return { values, valueOf, easeOf, regions, todayBoss, advice, muOf, lane, laneValues, familyOf };
 }
