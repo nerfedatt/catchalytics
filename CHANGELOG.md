@@ -29,6 +29,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Added
 
+- Browser extension (`apps/extension`, Chrome and Edge, Manifest V3): reads the save on the game's page, read-only, and hands it to the dashboard in the same browser. The dashboard loads a newer save from it on start, or with **From extension**. Load it unpacked for now.
+- The dashboard is published on GitHub Pages (`https://nerfedatt.github.io/catchalytics/`): a workflow extracts the game data and pulls the reference grades at build time, then deploys on each release.
+- Credits for Poke'Catch and the PokeCatch Scorer (by Bobastic) in the sidebar, on the Scorer (Ref) page, in the extension and in the README.
 - Event pages, each with a Ranking tab and a Team tab built from your free Pokémon (not in the Underground, Day Care or a trade):
   - Pokéblock boss: the game's fight ported (`BlocBoss.plan`: 150 s race, member clocks, specials, boss strikes, spread moves, step ladder, weekend ladder). Pick the boss and the taste; it suggests a team, compares it with your saved team and your last real fight. Checked against a real fight: 813k damage on average vs 814k real.
   - Candy Factory: the game's rules (`CandyRun`): foe pool by type, level, rank and stat growth per floor, full heal every 5 floors. Pick the type; it suggests a team with the expected and median floor and the clear chance of each stretch. Checked against a real run: median floor 82 vs 82 real.
