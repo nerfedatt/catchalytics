@@ -140,6 +140,26 @@ function allyUnit(d: GameData, m: LegendMember, i: number, tier: LegendTier, zon
   };
 }
 
+function bossUnit(b: { sp: Species; level: number; stats: Stats; maxHp: number }): Unit {
+  return {
+    sp: b.sp,
+    level: b.level,
+    stats: b.stats,
+    maxHp: b.maxHp,
+    hp: b.maxHp,
+    boss: true,
+    i: -1,
+    status: null,
+    bit: 0,
+    sleep: 0,
+    confused: 0,
+    lost: 0,
+    stCap: null,
+    lockCd: 0,
+    missed: false,
+  };
+}
+
 /** The boss as the game builds it, with its damage multiplier (`power`) and HP multiplier. */
 export function legendBoss(
   d: GameData,
@@ -323,10 +343,12 @@ export interface LegendFight {
   /** Boss HP left, as a share. */
   bossLeft: number;
   rounds: number;
-  /** Damage each team member dealt (status damage included), by team index. */
+  /** Damage each team member dealt (its burn and poison ticks included), by team index. */
   dealt: number[];
   /** Team members KO'd, by team index. */
   ko: boolean[];
+  /** Statuses each team member put on the boss, by team index. */
+  inflicted: Record<string, number>[];
 }
 
 /** Our own seeded generator (mulberry32): never the game's draws. */
@@ -350,26 +372,13 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
   const tier = setup.tier;
   const eliteT = Math.min(tier, 5);
   const b0 = legendBoss(d, setup, team);
-  const boss: Unit = {
-    sp: b0.sp,
-    level: b0.level,
-    stats: b0.stats,
-    maxHp: b0.maxHp,
-    hp: b0.maxHp,
-    boss: true,
-    i: -1,
-    status: null,
-    bit: 0,
-    sleep: 0,
-    confused: 0,
-    lost: 0,
-    stCap: null,
-    lockCd: 0,
-    missed: false,
-  };
+  const boss = bossUnit(b0);
   const foeMult = (d.rules.battle.enemyDamage?.static ?? 1) * b0.power;
   const allies = team.map((m, i) => allyUnit(d, m, i, tier, setup.zone.level));
   const dealt = allies.map(() => 0);
+  const inflicted = allies.map((): Record<string, number> => ({}));
+  // Who put the boss's burn or poison on it: its ticks count as that Pokémon's damage.
+  let dotBy = -1;
   const landed = new Map<Unit, number>(); // sleep/freeze/paralysis landings per target this battle, all three together (`sr`)
   const zone = setup.zone;
   let rage = 0,
@@ -427,6 +436,12 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     if (n > 0) calm = 0;
     return n;
   };
+  /** A status landed by `a` (bookkeeping only: who did what to the boss). */
+  const credit = (a: Unit, t: Unit, status: string) => {
+    if (!t.boss || a.boss) return;
+    inflicted[a.i][status] = (inflicted[a.i][status] ?? 0) + 1;
+    if (status === 'burn' || status === 'poison') dotBy = a.i;
+  };
   /** A normal action (`Co`): finisher, status move, or best move; then the move's own status effect. */
   const act = (a: Unit, t: Unit, mine: boolean): number => {
     const mult = mine ? 1 : foeMult;
@@ -437,6 +452,7 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
       if (A.rn(sm.type, t.sp.types, true) === 0) return 0;
       if (rand() * 100 < sm.chance * et(t, sm.status)) {
         inflict(t, sm.status);
+        credit(a, t, sm.status);
         calm = 0;
       }
       return 0;
@@ -447,7 +463,10 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
       const fx = d.moves[top.key]?.fx;
       if (fx && top.power > 0) {
         const s = fx[0] === 'tri' ? TRI[Math.floor(rand() * 3)] : fx[0];
-        if (rand() * 100 < fx[1] * et(t, s) && A.canGet(t, s)) inflict(t, s);
+        if (rand() * 100 < fx[1] * et(t, s) && A.canGet(t, s)) {
+          inflict(t, s);
+          credit(a, t, s);
+        }
       }
     }
     return n;
@@ -538,6 +557,7 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     rounds,
     dealt,
     ko: allies.map((u) => u.hp <= 0),
+    inflicted,
   });
   const share = (us: Unit[]) =>
     us.reduce((s, u) => s + u.hp, 0) /
@@ -569,7 +589,10 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
       }
       if (boss.hp <= 0) return end(true);
       if (!alive().length) return end(false);
-      if (u.hp > 0) after(u);
+      if (u.hp > 0) {
+        const dot = after(u);
+        if (u.boss && dotBy >= 0) dealt[dotBy] += dot;
+      }
       if (boss.hp <= 0) return end(true);
       if (!alive().length) return end(false);
       if (!u.boss && !skip && hit > 0) {
@@ -588,6 +611,8 @@ export interface LegendEstimate {
   rounds: number;
   dmgShare: number[];
   koRate: number[];
+  /** Statuses each member landed on the boss, per fight on average. */
+  inflicted: Record<string, number>[];
 }
 
 export function estimateLegend(d: GameData, setup: LegendSetup, team: LegendMember[], runs: number, seed = 1): LegendEstimate {
@@ -596,7 +621,8 @@ export function estimateLegend(d: GameData, setup: LegendSetup, team: LegendMemb
     left = 0,
     rounds = 0;
   const dealt = team.map(() => 0),
-    ko = team.map(() => 0);
+    ko = team.map(() => 0),
+    inflicted = team.map((): Record<string, number> => ({}));
   const arena = new Arena(d, setup);
   for (let i = 0; i < runs; i++) {
     const f = simLegend(d, setup, team, rand, arena);
@@ -605,6 +631,9 @@ export function estimateLegend(d: GameData, setup: LegendSetup, team: LegendMemb
     rounds += f.rounds;
     f.dealt.forEach((x, j) => (dealt[j] += x));
     f.ko.forEach((x, j) => (ko[j] += x ? 1 : 0));
+    f.inflicted.forEach((x, j) => {
+      for (const s in x) inflicted[j][s] = (inflicted[j][s] ?? 0) + x[s] / runs;
+    });
   }
   const tot = dealt.reduce((a, b) => a + b, 0) || 1;
   return {
@@ -614,6 +643,7 @@ export function estimateLegend(d: GameData, setup: LegendSetup, team: LegendMemb
     rounds: rounds / runs,
     dmgShare: dealt.map((x) => x / tot),
     koRate: ko.map((x) => x / runs),
+    inflicted,
   };
 }
 
@@ -647,23 +677,7 @@ export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, t
   const A = new Arena(d, { ...setup, weather: null, night: false });
   const R = A.R;
   const b0 = legendBoss(d, setup, team);
-  const boss: Unit = {
-    sp: b0.sp,
-    level: b0.level,
-    stats: b0.stats,
-    maxHp: b0.maxHp,
-    hp: b0.maxHp,
-    boss: true,
-    i: -1,
-    status: null,
-    bit: 0,
-    sleep: 0,
-    confused: 0,
-    lost: 0,
-    stCap: null,
-    lockCd: 0,
-    missed: false,
-  };
+  const boss = bossUnit(b0);
   const me = allyUnit(d, m, 0, setup.tier, b0.level);
   const zone = setup.zone;
   // Boss pressure on me (`Ot`): its plain hits shared by the team, the counter, and the burst once per RAGE hits.
@@ -758,6 +772,8 @@ export function counterTeam(d: GameData, setup: LegendSetup, pool: LegendMember[
 export interface LegendPlan {
   team: LegendMember[];
   estimate: LegendEstimate;
+  /** Per member of `team`: its best replacement and what the swap costs. */
+  margins: LegendMargin[];
   /** The game's own Optimize pick, for reference. */
   game: LegendMember[];
   gameEstimate: LegendEstimate;
@@ -775,7 +791,7 @@ export function planLegend(
   setup: LegendSetup,
   pool: LegendMember[],
   current: LegendMember[],
-  opts: { runs?: number; finalRuns?: number; candidates?: number; budget?: number } = {},
+  opts: { runs?: number; finalRuns?: number; candidates?: number; budget?: number; marginRuns?: number } = {},
 ): LegendPlan {
   const R = legendRules(d);
   const size = R.TEAM_SIZE;
@@ -793,11 +809,13 @@ export function planLegend(
   const game = counterTeam(d, setup, cands, size, cap);
   const cache = new Map<string, LegendEstimate>();
   let evals = 0;
-  const est = (team: LegendMember[], n = runs) => {
-    const k = `${n}|${team
+  const keyOf = (team: LegendMember[], n: number) =>
+    `${n}|${team
       .map((m) => m.key)
       .sort()
       .join()}`;
+  const est = (team: LegendMember[], n = runs) => {
+    const k = keyOf(team, n);
     let e = cache.get(k);
     if (!e) {
       e = estimateLegend(d, setup, team, n, 7);
@@ -830,13 +848,144 @@ export function planLegend(
       }
     }
   }
-  const final = estimateLegend(d, setup, team, finalRuns, 11);
   const gameEstimate = estimateLegend(d, setup, game, finalRuns, 11);
-  const best = goal(gameEstimate) > goal(final) ? { team: game, estimate: gameEstimate } : { team, estimate: final };
+  if (goal(gameEstimate) > goal(estimateLegend(d, setup, team, finalRuns, 11))) team = game;
+  // What each pick is worth: its best replacement, among the top rivals by the game's value and the best swaps the
+  // search tried, fought with the same random numbers as the team itself. A rival that clearly does better (the
+  // search's short runs missed it) takes the slot, and the margins are measured again.
+  const mRuns = opts.marginRuns ?? 150;
+  const measure = (team: LegendMember[]): { margins: LegendMargin[]; gain: number; at: number; by: LegendMember | null } => {
+    const own = estimateLegend(d, setup, team, mRuns, 13);
+    const swap = (i: number, m: LegendMember) => team.map((t, j) => (j === i ? m : t));
+    let gain = 0,
+      at = -1,
+      by: LegendMember | null = null;
+    const margins = team.map((_, i): LegendMargin => {
+      const rivals = cands.filter((m) => !team.includes(m) && fits(team, m, i));
+      const tried = rivals
+        .map((m) => ({ m, e: cache.get(keyOf(swap(i, m), runs)) }))
+        .filter((x): x is { m: LegendMember; e: LegendEstimate } => !!x.e)
+        .sort((a, b) => goal(b.e) - goal(a.e))
+        .slice(0, 3)
+        .map((x) => x.m);
+      let alt: LegendMember | null = null,
+        altE: LegendEstimate | null = null;
+      for (const m of new Set([...rivals.slice(0, 5), ...tried])) {
+        const e = estimateLegend(d, setup, swap(i, m), mRuns, 13);
+        if (!altE || goal(e) > goal(altE)) {
+          alt = m;
+          altE = e;
+        }
+      }
+      if (altE && goal(altE) - goal(own) > gain) {
+        gain = goal(altE) - goal(own);
+        at = i;
+        by = alt;
+      }
+      return { alt, win: altE?.win ?? 0, delta: altE ? own.win - altE.win : own.win };
+    });
+    return { margins, gain, at, by };
+  };
+  let estimate = estimateLegend(d, setup, team, finalRuns, 11);
+  let margins: LegendMargin[] = team.map(() => ({ alt: null, win: 0, delta: 0 }));
+  for (let pass = 0; mRuns && pass < 3; pass++) {
+    const m = measure(team);
+    margins = m.margins;
+    if (m.gain < 0.02 || !m.by || pass === 2) break;
+    const by = m.by;
+    const next = team.map((t, j) => (j === m.at ? by : t));
+    // Keep the swap only if it holds over the long run too.
+    const e = estimateLegend(d, setup, next, finalRuns, 11);
+    if (goal(e) <= goal(estimate)) break;
+    team = next;
+    estimate = e;
+  }
   return {
-    ...best,
+    team,
+    estimate,
+    margins,
     game,
     gameEstimate,
     current: current.length ? estimateLegend(d, setup, current, finalRuns, 11) : null,
   };
+}
+
+/** A pick's best replacement and the win rate lost by swapping it in (negative: the rival does better). */
+export interface LegendMargin {
+  alt: LegendMember | null;
+  win: number;
+  delta: number;
+}
+
+/** A short reason a Pokémon helps (or hurts) in this fight. */
+export interface LegendRole {
+  label: string;
+  tip: string;
+  tone: 'good' | 'warn' | 'info';
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  burn: 'Burns',
+  poison: 'Poisons',
+  paralysis: 'Paralyses',
+  sleep: 'Sleep',
+  freeze: 'Freezes',
+  confusion: 'Confuses',
+};
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/**
+ * Why each member helps, from the fight itself: damage share, type matchups on both sides, statuses it lands,
+ * how often it survives, and the Elite and Base rules that weigh on it (legendary slot, capped ranks, the boss's aura).
+ */
+export function legendRoles(d: GameData, setup: LegendSetup, team: LegendMember[], est: LegendEstimate): LegendRole[][] {
+  const A = new Arena(d, setup);
+  const b0 = legendBoss(d, setup, team);
+  const boss = bossUnit(b0);
+  const tier = setup.tier;
+  const t5 = Math.min(tier, 5);
+  const top = Math.max(0, ...est.dmgShare);
+  const worstKo = Math.max(0, ...est.koRate);
+  const burst = setup.zone.burst ? d.moves[setup.zone.burst] : undefined;
+  // What the boss hits with: its own types (counters and plain hits) and its rage move.
+  const threats = new Map<TypeKey, string>(boss.sp.types.map((t) => [t, `its ${cap(t)} moves`]));
+  if (burst && burst.power > 0)
+    threats.set(burst.type, threats.has(burst.type) ? `its ${cap(burst.type)} moves and ${burst.name}` : burst.name);
+  return team.map((m, i) => {
+    const me = allyUnit(d, m, i, tier, b0.level);
+    const out: LegendRole[] = [];
+    const share = est.dmgShare[i] ?? 0;
+    if (share > 0 && share === top) out.push({ label: 'Top damage', tip: `Deals ${pct(share)} of the team's damage`, tone: 'good' });
+    const mv = A.best(me, [boss]);
+    const e = mv.key === 'struggle' ? 1 : A.rn(mv.type, boss.sp.types);
+    const mvName = d.moves[mv.key]?.name ?? mv.key;
+    if (e >= 2) out.push({ label: `Super effective`, tip: `${mvName} (${cap(mv.type)}) hits it ×${e}`, tone: 'good' });
+    else if (e < 1) out.push({ label: 'Resisted', tip: `Its best move, ${mvName} (${cap(mv.type)}), only hits ×${e}`, tone: 'warn' });
+    for (const [type, what] of threats) {
+      const raw = A.rn(type, me.sp.types, true);
+      if (raw === 0) out.push({ label: `Immune: ${cap(type)}`, tip: `${cap(what)} can't touch it`, tone: 'good' });
+      else if (raw <= 0.5) out.push({ label: `Resists ${cap(type)}`, tip: `Takes ×${raw} from ${what}`, tone: 'good' });
+      else if (raw >= 2) out.push({ label: `Weak: ${cap(type)}`, tip: `Takes ×${raw} from ${what}`, tone: 'warn' });
+    }
+    for (const [s, n] of Object.entries(est.inflicted[i] ?? {}).sort((a, b) => b[1] - a[1])) {
+      if (n < 0.25) continue;
+      out.push({ label: STATUS_LABEL[s] ?? cap(s), tip: `Lands ${s} on the boss ${n.toFixed(1)}× per fight`, tone: 'good' });
+    }
+    const ko = est.koRate[i] ?? 0;
+    if (worstKo >= 0.5 && ko <= 0.25) out.push({ label: 'Survives', tip: `KO'd in only ${pct(ko)} of fights`, tone: 'good' });
+    if (t5 && isLegend(m.sp))
+      out.push({ label: 'Legendary slot', tip: `Elite allows ${A.R.ELITE.LEGENDS} legendary per team`, tone: 'info' });
+    if (t5 && m.ctx.rank > t5)
+      out.push({
+        label: 'Rank capped',
+        tip: `Ranks above ${t5} count ×${A.R.ELITE.OVER}: its rank ${m.ctx.rank} fights as ${eliteRank(d, m.ctx.rank, tier).toFixed(1)}`,
+        tone: 'info',
+      });
+    if (!tier && !m.shiny && m.ctx.rank > 0)
+      out.push({ label: 'Raises boss', tip: `Its rank makes the boss stronger (team aura); shinies count 1`, tone: 'warn' });
+    if (!tier && m.shiny)
+      out.push({ label: 'Keeps boss low', tip: 'Shinies count 1 in the boss’s aura, whatever their rank', tone: 'info' });
+    return out;
+  });
 }
