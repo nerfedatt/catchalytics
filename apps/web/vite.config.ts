@@ -25,8 +25,21 @@ function localSave(): Plugin {
   };
 }
 
+/** Build only: a copy of index.html as 404.html, so static hosts like GitHub Pages serve the app on deep links. */
+function spaFallback(): Plugin {
+  return {
+    name: 'spa-fallback',
+    apply: 'build',
+    writeBundle(opts) {
+      if (opts.dir) fs.copyFileSync(path.join(opts.dir, 'index.html'), path.join(opts.dir, '404.html'));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [vue(), localSave()],
+  // BASE=/catchalytics/ for GitHub Pages (served under the repository name).
+  base: process.env.BASE ?? '/',
+  plugins: [vue(), localSave(), spaFallback()],
   // data/web/game.json comes from `npm run extract` and is served as /game.json.
   publicDir: path.join(root, 'data', 'web'),
 });

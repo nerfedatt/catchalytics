@@ -271,8 +271,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
         <p class="note muted">
           Reference grades from the old
           <a href="https://bobastic.github.io/PokeCatchScorer/" target="_blank" rel="noopener">PokeCatch Scorer</a>
-          (its own models, 0–200, 100 = the median Pokémon of each fight), filtered by what you own. Refresh with
-          <code>npm run scorer</code>.
+          by Bobastic (<a href="https://github.com/Bobastic/PokeCatchScorer" target="_blank" rel="noopener">source</a>), with its own
+          models, 0–200, 100 = the median Pokémon of each fight. All grades on this page are theirs; we only re-rank and filter them by what
+          you own.
         </p>
         <div class="row">
           <div class="seg">

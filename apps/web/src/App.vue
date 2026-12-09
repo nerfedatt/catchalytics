@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import pokeball from './assets/pokeball.svg';
 import TypeTooltip from './components/TypeTooltip.vue';
 import { useGameData } from './composables/gameData.ts';
-import { useSave } from './composables/save.ts';
+import { syncFromExtension, useSave } from './composables/save.ts';
 
 const route = useRoute();
 const { data, error } = useGameData();
 const { save } = useSave();
+onMounted(() => void syncFromExtension());
 const fmt = (n?: number) => (n ?? 0).toLocaleString('en-US');
 const items = computed(() => save.value?.items ?? {});
 const nav = [
@@ -41,6 +42,14 @@ const nav = [
       <footer class="muted">
         <p v-if="data">Game data v{{ data.version }}</p>
         <p>Unofficial fan tool. Read-only: it never changes your save.</p>
+        <p>
+          Game, data and art:
+          <a href="https://pokecatch-online.app" target="_blank" rel="noopener">Poke'Catch</a>. Reference grades:
+          <a href="https://github.com/Bobastic/PokeCatchScorer" target="_blank" rel="noopener">PokeCatch Scorer</a> by Bobastic.
+        </p>
+        <p>
+          <a href="https://github.com/nerfedatt/catchalytics" target="_blank" rel="noopener">Source on GitHub</a>
+        </p>
       </footer>
     </aside>
 
@@ -134,6 +143,10 @@ nav {
 footer {
   font-size: var(--fs-caption);
   padding: 0 6px;
+}
+footer a {
+  color: inherit;
+  text-decoration: underline;
 }
 footer p {
   margin: 6px 0;
