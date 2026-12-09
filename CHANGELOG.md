@@ -11,7 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 ### Changed
 
 - Pokémon detail card: animated sprite from the game, fixed height with scrolling only in the move list, the Pokéblock boss list and the per-opponent list; slim stat bars with a dark-to-light gradient per stat and quarter dividers; the family keeps its place when switching between members; a sort-by-grade switch on the Underground and Pokéblock boss grades.
-- Ice badges use a cyan tone instead of a grey one close to Steel.
+- Ice badges use a cyan tone instead of a grey one close to Steel; Electric a gold one instead of an olive one close to Ground.
+- Clean URLs (`/rankings` instead of `/#/rankings`). A static host needs to serve `index.html` for unknown paths.
 - Scoring uses the game's own move choice: runtime learnsets (pre-evolution moves included) run through the game's builder at extraction, battle power (signature moves, multi-hit), accuracy from power (`ACC_CURVE`), clamped type effectiveness. Moves are level-aware, so your copy's grade uses the moves it knows at its level.
 - New arcade look after the game's design: Jersey pixel fonts, solid colours, hard pixel shadows, rarity glow on cards, region colours, pixel Poké Ball favicon.
 - Rankings: game-style filter panel (several types with OR/AND, regions, rarities with icons; unpicked chips dim once a group has a pick), one shiny toggle, Underground and Pokéblock-boss pickers, your grade under the species grade.
@@ -21,6 +22,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Fixed
 
+- The Shadowy bay was called “Dark”: bay names now come from the game's English file, and item names too.
 - Pokémon away on an Underground expedition count as owned again (the game moves them out of the PC while the run lasts).
 - Underground: removed the +30% stat bonus for theme-type Pokémon. The game dropped it in v0.4.82.
 

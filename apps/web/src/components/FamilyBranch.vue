@@ -23,7 +23,7 @@ const emit = defineEmits<{ open: [id: number] }>();
 const { data } = useGameData();
 
 const nameOf = (id: number) => data.value?.species.find((s) => s.id === id)?.name ?? `No. ${id}`;
-const pretty = (key: string) => key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+const pretty = (key: string) => data.value?.itemNames?.[key] ?? key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 /** Still art like the game's family card; the small sprite if the art is missing. */
 const artFailed = ref(false);
 /** Item icons the game's site doesn't have: show the item's name instead. */

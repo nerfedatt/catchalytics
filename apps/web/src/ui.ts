@@ -41,8 +41,8 @@ export interface PixelOption<V> {
   disabled?: boolean;
 }
 
-/** Hand-picked badge tones where darkening alone looks wrong: Ice turned grey, close to Steel. */
-const BADGE_TUNED: Record<string, string> = { '#96d9d6': '#1f9fc4' };
+/** Hand-picked badge tones where darkening alone looks wrong: Ice turned grey like Steel, Electric olive like Ground. */
+const BADGE_TUNED: Record<string, string> = { '#96d9d6': '#1f9fc4', '#f7d02c': '#d4a106' };
 
 /**
  * Background for a type or colour badge with white text: light colours (Ice, Steel, Electric, Ground…)
