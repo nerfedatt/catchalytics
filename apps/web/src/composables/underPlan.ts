@@ -24,11 +24,23 @@ export interface UnderMon {
   grade: Record<string, number>;
 }
 
+/** An expedition under way in a bay. Only its team, theme, start floor and whether it's over are read, never its result. */
+export interface RunningBay {
+  mons: SaveMon[];
+  /** The team as fighters' inputs, for our own estimate of where it ends. */
+  members: { mon: SaveMon; sp: Species; ctx: StatContext }[];
+  from: number;
+  /** When it set off (ms): live readings older than this belong to an earlier run. */
+  startedAt: number;
+  /** Over, waiting for Take back in the game. */
+  done: boolean;
+}
+
 export interface Bay {
   index: number;
+  /** The running expedition's theme, else the bay's next one. */
   theme: string;
-  /** On an expedition right now: its team (only the team is read, never the run's result). */
-  running: SaveMon[] | null;
+  running: RunningBay | null;
   /** Our suggestion (uids). */
   recommended: string[];
   /** Your preset team for this bay in the game (uids). */
@@ -82,14 +94,31 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
 
   /** Today's bays with a suggested team each, no Pokémon twice. Only as many bays as expeditions left are filled. */
   const bays = computed<Bay[]>(() => {
-    const s = save.value;
+    const s = save.value,
+      d = data.value,
+      b = bonus.value;
     const slots = s?.under?.slots ?? [];
-    const base = themes.value.map((theme, index) => {
-      const run = slots[index]?.mons;
+    const byId = d ? speciesById(d) : new Map<number, Species>();
+    const now = Date.now();
+    const base = themes.value.map((next, index) => {
+      // Slots only hold the bays in use, each naming its bay.
+      const slot = slots.find((x) => x?.bay === index);
+      const mons = slot?.mons ?? [];
+      const running: RunningBay | null = mons.length
+        ? {
+            mons,
+            members: mons
+              .map((mon) => ({ mon, sp: byId.get(baseSpeciesId(mon.id))!, ctx: b ? statContextOf(mon, b) : null }))
+              .filter((m): m is RunningBay['members'][number] => !!m.sp && !!m.ctx),
+            from: slot?.from ?? 1,
+            startedAt: slot?.start ?? 0,
+            done: !!slot?.end && slot.end <= now,
+          }
+        : null;
       return {
         index,
-        theme,
-        running: run && run.length ? run : null,
+        theme: (running && slot?.theme) || next,
+        running,
         recommended: [] as string[],
         preset: s?.eventTeams?.[`under:${index}`] ?? [],
       };
@@ -106,5 +135,10 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     return base;
   });
 
-  return { bays, available, left, themes, isToday };
+  /** Your best floor: start floors above it are locked in the game. */
+  const best = computed(() => save.value?.under?.best ?? 0);
+  /** Mega geodes only drop once Mega Evolution is open (a Mega Stone record in the save). */
+  const mega = computed(() => !!(save.value as { mega?: unknown } | null)?.mega);
+
+  return { bays, available, left, themes, isToday, best, mega };
 }

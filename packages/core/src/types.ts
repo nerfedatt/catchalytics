@@ -98,6 +98,25 @@ export interface UndergroundRules {
   /** Foe ranks: from floor `from`, +1 every `every` floors up to `max`; after that +`after` strength per floor. */
   ranks: { from: number; every: number; after: number; max: number };
   startFloors: number[];
+  /** Loot multiplier by start floor (`START_BONUS`); every run's loot is also ×`lootMult`. */
+  startBonus?: Record<string, number>;
+  lootMult?: number;
+  /** Shop gem prices in shards by tier (common … legendary, then the Opal). */
+  gemPrice?: number[];
+  /** Chance that opening a geode upgrades its tier, by tier (a chain). */
+  geodeUp?: number[];
+  loot?: UndergroundLoot;
+}
+
+/** Underground loot tables (`LOOT`): per floor band, money plus `wallRolls` item rolls; guard floors add shards and `guardRolls`. */
+export interface UndergroundLoot {
+  bands: number[];
+  shards: number[];
+  guardShards: number[];
+  wallRolls: number;
+  guardRolls: number;
+  /** Weighted roll table, weights by band. Guard rolls only draw `guard` items. */
+  items: { id: string; kind: string; tier?: number; guard?: boolean; w: number[] }[];
 }
 
 /** Battle constants (CONFIG). */

@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { estimateRun, fighter, letter, startFloorHint, themeOf, type RunEstimate, type SaveMon } from '@pokecatch/core';
-import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import {
+  bestStart,
+  estimateRun,
+  fighter,
+  foeRanks,
+  geodeValues,
+  letter,
+  startFloorHint,
+  themeOf,
+  type RunEstimate,
+  type SaveMon,
+} from '@pokecatch/core';
+import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { live } from '../composables/extension.ts';
 import type { Bay, UnderMon } from '../composables/underPlan.ts';
 import { badgeBg, gradeColor, roman, type PixelOption } from '../ui.ts';
 import PixelSelect from './PixelSelect.vue';
@@ -11,6 +23,10 @@ const props = defineProps<{
   available: UnderMon[];
   dexMax: number;
   /** uids picked in the other bays */ elsewhere: Set<string>;
+  /** Your best Underground floor (`under.best`): the game offers start floors up to it. */
+  bestFloor: number;
+  /** Mega Evolution open: Mega geodes can drop. */
+  mega: boolean;
 }>();
 const team = defineModel<string[]>({ required: true });
 const emit = defineEmits<{ open: [mon: SaveMon] }>();
@@ -68,6 +84,13 @@ watch(
   { immediate: true },
 );
 onUnmounted(() => clearTimeout(timer));
+
+/** Start floors to compare: the usual ones you've unlocked (the game only offers starts up to your best floor). */
+const starts = computed(() => {
+  const all = data.value?.rules.underground.startFloors ?? [75, 100, 150];
+  const open = all.filter((s) => s >= 75 && (!props.bestFloor || s <= props.bestFloor));
+  return open.length ? open : [Math.max(1, ...all.filter((s) => s <= props.bestFloor))];
+});
 function simulateRuns() {
   const d = data.value,
     th = theme.value;
@@ -75,12 +98,82 @@ function simulateRuns() {
   busy.value = true;
   setTimeout(() => {
     const fs = fighters();
-    runs.value = [75, 100, 150].map((s) => estimateRun(d, fs, th, s, props.dexMax));
+    runs.value = starts.value.map((s) => estimateRun(d, fs, th, s, props.dexMax, 120, 400, props.mega));
     busy.value = false;
   }, 10);
 }
+const best = computed(() => (runs.value ? bestStart(runs.value) : undefined));
+const recFloor = computed(() => best.value?.start ?? hint.value?.floor ?? null);
+const bonusAt = (s: number) => (data.value?.rules.underground.startBonus?.[s] ?? 1).toFixed(2).replace(/0$/, '');
+
+// A running expedition: our own estimate of where it ends (never the game's worked-out result).
+const runEst = shallowRef<RunEstimate | null>(null);
+watch(
+  () => props.bay.running,
+  (r) => {
+    runEst.value = null;
+    const d = data.value,
+      th = theme.value;
+    if (!r || r.done || !d || !th || !r.members.length) return;
+    window.setTimeout(
+      () => {
+        runEst.value = estimateRun(
+          d,
+          r.members.map((m) => fighter(d, m.sp, m.ctx)),
+          th,
+          r.from,
+          props.dexMax,
+          120,
+          400,
+          props.mega,
+        );
+      },
+      200 + props.bay.index * 300,
+    );
+  },
+  { immediate: true },
+);
+
 const spName = (id: number) => (data.value ? speciesById(data.value).get(id)?.name : '') ?? '';
 const passed = (f: number) => hint.value?.checks[f]?.filter((g) => g.won).length ?? 0;
+const guardRank = (f: number) => (data.value ? foeRanks(data.value, f).high : 0);
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const num = (x: number) => Math.round(x).toLocaleString('en-US');
+
+// What the game's Underground screen last showed for this bay (through the extension), if read since this run set off.
+const liveBay = computed(() => {
+  const u = live.value.under,
+    r = props.bay.running;
+  if (!u || !r || u.at < r.startedAt) return null;
+  return u.bays.find((b) => b.bay === props.bay.index) ?? null;
+});
+const liveTime = computed(() =>
+  live.value.under ? new Date(live.value.under.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+);
+const GEODES = ['Common', 'Uncommon', 'Rare', 'Legendary', 'Mega'];
+const itemLabel = (key: string) => {
+  const [kind, id] = key.split(':');
+  if (kind === 'geode') return `${GEODES[Number(id)] ?? ''} geode`;
+  if (kind === 'plate') return `${id} plate`;
+  if (kind === 'fossil') return `Fossil (${spName(Number(id))})`;
+  if (id === 'event-shard') return 'Shards';
+  return data.value?.itemNames[id] ?? id;
+};
+const itemIcon = (key: string) => {
+  const [kind, id] = key.split(':');
+  return kind === 'item' ? itemUrl(id) : kind === 'plate' ? itemUrl(`plate-${id}`) : itemUrl('old-amber');
+};
+/** The bag's gem value so far: shards plus geodes, priced like the estimate. */
+const bagGems = computed(() => {
+  const d = data.value,
+    b = liveBay.value;
+  if (!d || !b) return 0;
+  const geo = geodeValues(d);
+  return b.items.reduce((a, it) => {
+    const [kind, id] = it.key.split(':');
+    return a + (it.key === 'item:event-shard' ? it.n : kind === 'geode' ? it.n * (geo[Number(id)] ?? 0) : 0);
+  }, 0);
+});
 </script>
 
 <template>
@@ -100,13 +193,46 @@ const passed = (f: number) => hint.value?.checks[f]?.filter((g) => g.won).length
     </header>
 
     <div v-if="bay.running" class="running">
-      <p class="muted">On an expedition now.</p>
+      <p class="muted">
+        {{ bay.running.done ? 'Run over: take it back in the game.' : `On an expedition, started at floor ${bay.running.from}.` }}
+      </p>
       <div class="slots">
-        <div v-for="m in bay.running" :key="m.uid" class="slot">
+        <div v-for="m in bay.running.mons" :key="m.uid" class="slot">
           <img :src="spriteUrl(m.id, !!m.shiny)" alt="" />
           <b>{{ m.shiny ? '✦' : '' }}{{ spName(m.id) }}</b>
           <small class="muted">Lv{{ m.level }}{{ m.rank ? ` R${m.rank}` : '' }}</small>
         </div>
+      </div>
+      <div class="result">
+        <div v-if="liveBay" class="row">
+          <span
+            >{{ bay.running.done ? 'Ended on' : 'Now on' }} floor <b class="gold">{{ liveBay.floor ?? '?' }}</b></span
+          >
+          <small class="muted">· as shown in the game at {{ liveTime }}</small>
+        </div>
+        <div v-if="liveBay && (liveBay.money || liveBay.items.length)" class="row bag">
+          <small class="muted lbl">Bag</small>
+          <span v-if="liveBay.money" class="money">{{ num(liveBay.money) }} ₽</span>
+          <span v-for="it in liveBay.items" :key="it.key" class="it" :title="itemLabel(it.key)"
+            ><img :src="it.icon ?? itemIcon(it.key)" alt="" /><b v-if="it.n > 1">{{ it.n }}</b></span
+          >
+          <small v-if="bagGems" class="muted">· {{ num(bagGems) }} gem value so far</small>
+        </div>
+        <div v-if="!bay.running.done" class="row">
+          <template v-if="runEst">
+            <span
+              >Estimated end: floor <b class="gold">{{ runEst.median }}</b>
+              <small class="muted">({{ runEst.p25 }}–{{ runEst.p75 }})</small></span
+            >
+            <small class="muted">· about {{ num(runEst.gems) }} gem value</small>
+          </template>
+          <span v-else class="muted">Estimating where it ends…</span>
+        </div>
+        <small v-if="!bay.running.done" class="muted"
+          >Estimate: our own simulation of this team from floor {{ bay.running.from }}.<template v-if="!liveBay">
+            Open the game's Underground screen with the extension on to see the current floor and bag here.</template
+          ></small
+        >
       </div>
     </div>
     <template v-else>
@@ -139,29 +265,54 @@ const passed = (f: number) => hint.value?.checks[f]?.filter((g) => g.won).length
       </div>
 
       <div v-if="members.length" class="result">
-        <template v-if="hint">
+        <div v-if="recFloor" class="row">
           <span
-            >Start floor <b class="gold">{{ hint.floor }}</b></span
+            >Recommended start floor: <b class="gold">{{ recFloor }}</b></span
           >
-          <span v-for="f in [100, 150]" :key="f" class="gl">
-            <small class="muted">Guards {{ f }}</small>
+          <small v-if="best" class="muted"
+            >· the most expected gem value (geodes at the shop's gem prices, plus shards). Not the deepest floor: loot only counts from the
+            start floor on, so a lower start adds floors of loot, while a higher one multiplies it (×{{ bonusAt(best.start) }} from
+            {{ best.start }}).</small
+          >
+          <small v-else class="muted"
+            >· from the guard check: the highest start whose guards this team beats at least half the time. Run the estimate to weigh the
+            rewards.</small
+          >
+        </div>
+        <template v-if="hint">
+          <div v-for="f in [100, 150]" :key="f" class="row gl">
+            <small class="muted lbl">Guards at {{ f }} · rank {{ roman(guardRank(f)) }} ×2</small>
             <img
               v-for="g in hint.checks[f]"
               :key="g.id"
               :src="spriteUrl(g.id)"
-              :class="{ lost: !g.won }"
-              :title="`${spName(g.id)}: survives ${Math.round(g.winRate * 100)}%`"
+              :class="{ lost: !g.won, shaky: g.won && g.winRate < 0.9 }"
+              :title="`${spName(g.id)}: survives ${pct(g.winRate)}`"
               alt=""
             />
             <small :class="passed(f) === hint.checks[f].length ? 'ok' : 'bad'">{{ passed(f) }}/{{ hint.checks[f].length }}</small>
-          </span>
+          </div>
         </template>
-        <span v-else class="muted">Checking the guards…</span>
-        <span class="grow" />
-        <button v-if="!runs" class="btn small" :disabled="busy" @click="simulateRuns">{{ busy ? 'Simulating…' : 'Run estimate' }}</button>
-        <span v-for="r in runs ?? []" :key="r.start" class="run"
-          >from {{ r.start }} → <b>{{ r.median }}</b> <small class="muted">({{ r.p25 }}–{{ r.p75 }})</small></span
-        >
+        <div v-else class="row muted">Checking the guards…</div>
+        <div v-for="r in runs ?? []" :key="r.start" class="row run" :class="{ top: r.start === best?.start }">
+          <span class="from">From {{ r.start }}</span>
+          <span
+            >ends ~<b>{{ r.median }}</b> <small class="muted">({{ r.p25 }}–{{ r.p75 }})</small></span
+          >
+          <span
+            >· <b>{{ num(r.gems) }}</b> gem value</span
+          >
+          <span :class="{ bad: r.earlyWipe >= 0.1 }">· {{ pct(r.earlyWipe) }} wipe within 10 floors</span>
+        </div>
+        <div class="row foot">
+          <small class="muted">{{
+            hint ? 'Guards: grey = loses, amber ring = wins under 90% of the time. Hover for the odds.' : ''
+          }}</small>
+          <span class="grow" />
+          <button class="btn small" :disabled="busy" @click="simulateRuns">
+            {{ busy ? 'Simulating…' : runs ? 'Run again' : 'Run estimate' }}
+          </button>
+        </div>
       </div>
     </template>
   </section>
@@ -245,15 +396,65 @@ button.mon:hover {
 }
 .result {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 6px;
   font-size: var(--fs-sm);
 }
-.gl {
-  display: inline-flex;
+.row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 4px 8px;
+}
+.gl {
   gap: 1px;
+}
+.gl .lbl {
+  width: 150px;
+}
+.run .from {
+  width: 80px;
+  color: var(--muted);
+}
+.run.top {
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border-radius: var(--r-sm, 6px);
+  background: color-mix(in srgb, var(--yellow) 14%, transparent);
+}
+.run.top .from {
+  color: var(--yellow);
+}
+.bag .lbl {
+  width: 40px;
+}
+.bag .money {
+  color: var(--yellow);
+  margin-right: 4px;
+}
+.bag .it {
+  position: relative;
+  display: inline-flex;
+}
+.bag .it img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.bag .it b {
+  position: absolute;
+  right: -2px;
+  bottom: -4px;
+  font-size: var(--fs-micro);
+  text-shadow: 0 1px 2px #000;
+}
+.foot {
+  margin-top: 2px;
+}
+.gl img.shaky {
+  outline: 1px solid #f0a020;
+  border-radius: 4px;
 }
 .gl img {
   width: 26px;

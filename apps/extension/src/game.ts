@@ -1,7 +1,8 @@
 // Content script on Poke'Catch's page (isolated world). Read-only: it reads one localStorage key and a few things the
 // game already shows on its home screen, and copies them into the extension's own storage. It never writes the page's
 // storage, never touches the login token (`sb-*-auth-token`), never runs code in the page, never clicks and never calls
-// the game's servers. Hidden things stay hidden: in the raid draw, only the boss the game has revealed is read.
+// the game's servers. Hidden things stay hidden: in the raid draw, only the boss the game has revealed is read, and for
+// expeditions only the floor and bag the Underground screen shows, never the run's result in the save.
 
 const SAVE_KEY = 'gachamon-save-v1';
 
@@ -18,6 +19,49 @@ interface Live {
   bloc?: { day: string; name: string; item: string | null };
   /** Today's revealed shiny-raid boss, from the home tile, and whether the game still offers a redraw. */
   raid?: { day: string; id: number; canReroll: boolean };
+  /** The Underground screen's expeditions as it shows them: floor reached so far and the bag (`at`: when read). */
+  under?: { at: number; bays: UnderBay[] };
+}
+
+interface UnderBay {
+  bay: number;
+  /** `run` under way, `done` / `ko` over and waiting for Take back. */
+  state: string;
+  floor: number | null;
+  money: number;
+  /** Bag items: the game's tooltip key (`item:rare-candy`, `geode:2`, `item:event-shard`, …), count and icon. */
+  items: { key: string; n: number; icon: string | null }[];
+}
+
+const GAME_ORIGIN = /^https:\/\/([a-z0-9-]+\.)?pokecatch-online\.app\//;
+const digits = (s: string | null | undefined) => Number((s ?? '').replace(/\D/g, '')) || 0;
+
+/** Each expedition card on the Underground screen (`.ug-bay`): what its rail and bag show right now. */
+function readUnder(): UnderBay[] | null {
+  const cards = [...document.querySelectorAll<HTMLElement>('.ug-bay[data-bay]')];
+  if (!cards.length) return null;
+  const out: UnderBay[] = [];
+  for (const el of cards) {
+    const bay = Number(el.dataset.bay);
+    const state = ['run', 'done', 'ko'].find((c) => el.classList.contains(c));
+    if (!state || !Number.isInteger(bay) || out.some((b) => b.bay === bay)) continue;
+    const items = [...el.querySelectorAll<HTMLElement>('.ug-loot .ug-li[data-ftip]')].map((li) => {
+      const src = li.querySelector('img')?.src ?? '';
+      return {
+        key: li.dataset.ftip ?? '',
+        n: digits(li.querySelector('.it-c')?.textContent) || 1,
+        icon: GAME_ORIGIN.test(src) ? src : null,
+      };
+    });
+    out.push({
+      bay,
+      state,
+      floor: digits(el.querySelector('.ug-fl')?.textContent) || null,
+      money: digits(el.querySelector('.ug-loot .ug-money')?.textContent),
+      items,
+    });
+  }
+  return out;
 }
 
 /** Copies the current save into the extension's storage. Returns whether there was one. */
@@ -42,16 +86,20 @@ function readLive(): Live {
   const boss = document.querySelector<HTMLImageElement>('[data-raid-page="chroma"] .rh-boss img, [data-raid-page="chroma"] img.rh-boss');
   const id = Number(/(\d+)\.(?:gif|png|webp)/.exec(boss?.getAttribute('src') ?? '')?.[1]);
   if (id > 0 && id < 10000) live.raid = { day, id, canReroll: !!document.querySelector('[data-raid-reroll]') };
+  const bays = readUnder();
+  if (bays) live.under = { at: 0, bays };
   return live;
 }
 
 let lastLive = '';
 async function copyLive(): Promise<void> {
   const live = readLive();
-  if (!live.candy && !live.raid && !live.bloc) return;
+  if (!live.candy && !live.raid && !live.bloc && !live.under) return;
+  // Compare without the read time, so an unchanged screen isn't written again.
   const json = JSON.stringify(live);
   if (json === lastLive) return;
   lastLive = json;
+  if (live.under) live.under.at = Date.now();
   const prev = ((await chrome.storage.local.get('live')) as { live?: Live }).live ?? {};
   await chrome.storage.local.set({ live: { ...prev, ...live } });
 }
@@ -59,7 +107,10 @@ async function copyLive(): Promise<void> {
 void copySave();
 // The game saves as you play: take a fresh copy whenever you leave the tab (e.g. to open the dashboard).
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') void copySave();
+  if (document.visibilityState === 'hidden') {
+    void copySave();
+    void copyLive();
+  }
 });
 // The home screen is re-rendered often: look again shortly after each change, at most every 2 s.
 let pending = 0;

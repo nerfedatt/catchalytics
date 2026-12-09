@@ -17,7 +17,7 @@ const tab = ref<'ranking' | 'team'>('team');
 useQueryState({ tab: qEnum(tab, 'team', ['ranking', 'team'] as const) });
 const opts = useUndergroundOptions();
 const bonus = useShinyBonus(data);
-const { bays, available, left } = useUndergroundPlan(data, save);
+const { bays, available, left, best, mega } = useUndergroundPlan(data, save);
 
 // Each bay's team: our suggestion until you change it here (only in this page, never in the game).
 const teams = ref<string[][]>([]);
@@ -36,7 +36,7 @@ const open = (mon: SaveMon, theme: string) => {
   const sp = data.value ? speciesById(data.value).get(baseSpeciesId(mon.id)) : undefined;
   if (sp) opened.value = { species: sp, mon, theme };
 };
-const running = computed(() => bays.value.filter((b) => b.running).length);
+const running = computed(() => bays.value.filter((b) => b.running && !b.running.done).length);
 </script>
 
 <template>
@@ -76,6 +76,8 @@ const running = computed(() => bays.value.filter((b) => b.running).length);
             :available="available"
             :dex-max="opts.dexMax"
             :elsewhere="elsewhere(i)"
+            :best-floor="best"
+            :mega="mega"
             @open="(m) => open(m, b.theme)"
           />
         </div>

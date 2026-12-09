@@ -8,6 +8,11 @@ const post = (msg: Record<string, unknown>) => window.postMessage({ source: EXT,
 
 post({ type: 'hello' });
 
+// Live readings (e.g. the Underground's floor and bag) reach an open dashboard as soon as the game's tab takes them.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.live) post({ type: 'live', live: changes.live.newValue ?? null });
+});
+
 window.addEventListener('message', async (e: MessageEvent) => {
   if (e.source !== window || e.origin !== location.origin || e.data?.source !== PAGE) return;
   if (e.data.type === 'ping') post({ type: 'hello' });

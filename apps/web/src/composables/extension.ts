@@ -14,7 +14,25 @@ export interface LiveData {
   candy?: { day: string; type: string };
   bloc?: { day: string; name: string; item: string | null };
   raid?: { day: string; id: number; canReroll: boolean };
+  /** The Underground screen's expeditions as last shown in the game: floor so far and bag. `at`: when read (ms). */
+  under?: { at: number; bays: LiveUnderBay[] };
 }
+
+export interface LiveUnderBay {
+  bay: number;
+  /** `run` under way; `done` / `ko` over. */
+  state: string;
+  floor: number | null;
+  money: number;
+  /** Tooltip key (`item:rare-candy`, `geode:2`, `item:event-shard`, `plate:fire`, `fossil:138`), count, icon URL. */
+  items: { key: string; n: number; icon: string | null }[];
+}
+
+const setLive = (v: unknown) => {
+  if (!v || typeof v !== 'object') return;
+  live.value = v as LiveData;
+  localStorage.setItem('pctk.live', JSON.stringify(live.value));
+};
 
 /** The latest live data from the extension, kept for this browser. */
 export const live = ref<LiveData>(readLive());
@@ -39,6 +57,7 @@ const fromExtension = (e: MessageEvent) => e.source === window && e.origin === l
 
 window.addEventListener('message', (e) => {
   if (fromExtension(e) && e.data.type === 'hello') extensionPresent.value = true;
+  if (fromExtension(e) && e.data.type === 'live') setLive(e.data.live);
 });
 window.postMessage({ source: PAGE, type: 'ping' }, location.origin);
 
@@ -55,10 +74,7 @@ export function requestExtensionSave(timeout = 4000): Promise<ExtensionSave | nu
       if (!fromExtension(e) || e.data.type !== 'save' || e.data.id !== id) return;
       extensionPresent.value = true;
       const { text, at, error } = e.data;
-      if (e.data.live && typeof e.data.live === 'object') {
-        live.value = e.data.live as LiveData;
-        localStorage.setItem('pctk.live', JSON.stringify(live.value));
-      }
+      setLive(e.data.live);
       done({ text: typeof text === 'string' ? text : null, at: Number(at) || 0, error: typeof error === 'string' ? error : undefined });
     };
     const timer = setTimeout(() => done(null), timeout);

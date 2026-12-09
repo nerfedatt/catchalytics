@@ -7,20 +7,20 @@ import TypeChip from '../components/TypeChip.vue';
 import { extensionPresent } from '../composables/extension.ts';
 import { artUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qNum, useQueryState } from '../composables/queryState.ts';
-import { useRaidPlan, type BossValue } from '../composables/raidPlan.ts';
+import { parseLane, useRaidPlan, type BossValue } from '../composables/raidPlan.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates } from '../composables/sim.ts';
-import { badgeBg, gradeColor } from '../ui.ts';
+import { badgeBg, gradeColor, type PixelOption } from '../ui.ts';
+import PixelSelect from '../components/PixelSelect.vue';
 import RankingsPage from './RankingsPage.vue';
 
 const { data } = useGameData();
 const { save } = useSave();
 const { free } = useCandidates(data, 50);
-const { values, valueOf, easeOf, todayBoss, advice } = useRaidPlan(data, save, free);
+const { valueOf, easeOf, todayBoss, advice, lane, laneValues, familyOf } = useRaidPlan(data, save, free);
 
 const tab = ref<'ranking' | 'team'>('team');
 const boss = ref(0);
-const region = ref<RegionKey>('kanto');
 useQueryState({ tab: qEnum(tab, 'team', ['ranking', 'team'] as const), boss: qNum(boss, 0) });
 
 // Today's boss wins when known; once the game ties you to it (fight, catch, redraw), it can't be changed here.
@@ -28,28 +28,54 @@ watch(
   todayBoss,
   (t) => {
     if (t?.id && (t.locked || !boss.value)) boss.value = t.id;
-    if (t?.region) region.value = t.region;
   },
   { immediate: true },
 );
+// With no boss yet, plan for the lane's best one you can draw.
 watch(
-  values,
-  (v) => {
-    if (!boss.value && v.length) boss.value = [...v].sort((a, b) => b.value - a.value)[0].id;
+  laneValues,
+  (l) => {
+    const best = l.find((x) => x.raidable && x.v);
+    if (!boss.value && best?.v) boss.value = best.v.id;
   },
   { immediate: true },
 );
 const locked = computed(() => !!todayBoss.value?.id && todayBoss.value.locked);
 const picked = computed(() => (boss.value ? valueOf(boss.value) : undefined));
-watch(picked, (p) => {
-  if (p) region.value = p.region;
-});
 const pick = (b: BossValue) => {
   if (!locked.value) boss.value = b.id;
 };
 
-const pool = computed(() => values.value.filter((v) => v.region === region.value).sort((a, b) => b.value - a.value));
-const topValue = computed(() => pool.value[0]?.value ?? 1);
+// Filling in the lane: paste the Discord post, or pick each region's boss from its pool.
+const editing = ref(false);
+const pasted = ref('');
+const pasteNote = ref('');
+const applyPaste = () => {
+  if (!data.value) return;
+  const got = parseLane(pasted.value, data.value);
+  const n = Object.keys(got).length;
+  pasteNote.value = n ? `${n} region${n > 1 ? 's' : ''} read.` : 'No "Region · Pokémon" line matched a raid pool.';
+  if (!n) return;
+  // Your drawn boss comes from the game: keep it.
+  const t = todayBoss.value;
+  lane.value = { ...lane.value, ...got, ...(t?.id && t.region ? { [t.region]: t.id } : {}) };
+  pasted.value = '';
+};
+const setSlot = (r: RegionKey, id: number) => {
+  lane.value = { ...lane.value, [r]: id || undefined };
+};
+const poolOptions = (r: RegionKey): PixelOption<number>[] =>
+  (data.value?.rules.raid?.pools[r] ?? [])
+    .map((id) => ({ value: id, label: valueOf(id)?.sp.name ?? `#${id}`, img: spriteUrl(id, true) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+const filled = computed(() => laneValues.value.filter((x) => x.v).length);
+const topValue = computed(() => Math.max(1, ...laneValues.value.map((x) => x.v?.value ?? 0)));
+/** Rank among the bosses you can draw. */
+const rankOf = computed(() => new Map(laneValues.value.filter((x) => x.raidable && x.v).map((x, i) => [x.v!.id, i + 1])));
+const famTitle = (f: { id: number; normal: boolean; shiny: boolean }) =>
+  `${valueOf(f.id)?.sp.name ?? data.value?.species.find((s) => s.id === f.id)?.name ?? `#${f.id}`}: ${
+    f.shiny ? 'shiny caught' : f.normal ? 'caught, no shiny' : 'not caught'
+  }`;
 const ease = computed(() => (boss.value ? easeOf(boss.value) : null));
 const regionName = (k: string | null | undefined) => REGIONS.find((r) => r.key === k)?.name ?? '';
 const regionColor = (k: string | null | undefined) => badgeBg(REGIONS.find((r) => r.key === k)?.color);
@@ -82,9 +108,12 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
           <div v-if="advice" class="advice" :class="advice.keep ? 'keep' : 'redraw'">
             <b>{{ advice.keep ? 'Keep it' : 'Redraw' }}</b>
             <small
-              >Value {{ Math.round(advice.current) }} vs about {{ Math.round(advice.redraw) }} on average after a redraw ({{
-                Math.round(advice.betterShare * 100)
-              }}% of the other regions' bosses are worth more).</small
+              >Value {{ Math.round(advice.current) }} vs about {{ Math.round(advice.redraw) }} on average after a redraw:
+              {{ advice.better }} of the {{ advice.others.length }} other regions you can draw have a better boss.<template
+                v-if="advice.known < advice.others.length"
+              >
+                ({{ advice.others.length - advice.known }} not filled in below, counted at their pool's average.)</template
+              ></small
             >
           </div>
         </div>
@@ -101,43 +130,78 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
       </div>
 
       <div class="pool-head">
-        <span class="lbl">Pool</span>
-        <button
-          v-for="r in REGIONS.filter((x) => data?.rules.raid?.pools[x.key]?.length)"
-          :key="r.key"
-          class="chip solid"
-          :class="{ on: region === r.key, dim: region !== r.key }"
-          :style="{ '--c': badgeBg(r.color) }"
-          @click="region = r.key"
-        >
-          {{ r.name }}
-        </button>
+        <span class="lbl">Today's lane</span>
         <small class="muted grow"
-          >Best to get first: highest potential (best grade in its line, it can evolve once caught), a new shiny for your dex counts
-          ×3.</small
+          >One boss per region, the same for everyone. Ranked by value: best grade in its line (it can evolve once caught), ×3 for a shiny
+          you don't have yet.</small
         >
+        <button class="btn sm" @click="editing = !editing">{{ editing ? 'Done' : '✎ Edit lane' }}</button>
+      </div>
+      <div v-if="editing || filled < 2" class="paste">
+        <textarea
+          v-model="pasted"
+          rows="3"
+          placeholder="Paste the game's Discord post here: “Kanto · Graveler”, “Johto · Piloswine”, …"
+          @keydown.ctrl.enter="applyPaste"
+        />
+        <div class="paste-side">
+          <button class="btn sm" :disabled="!pasted.trim()" @click="applyPaste">Read</button>
+          <small class="muted">{{ pasteNote || 'Or pick each region below.' }}</small>
+        </div>
       </div>
       <div class="pool" :class="{ locked }">
-        <button
-          v-for="(b, i) in pool"
-          :key="b.id"
+        <div
+          v-for="slot in laneValues"
+          :key="slot.region"
           class="bcard"
-          :class="{ on: b.id === boss, today: b.id === todayBoss?.id }"
-          :disabled="locked && b.id !== boss"
-          :title="`${b.sp.name}: value ${Math.round(b.value)}`"
-          @click="pick(b)"
+          :class="{
+            on: slot.v?.id === boss,
+            today: slot.v && slot.v.id === todayBoss?.id,
+            off: !slot.raidable,
+            empty: !slot.v,
+            disabled: locked && slot.v?.id !== boss,
+          }"
+          :title="slot.raidable ? '' : 'Not in your draw: its League isn’t won yet'"
+          @click="slot.v && pick(slot.v)"
         >
-          <span v-if="i < 3" class="rank">#{{ i + 1 }}</span>
-          <span v-if="b.newShiny" class="new">New ✦</span>
-          <img :src="spriteUrl(b.id, true)" alt="" loading="lazy" />
-          <b>{{ b.sp.name }}</b>
-          <span class="types"><TypeChip v-for="t in b.sp.types" :key="t" :type="t" /></span>
-          <small :style="{ color: gradeColor(letter(b.potential)) }"
-            >{{ grade(b.potential) }}<template v-if="b.best.id !== b.id"> as {{ b.best.name }}</template></small
-          >
-          <i class="bar"><i :style="{ width: `${(b.value / topValue) * 100}%` }" /></i>
-        </button>
+          <span class="chip solid on reg" :style="{ '--c': regionColor(slot.region) }">{{ regionName(slot.region) }}</span>
+          <template v-if="slot.v">
+            <span v-if="rankOf.get(slot.v.id)" class="rank">#{{ rankOf.get(slot.v.id) }}</span>
+            <span v-if="slot.v.newShiny" class="new">New ✦</span>
+            <img :src="spriteUrl(slot.v.id, true)" alt="" loading="lazy" />
+            <b>{{ slot.v.sp.name }}</b>
+            <span class="types"><TypeChip v-for="t in slot.v.sp.types" :key="t" :type="t" /></span>
+            <small :style="{ color: gradeColor(letter(slot.v.potential)) }"
+              >{{ grade(slot.v.potential) }}<template v-if="slot.v.best.id !== slot.v.id"> as {{ slot.v.best.name }}</template></small
+            >
+            <i class="bar"><i :style="{ width: `${(slot.v.value / topValue) * 100}%` }" /></i>
+            <span v-if="save" class="fam">
+              <span
+                v-for="f in familyOf(slot.v.id)"
+                :key="f.id"
+                class="fm"
+                :class="{ caught: f.normal || f.shiny, shiny: f.shiny }"
+                :title="famTitle(f)"
+                ><img :src="spriteUrl(f.id, f.shiny)" alt="" loading="lazy"
+              /></span>
+            </span>
+          </template>
+          <span v-else class="q">?</span>
+          <PixelSelect
+            v-if="editing || !slot.v"
+            class="slot-pick"
+            :model-value="lane[slot.region] ?? 0"
+            :options="poolOptions(slot.region)"
+            placeholder="Pick boss"
+            searchable
+            big
+            :disabled="!!(todayBoss?.id && todayBoss.region === slot.region)"
+            @update:model-value="setSlot(slot.region, $event)"
+            @click.stop
+          />
+        </div>
       </div>
+      <p v-if="save" class="muted note">Family row: colored = caught, gold ring = shiny caught, faded = not caught yet.</p>
       <p v-if="picked && ease" class="muted note">
         Against {{ picked.sp.name }}: your best pair is
         <b v-for="(e, i) in ease.pair" :key="e.x.mon.uid"
@@ -259,8 +323,81 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
   font: inherit;
   cursor: pointer;
 }
-.bcard:hover:not(:disabled) {
+.bcard:hover:not(.disabled):not(.empty) {
   border-color: var(--yellow);
+}
+.bcard.off {
+  opacity: 0.45;
+}
+.bcard.empty {
+  cursor: default;
+  border-style: dashed;
+}
+.bcard .reg {
+  font-size: var(--fs-micro);
+  margin-top: 14px;
+}
+.q {
+  font-size: 48px;
+  line-height: 96px;
+  color: var(--muted);
+}
+.fam {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 4px;
+}
+.fm {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--panel);
+}
+.bcard .fm img {
+  width: 30px;
+  height: 30px;
+  margin: -2px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: grayscale(1) brightness(0.5);
+  opacity: 0.5;
+}
+.bcard .fm.caught img {
+  filter: none;
+  opacity: 1;
+}
+.fm.shiny {
+  border-color: var(--yellow);
+}
+.slot-pick {
+  width: 100%;
+  margin-top: 6px;
+}
+.paste {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.paste textarea {
+  flex: 1;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.paste-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 180px;
 }
 .bcard.on {
   border-color: var(--yellow);
@@ -278,7 +415,7 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
   color: #1b1b22;
   font-size: var(--fs-micro);
 }
-.bcard:disabled {
+.bcard.disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }

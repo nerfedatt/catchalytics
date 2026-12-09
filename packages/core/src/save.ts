@@ -66,8 +66,11 @@ export interface RawSave {
     used?: Record<string, unknown>;
     /** Each bay's next theme, by bay index. */
     next?: Record<string, string>;
-    /** Running expeditions. Their Pokémon leave `mons` until they come back. Only the team is read here, never the run's result. */
-    slots?: { mons?: SaveMon[] }[];
+    /**
+     * Expeditions in progress (or finished, waiting for Take back), each with its bay, theme, start floor (`from`) and
+     * `end` time. Its result (`res`) is the whole run worked out in advance: never read it while the run lasts.
+     */
+    slots?: { mons?: SaveMon[]; bay?: number; theme?: string; from?: number; start?: number; end?: number }[];
   };
   elite?: Record<string, { t?: number; ats?: Record<string, number> }>;
 }
