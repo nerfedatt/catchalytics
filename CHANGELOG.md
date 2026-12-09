@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- Underground: suggested teams are now chosen for all open bays at once (an exact assignment for the best total theme grade, no Pokémon twice), instead of bay by bay from the best pairs down, which left the last bay with leftovers. On today's save: about +6% expected gem value in total, and the weakest bay improved the most.
+
 ## [0.3.1] - 2026-12-09
 
 **Game:** v0.6.1 "Kalos", build `app.5d38d857f1`

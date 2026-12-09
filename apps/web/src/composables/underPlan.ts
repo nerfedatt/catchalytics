@@ -1,6 +1,7 @@
 import { computed, type Ref } from 'vue';
 import {
   allMons,
+  assignToGroups,
   baseSpeciesId,
   matchups,
   scoreIn,
@@ -123,15 +124,14 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
         preset: s?.eventTeams?.[`under:${index}`] ?? [],
       };
     });
+    // All open bays at once: the disjoint teams with the highest total theme grade, so no bay is left the scraps.
     const open = base.filter((b) => !b.running).slice(0, Math.max(0, left.value));
-    const pairs = available.value.flatMap((m) => open.map((b) => ({ m, b, g: m.grade[b.theme] ?? 0 })));
-    pairs.sort((x, y) => y.g - x.g);
-    const taken = new Set<string>();
-    for (const { m, b } of pairs) {
-      if (b.recommended.length >= 3 || taken.has(m.mon.uid)) continue;
-      b.recommended.push(m.mon.uid);
-      taken.add(m.mon.uid);
-    }
+    const cands = available.value.filter((m) => open.some((b) => (m.grade[b.theme] ?? 0) > 0));
+    const picks = assignToGroups(
+      cands.map((m) => open.map((b) => m.grade[b.theme] ?? 0)),
+      open.map(() => 3),
+    );
+    open.forEach((b, i) => (b.recommended = picks[i].map((c) => cands[c].mon.uid)));
     return base;
   });
 
