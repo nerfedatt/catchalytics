@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { computeTiers } from '../../../packages/core/src/rarity.ts';
 import { regionOf } from '../../../packages/core/src/regions.ts';
 import type { GameData, Move, RawSpecies } from '../../../packages/core/src/types.ts';
-import { accuracyOf, buildLearnsets, evalLiteral, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
+import { accuracyOf, buildLearnsets, evalLiteral, evalLoose, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
 
 const ORIGIN = 'https://pokecatch-online.app';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -98,7 +98,7 @@ const evolvesInto = new Set(
 );
 const dexIds = new Set(POKEDEX.map((p) => p.id));
 const usedMoves = new Set<string>();
-const species = POKEDEX.map((p) => {
+const toSpecies = (p: RawSpecies, LEARN: Map<number, [number, string, number][]>, name = EN.pokemon[p.id]?.[0] ?? p.name) => {
   const seen = new Set<string>();
   const learn = (LEARN.get(p.id) ?? p.learn)
     .filter(([lv, m]) => lv <= maxLevel && MOVES[m] && !blacklist.has(m) && power(m) > 0 && !seen.has(m) && seen.add(m))
@@ -123,7 +123,7 @@ const species = POKEDEX.map((p) => {
     }));
   return {
     id: p.id,
-    name: EN.pokemon[p.id]?.[0] ?? p.name,
+    name,
     nameFr: p.name,
     types: p.types,
     stats: p.stats,
@@ -132,14 +132,133 @@ const species = POKEDEX.map((p) => {
     mythical: !!p.mythical,
     baby: !!p.baby,
     region: regionOf(p.id),
-    tier: tiers.get(p.id) ?? 0,
+    tier: tiers.get(p.id) ?? tiers.get((p as Loose).num) ?? 0,
     final: !evolvesInto.has(p.id),
     learn,
     ...(learnStatus.length ? { learnStatus } : {}),
     ...(evo.length ? { evo } : {}),
     ...(SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] ? { artBox: SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] } : {}),
   };
-});
+};
+const species = POKEDEX.map((p) => toSpecies(p, LEARN));
+
+// ---- Legend zones and Elite (the game's `LegendZones`, CONFIG.LEGEND_ZONE / ELITE / BOSS_STATUS) ----
+/** The legend zones' boss forms (Giratina Origin, Kyurem fusions, Therians…). The game's FORMS module pushes them into its dex before the learnset builder runs: we do the same on a copy. */
+function bossForms(ids: Set<number>) {
+  const dex: Loose[] = structuredClone(POKEDEX);
+  const n0 = dex.length;
+  evalTable(src, 'FORMS', { CONFIG, POKEDEX: dex, MOVES, BASE_EXP: {}, EVOLUTIONS: structuredClone(EVOLUTIONS) });
+  // Its entries carry translation getters: keep plain fields.
+  const added = dex.splice(n0).map((p) =>
+    Object.fromEntries(
+      Object.keys(p)
+        .filter((k) => !['name', 'genus', 'flavor'].includes(k))
+        .map((k) => [k, p[k]]),
+    ),
+  );
+  const raw = POKEDEX as Loose[];
+  const LEARN = buildLearnsets(src, {
+    CONFIG,
+    MOVES,
+    STATUS,
+    POKEDEX: [...structuredClone(POKEDEX), ...structuredClone(added)],
+    EVOLUTIONS: structuredClone(EVOLUTIONS),
+  });
+  const formsSrc = literalAfter(src, 'a.FORMS=function()');
+  return added
+    .filter((p) => ids.has(p.id))
+    .map((p) => {
+      const base = raw.find((b) => b.id === p.num);
+      // Label as the game builds it: full forms by their own name, others "Base (Form)".
+      const full = new RegExp(`\\{id:${p.id},base:${p.num},[^}]*?full:!0`).test(formsSrc);
+      const form = p.form ? (UI[p.form] ?? p.form) : String(p.id);
+      const baseName = EN.pokemon[p.num]?.[0] ?? base?.name ?? String(p.num);
+      return toSpecies({ ...(p as RawSpecies), name: base?.name ?? baseName }, LEARN, full ? form : `${baseName} (${form})`);
+    });
+}
+
+function legendRules(): NonNullable<GameData['rules']['legend']> {
+  const ret = literalAfter(src, 'a.LegendZones=');
+  const name = (key: string) => new RegExp(`[{,]${key}:([\\w$]+)`).exec(ret)?.[1];
+  const at = src.indexOf('a.LegendZones=');
+  /** The literal a minified name is bound to, searching back from the module's export. */
+  const bound = (key: string): Loose | undefined => {
+    const v = name(key);
+    if (!v) return undefined;
+    const re = new RegExp(`[,;{]${v.replace('$', '\\$')}=(?=[\\[{])`, 'g');
+    let last = -1;
+    for (let m; (m = re.exec(src)) && m.index < at;) last = m.index + m[0].length;
+    if (last < 0 || at - last > 200_000) return undefined;
+    return evalLoose(literalAfter(src, '', last));
+  };
+  const zones = (bound('ZONES') as Loose[] | undefined) ?? [];
+  const roam = (bound('ROAM_ZONES') as Loose[] | undefined) ?? [];
+  const adj: Loose = bound('ELITE_ADJ') ?? {};
+  const chroma: Loose = bound('ELITE_CHROMA') ?? {};
+  const tips: Loose = bound('ELITE_TIPS') ?? {};
+  const E = CONFIG.ELITE;
+  const out = [...zones, ...roam]
+    .filter((z) => typeof z.id === 'number' && !z.wb && !z.mega)
+    .map((z) => ({
+      id: z.id as number,
+      name: UI[z.zone] ?? z.zone,
+      ...(z.title ? { title: UI[z.title] ?? z.title } : {}),
+      region: z.region,
+      level: z.level ?? 100,
+      hp: z.hp,
+      power: z.power,
+      ...(z.forms ? { forms: z.forms, formKnobs: z.formKnobs ?? {} } : {}),
+      ...(z.burst ? { burst: z.burst } : {}),
+      ...(z.counter ? { counter: z.counter } : {}),
+      // `weather` set (null = none) is fixed; left out, the arena follows the live weather unless indoors.
+      ...('weather' in z ? { weather: z.weather } : {}),
+      bg: z.bg,
+      ...(z.when ? { when: z.when } : {}),
+      ...(z.moon ? { moon: z.moon } : {}),
+      ...(z.roam ? { roam: true } : {}),
+      ...(z.noElite ? { noElite: true } : {}),
+      ...(z.elite ? { elite: z.elite } : {}),
+    }));
+  const ids = new Set<number>(out.flatMap((z) => [z.id, ...(z.forms ?? [])]));
+  for (const t of Object.values(tips) as number[][]) t.forEach((id) => ids.add(id));
+  const missing = new Set([...ids].filter((id) => !dexIds.has(id)));
+  const forms = bossForms(missing);
+  for (const f of forms) {
+    f.learn.forEach(([, m]) => usedMoves.add(m));
+    f.learnStatus?.forEach(([, m]) => usedMoves.add(m));
+  }
+  for (const z of out) if (z.burst && MOVES[z.burst]) usedMoves.add(z.burst);
+  return {
+    zones: out,
+    forms,
+    eliteAdj: adj,
+    eliteChroma: chroma,
+    eliteTips: tips,
+    LEGEND_ZONE: CONFIG.LEGEND_ZONE,
+    ELITE: {
+      OVER: E.OVER,
+      TIERS: E.TIERS,
+      HURT: E.HURT,
+      RESIST: E.RESIST,
+      BASE: E.BASE,
+      HP: E.HP,
+      POWER: E.POWER,
+      LEGENDS: E.LEGENDS,
+      REWARDS: E.REWARDS,
+      CHROMA_CATCH: E.CHROMA?.CATCH ?? 0,
+    },
+    BOSS_STATUS: CONFIG.BOSS_STATUS,
+    TEAM_SIZE: CONFIG.TEAM_SIZE,
+    ENEMY_HP_PER_ALLY: CONFIG.ENEMY_HP_PER_ALLY,
+    STATUS_SURE: CONFIG.STATUS_SURE,
+    STATUS_TEAM: CONFIG.STATUS_TEAM,
+    STATUS_PARA_COST: CONFIG.STATUS_PARA_COST,
+    SHINY_STAT_BONUS: CONFIG.SHINY_STAT_BONUS,
+    NIGHT_DAMAGE: CONFIG.NIGHT_DAMAGE ?? {},
+    TEAM_APART: CONFIG.TEAM_APART ?? [],
+  };
+}
+const legend = legendRules();
 for (const id of CONFIG.BLOC_BOSS.BOSSES) for (const m of CONFIG.BLOC_BOSS.MOVES[id] ?? []) if (MOVES[m]) usedMoves.add(m);
 /** The cap on a status chance (`STATUS.capOf`): signature moves and status moves 75, other damaging moves 30. */
 const capOf = (k: string): number => (typeof STATUS?.capOf === 'function' ? STATUS.capOf(k) : MOVES[k]?.power ? 30 : 75);
@@ -346,6 +465,7 @@ const slim: GameData = {
     bloc: blocRules(),
     candy: candyRules(),
     raid: raidRules(),
+    legend,
   },
 };
 fs.writeFileSync(path.join(dataDir, 'web', 'game.json'), JSON.stringify(slim));
