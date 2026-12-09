@@ -5,13 +5,15 @@ import {
   estimateRun,
   fighter,
   foeRanks,
+  geodeValues,
   letter,
   startFloorHint,
   themeOf,
   type RunEstimate,
   type SaveMon,
 } from '@pokecatch/core';
-import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { live } from '../composables/extension.ts';
 import type { Bay, UnderMon } from '../composables/underPlan.ts';
 import { badgeBg, gradeColor, roman, type PixelOption } from '../ui.ts';
 import PixelSelect from './PixelSelect.vue';
@@ -137,6 +139,41 @@ const passed = (f: number) => hint.value?.checks[f]?.filter((g) => g.won).length
 const guardRank = (f: number) => (data.value ? foeRanks(data.value, f).high : 0);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const num = (x: number) => Math.round(x).toLocaleString('en-US');
+
+// What the game's Underground screen last showed for this bay (through the extension), if read since this run set off.
+const liveBay = computed(() => {
+  const u = live.value.under,
+    r = props.bay.running;
+  if (!u || !r || u.at < r.startedAt) return null;
+  return u.bays.find((b) => b.bay === props.bay.index) ?? null;
+});
+const liveTime = computed(() =>
+  live.value.under ? new Date(live.value.under.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+);
+const GEODES = ['Common', 'Uncommon', 'Rare', 'Legendary', 'Mega'];
+const itemLabel = (key: string) => {
+  const [kind, id] = key.split(':');
+  if (kind === 'geode') return `${GEODES[Number(id)] ?? ''} geode`;
+  if (kind === 'plate') return `${id} plate`;
+  if (kind === 'fossil') return `Fossil (${spName(Number(id))})`;
+  if (id === 'event-shard') return 'Shards';
+  return data.value?.itemNames[id] ?? id;
+};
+const itemIcon = (key: string) => {
+  const [kind, id] = key.split(':');
+  return kind === 'item' ? itemUrl(id) : kind === 'plate' ? itemUrl(`plate-${id}`) : itemUrl('old-amber');
+};
+/** The bag's gem value so far: shards plus geodes, priced like the estimate. */
+const bagGems = computed(() => {
+  const d = data.value,
+    b = liveBay.value;
+  if (!d || !b) return 0;
+  const geo = geodeValues(d);
+  return b.items.reduce((a, it) => {
+    const [kind, id] = it.key.split(':');
+    return a + (it.key === 'item:event-shard' ? it.n : kind === 'geode' ? it.n * (geo[Number(id)] ?? 0) : 0);
+  }, 0);
+});
 </script>
 
 <template>
@@ -166,8 +203,22 @@ const num = (x: number) => Math.round(x).toLocaleString('en-US');
           <small class="muted">Lv{{ m.level }}{{ m.rank ? ` R${m.rank}` : '' }}</small>
         </div>
       </div>
-      <div v-if="!bay.running.done" class="result">
-        <div class="row">
+      <div class="result">
+        <div v-if="liveBay" class="row">
+          <span
+            >{{ bay.running.done ? 'Ended on' : 'Now on' }} floor <b class="gold">{{ liveBay.floor ?? '?' }}</b></span
+          >
+          <small class="muted">· as shown in the game at {{ liveTime }}</small>
+        </div>
+        <div v-if="liveBay && (liveBay.money || liveBay.items.length)" class="row bag">
+          <small class="muted lbl">Bag</small>
+          <span v-if="liveBay.money" class="money">{{ num(liveBay.money) }} ₽</span>
+          <span v-for="it in liveBay.items" :key="it.key" class="it" :title="itemLabel(it.key)"
+            ><img :src="it.icon ?? itemIcon(it.key)" alt="" /><b v-if="it.n > 1">{{ it.n }}</b></span
+          >
+          <small v-if="bagGems" class="muted">· {{ num(bagGems) }} gem value so far</small>
+        </div>
+        <div v-if="!bay.running.done" class="row">
           <template v-if="runEst">
             <span
               >Estimated end: floor <b class="gold">{{ runEst.median }}</b>
@@ -177,8 +228,10 @@ const num = (x: number) => Math.round(x).toLocaleString('en-US');
           </template>
           <span v-else class="muted">Estimating where it ends…</span>
         </div>
-        <small class="muted"
-          >Our own simulation of this team from floor {{ bay.running.from }}. The current floor and bag are only in the game.</small
+        <small v-if="!bay.running.done" class="muted"
+          >Estimate: our own simulation of this team from floor {{ bay.running.from }}.<template v-if="!liveBay">
+            Open the game's Underground screen with the extension on to see the current floor and bag here.</template
+          ></small
         >
       </div>
     </div>
@@ -371,6 +424,30 @@ button.mon:hover {
 }
 .run.top .from {
   color: var(--yellow);
+}
+.bag .lbl {
+  width: 40px;
+}
+.bag .money {
+  color: var(--yellow);
+  margin-right: 4px;
+}
+.bag .it {
+  position: relative;
+  display: inline-flex;
+}
+.bag .it img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.bag .it b {
+  position: absolute;
+  right: -2px;
+  bottom: -4px;
+  font-size: var(--fs-micro);
+  text-shadow: 0 1px 2px #000;
 }
 .foot {
   margin-top: 2px;

@@ -30,6 +30,8 @@ export interface RunningBay {
   /** The team as fighters' inputs, for our own estimate of where it ends. */
   members: { mon: SaveMon; sp: Species; ctx: StatContext }[];
   from: number;
+  /** When it set off (ms): live readings older than this belong to an earlier run. */
+  startedAt: number;
   /** Over, waiting for Take back in the game. */
   done: boolean;
 }
@@ -109,6 +111,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
               .map((mon) => ({ mon, sp: byId.get(baseSpeciesId(mon.id))!, ctx: b ? statContextOf(mon, b) : null }))
               .filter((m): m is RunningBay['members'][number] => !!m.sp && !!m.ctx),
             from: slot?.from ?? 1,
+            startedAt: slot?.start ?? 0,
             done: !!slot?.end && slot.end <= now,
           }
         : null;
