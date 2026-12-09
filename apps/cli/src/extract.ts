@@ -46,6 +46,8 @@ interface RawEvolution {
 }
 const EVOLUTIONS: Record<string, RawEvolution[]> = take('EVOLUTIONS');
 const HABITATS = take('HABITATS');
+/** Opaque box of each sprite, [x0, y0, x1, y1], keyed by asset path: the game crops its art with it. */
+const SPRITE_BOUNDS: Record<string, [number, number, number, number]> = take('SPRITE_BOUNDS');
 const TYPES: Record<string, { fr: string; color: string }> = take('TYPES');
 const TYPE_CHART = take('TYPE_CHART');
 const CONFIG: Loose = evalLiteral(literalAfter(src, 'a.CONFIG='), { CHANGELOG, POKEDEX, MOVES });
@@ -132,6 +134,7 @@ const species = POKEDEX.map((p) => {
     learn,
     ...(learnStatus.length ? { learnStatus } : {}),
     ...(evo.length ? { evo } : {}),
+    ...(SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] ? { artBox: SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] } : {}),
   };
 });
 for (const id of CONFIG.BLOC_BOSS.BOSSES) for (const m of CONFIG.BLOC_BOSS.MOVES[id] ?? []) if (MOVES[m]) usedMoves.add(m);

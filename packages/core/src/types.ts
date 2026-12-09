@@ -63,6 +63,8 @@ export interface Species {
   learnStatus?: [number, string][];
   /** What it evolves into, as the game uses it at runtime. */
   evo?: Evolution[];
+  /** Opaque box [x0, y0, x1, y1] of its still art (`art/still/<id>.png`), from the game's SPRITE_BOUNDS. */
+  artBox?: [number, number, number, number];
 }
 
 /** One evolution step: into `to`, at `level` or with `item`, optionally with `party` in the team, in `weather` or at a `time`. */
