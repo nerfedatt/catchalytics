@@ -59,11 +59,14 @@ const LEARN = buildLearnsets(src, { CONFIG, MOVES, STATUS, POKEDEX: structuredCl
 const version = /v(\d+(?:\.\d+)+)/.exec(CHANGELOG[0]?.title || '')?.[1] || '?';
 
 // English names from the game's own translation file (window.I18N_DATA.en).
-let EN: { pokemon: Record<number, string[]>; moves: Record<string, string> } = { pokemon: {}, moves: {} };
+let EN: { pokemon: Record<number, string[]>; moves: Record<string, string>; items?: Record<string, string> } = { pokemon: {}, moves: {} };
+/** The game's UI strings, French → English (window.I18N.en). */
+let UI: Record<string, string> = {};
 if (en) {
   const window: Loose = {};
   Function('window', en)(window);
   EN = window.I18N_DATA.en;
+  UI = window.I18N?.en ?? {};
 }
 
 // ---- Full dump (CONFIG functions kept as source so a diff still shows changes) ----
@@ -189,11 +192,12 @@ const undergroundPools = (types: string[]) => {
   return { guards, wild };
 };
 
+/** Fallback when the English file is missing (--bundle runs); the game's own English names otherwise. */
 const THEME_NAMES: Record<string, string> = {
   flooded: 'Flooded',
   volcanic: 'Volcanic',
   crystal: 'Crystal',
-  dark: 'Dark',
+  dark: 'Shadowy',
   ancient: 'Ancient',
   galleries: 'Tunnels',
 };
@@ -207,13 +211,19 @@ const slim: GameData = {
   tiers: CONFIG.TIERS.map((t: Loose) => ({ key: t.key, label: cap(t.key), color: t.color })),
   species,
   moves,
+  itemNames: EN.items ?? {},
   rules: {
     rankStat: CONFIG.UNDERGROUND.RANK_STAT,
     rankMax: CONFIG.UNDERGROUND.RANK_MAX,
     shinyDexMax: CONFIG.SHINY_DEX?.MAX ?? 0.1,
     shinyDexSteps: CONFIG.SHINY_DEX?.STEPS ?? 1,
     // No stat bonus for theme-type Pokémon: removed in v0.4.82 ("+30% → none").
-    themes: UG.THEMES.map((t: Loose) => ({ key: t.key, name: THEME_NAMES[t.key] ?? t.name, types: t.types, ...undergroundPools(t.types) })),
+    themes: UG.THEMES.map((t: Loose) => ({
+      key: t.key,
+      name: UI[t.name] ?? THEME_NAMES[t.key] ?? t.name,
+      types: t.types,
+      ...undergroundPools(t.types),
+    })),
     underground: {
       lv0: UG.LV0,
       step: UG.STEP,

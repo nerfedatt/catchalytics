@@ -152,6 +152,8 @@ export interface GameData {
   tiers: Tier[];
   species: Species[];
   moves: Record<string, Move>;
+  /** English item names by key, from the game's translation file. */
+  itemNames: Record<string, string>;
   rules: {
     rankStat: number;
     rankMax: number;
