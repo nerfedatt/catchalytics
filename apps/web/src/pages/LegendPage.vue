@@ -8,18 +8,21 @@ import {
   legendSpecies,
   REGIONS,
   type LegendEstimate,
+  type LegendRole,
   type LegendTier,
   type LegendZone,
 } from '@pokecatch/core';
 import TypeChip from '../components/TypeChip.vue';
 import PixelSelect from '../components/PixelSelect.vue';
-import TeamGrid from '../components/TeamGrid.vue';
+import TeamGrid, { type TeamChip } from '../components/TeamGrid.vue';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 import { simulate, useCandidates, type OwnedMon } from '../composables/sim.ts';
 import { badgeBg, roman, type PixelOption } from '../ui.ts';
 import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
+
+type SimMargin = Extract<SimResponse, { kind: 'legend' }>['margins'][number];
 
 const { data } = useGameData();
 const { save } = useSave();
@@ -233,23 +236,48 @@ watch([zoneId, tier, foe, weather, night, () => free.value.length, () => current
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const inCurrent = computed(() => new Set(current.value.team.map((x) => x.mon.uid)));
-const cards = (team: WireCandidate[], est: LegendEstimate | null, tagNew = false) =>
+/** What a pick is worth: the win rate lost if its best replacement took the slot. */
+function marginChip(m: { alt: string | null; win: number; delta: number } | undefined): TeamChip | null {
+  const alt = m?.alt ? byUid.value.get(m.alt) : undefined;
+  if (!m || !alt) return null;
+  const pts = Math.round(m.delta * 100);
+  const name = `${alt.mon.shiny ? '✦' : ''}${alt.sp.name}`;
+  if (pts >= 5)
+    return { label: `+${pts} pts`, tip: `Its best replacement, ${name}, would win ${pts} pts less (${pct(m.win)})`, tone: 'good' };
+  if (pts <= -5) return { label: `${name} +${-pts}`, tip: `${name} may win ${-pts} pts more here (${pct(m.win)})`, tone: 'warn' };
+  return { label: 'Swappable', tip: `${name} does about as well (${pct(m.win)} wins)`, tone: 'info' };
+}
+const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendRole[][] | null, tagNew = false, margins?: SimMargin[]) =>
   team
     .map((w, i) => ({ x: byUid.value.get(w.key), i }))
     .filter((y): y is { x: OwnedMon; i: number } => !!y.x)
-    .map(({ x, i }) => ({
-      mon: x.mon,
-      sp: x.sp,
-      line: est ? `${pct(est.dmgShare[i] ?? 0)} dmg · KO ${pct(est.koRate[i] ?? 0)}` : undefined,
-      tag: tagNew && !inCurrent.value.has(x.mon.uid) ? 'New' : undefined,
-    }));
-const suggested = computed(() => (res.value ? cards(res.value.team, res.value.estimate, true) : []));
+    .map(({ x, i }) => {
+      const mc = marginChip(margins?.[i]);
+      return {
+        mon: x.mon,
+        sp: x.sp,
+        line: est ? `${pct(est.dmgShare[i] ?? 0)} dmg · KO ${pct(est.koRate[i] ?? 0)}` : undefined,
+        tag: tagNew && !inCurrent.value.has(x.mon.uid) ? 'New' : undefined,
+        chips: [...(mc ? [mc] : []), ...(roles?.[i] ?? [])],
+      };
+    });
+const suggested = computed(() => (res.value ? cards(res.value.team, res.value.estimate, res.value.roles, true, res.value.margins) : []));
 const currentCards = computed(() =>
   cards(
     current.value.team.map((x) => x.wire),
     res.value?.current ?? null,
+    res.value?.currentRoles ?? null,
   ),
 );
+/** Why the same boss gets different teams by tier. */
+const tierNote = computed(() => {
+  const t = tier.value,
+    R = L.value;
+  if (!R) return '';
+  if (!t) return "Base: the boss grows with your team's levels and ranks (shinies count 1), so shinies keep it weaker.";
+  const t5 = Math.min(t, 5);
+  return `${tierName(t)}: the boss is rank ${t5}; your ranks above ${t5} count ×${R.ELITE.OVER} (a rank V fights as ${(t5 + (5 - t5) * R.ELITE.OVER).toFixed(1)}), statuses land ×${R.ELITE.RESIST[t5] ?? 1} on it and only ${R.ELITE.LEGENDS} legendary may join. So each tier favours different picks.`;
+});
 const sameAsGame = computed(
   () =>
     !!res.value &&
@@ -386,6 +414,10 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
           matter more.
         </p>
         <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
+        <p class="muted note">
+          {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
+          took the slot, <b>Swappable</b> means a rival does about as well.
+        </p>
         <TeamGrid :members="suggested" />
         <template v-if="current.team.length || current.dropped.length">
           <h4>Your current team <small class="muted">(set in the game)</small></h4>

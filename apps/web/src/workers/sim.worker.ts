@@ -5,6 +5,7 @@ import {
   estimateCandyFloor,
   fighter,
   levelUpPicks,
+  legendRoles,
   planLegend,
   suggestBlocTeam,
   suggestCandyTeam,
@@ -32,15 +33,19 @@ function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): S
   const setup: LegendSetup = { zone, foe: req.setup.foe, tier: req.setup.tier, weather: req.setup.weather, night: req.setup.night };
   const shiny = new Set([...req.pool, ...req.current].filter((c) => c.shiny).map((c) => c.key));
   const toMember = (list: WireCandidate[]): LegendMember[] => hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
-  const plan = planLegend(d, setup, toMember(req.pool), toMember(req.current));
+  const cur = toMember(req.current);
+  const plan = planLegend(d, setup, toMember(req.pool), cur);
   const back = (t: LegendMember[]): WireCandidate[] => t.map((m) => ({ ...wire(m), ...(m.shiny ? { shiny: true } : {}) }));
   return {
     kind: 'legend',
     team: back(plan.team),
     estimate: plan.estimate,
+    roles: legendRoles(d, setup, plan.team, plan.estimate),
+    margins: plan.margins.map((m) => ({ alt: m.alt?.key ?? null, win: m.win, delta: m.delta })),
     game: back(plan.game),
     gameEstimate: plan.gameEstimate,
     current: plan.current,
+    currentRoles: plan.current ? legendRoles(d, setup, cur, plan.current) : null,
   };
 }
 

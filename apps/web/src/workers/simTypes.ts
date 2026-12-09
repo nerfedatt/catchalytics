@@ -1,4 +1,4 @@
-import type { BlocEstimate, CandyFloorEstimate, LegendEstimate, LegendTier, StatContext } from '@pokecatch/core';
+import type { BlocEstimate, CandyFloorEstimate, LegendEstimate, LegendRole, LegendTier, StatContext } from '@pokecatch/core';
 
 /** A candidate sent to the worker: species id, battle context and save uid (`shiny` only matters for legend zones). */
 export interface WireCandidate {
@@ -36,7 +36,11 @@ export type SimResponse =
       kind: 'legend';
       team: WireCandidate[];
       estimate: LegendEstimate;
+      roles: LegendRole[][];
+      /** Per suggested member: its best replacement (save uid), that team's win rate, and the win rate the swap loses. */
+      margins: { alt: string | null; win: number; delta: number }[];
       game: WireCandidate[];
       gameEstimate: LegendEstimate;
       current: LegendEstimate | null;
+      currentRoles: LegendRole[][] | null;
     };
