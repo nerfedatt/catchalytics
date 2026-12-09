@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+**Game:** v0.6.1 "Kalos", build `app.5d38d857f1`
+
 ### Added
 
 - Shiny Raid page: today's boss as a card (region, types, locked once fought, caught or redrawn), the regions' pools ranked by value for you (potential grade of the evolution line, ×1 when the shiny is new to you), and keep-or-redraw advice. The picked boss is kept in the URL.
