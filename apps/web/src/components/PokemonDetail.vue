@@ -175,7 +175,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <div v-for="k in STAT_KEYS" :key="k" class="stat">
             <span class="lbl">{{ STAT_LABELS[k] }}</span>
             <b>{{ base[k] }}</b>
-            <div class="sbar"><span :style="barStyle(k, base[k])" /></div>
+            <div class="bar sbar"><span :style="barStyle(k, base[k])" /></div>
             <span class="num muted">{{ statsR0[k] }}</span>
             <span v-if="statsMine" class="num mine">{{ statsMine[k] }}</span>
           </div>
@@ -338,8 +338,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 .art.missing img {
   filter: grayscale(1) brightness(0.6);
 }
+/* Fixed width, so the family doesn't shift when switching between its members. */
 .id {
-  flex: none;
+  flex: 0 0 340px;
+  min-width: 0;
+}
+.id h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fam {
   flex: 1;
@@ -442,23 +449,16 @@ h4 {
 }
 .sbar {
   position: relative;
-  height: 14px;
-  border-radius: 999px;
-  background: var(--panel-2);
-  box-shadow: inset 0 0 0 2px var(--line);
-  overflow: hidden;
 }
-.sbar > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-}
-/* Dividers every 45 base points (a quarter of the track), drawn over the fill like the game's. */
+/* Dividers at each quarter of the track (45 base points), drawn over the fill like the game's. */
 .sbar::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent calc(100% - 2px), rgba(10, 12, 22, 0.55) 0) 0 0 / 25% 100% repeat-x;
+  background:
+    linear-gradient(90deg, transparent calc(25% - 1px), rgba(10, 12, 22, 0.5) 0 25%, transparent 0),
+    linear-gradient(90deg, transparent calc(50% - 1px), rgba(10, 12, 22, 0.5) 0 50%, transparent 0),
+    linear-gradient(90deg, transparent calc(75% - 1px), rgba(10, 12, 22, 0.5) 0 75%, transparent 0);
   pointer-events: none;
 }
 h3 {
@@ -484,7 +484,7 @@ h4 {
   grid-template-columns: 34px 32px 1fr 44px 44px;
   gap: 8px;
   align-items: center;
-  margin: 4px 0;
+  margin: 2px 0;
 }
 .stat .lbl {
   color: var(--text-2);
