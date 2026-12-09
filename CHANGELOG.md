@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- Shiny Raid page: the pool is now today's lane, one boss per region, ranked by value, with your catch status for each boss's family (caught, shiny caught). Paste the game's daily Discord post, or pick each region's boss; your drawn boss fills itself in. The lane is kept for the day, and the keep-or-redraw advice uses it.
+
+### Fixed
+
+- Pokémon detail header: legendaries showed the Legendary badge twice.
+
 ## [0.3.0] - 2026-12-09
 
 **Game:** v0.6.1 "Kalos", build `app.5d38d857f1`

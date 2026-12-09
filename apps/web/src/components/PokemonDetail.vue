@@ -35,6 +35,8 @@ const d = computed(() => data.value!);
 
 const tier = computed(() => d.value.tiers[props.species.tier]);
 const region = computed(() => REGIONS.find((r) => r.key === props.species.region)!);
+// The tier chip already says "Legendary" for legends; this one only shows when it adds something (e.g. Mythical).
+const legendTag = computed(() => (props.species.mythical ? 'Mythical' : props.species.legendary ? 'Legendary' : null));
 const shinyBonus = computed(() => (props.shiny ? (props.bonus?.[props.species.region] ?? GENERIC_SHINY_BONUS) : 0));
 const ctx = computed<StatContext>(() => ({ level: 100, rank: 0, shinyBonus: shinyBonus.value }));
 const mineCtx = computed(() => (props.mine && props.bonus ? statContextOf(props.mine, props.bonus) : null));
@@ -158,9 +160,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
             <TypeChip v-for="t in species.types" :key="t" :type="t" />
             <span class="tag" :style="{ '--c': tier?.color }">{{ tier?.label }}</span>
             <span class="tag" :style="{ '--c': region.color }">{{ region.name }}</span>
-            <span v-if="species.legendary || species.mythical" class="tag" style="--c: #f5c518">{{
-              species.mythical ? 'Mythical' : 'Legendary'
-            }}</span>
+            <span v-if="legendTag && legendTag !== tier?.label" class="tag" style="--c: #f5c518">{{ legendTag }}</span>
           </div>
         </div>
         <FamilyTree class="fam" :species-id="species.id" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event)" />
