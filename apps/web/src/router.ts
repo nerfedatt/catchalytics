@@ -1,14 +1,24 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import CandyPage from './pages/CandyPage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
+import PokeblockPage from './pages/PokeblockPage.vue';
+import PowerUpsPage from './pages/PowerUpsPage.vue';
+import RaidPage from './pages/RaidPage.vue';
 import RankingsPage from './pages/RankingsPage.vue';
 import ScorerRefPage from './pages/ScorerRefPage.vue';
+import UndergroundPage from './pages/UndergroundPage.vue';
 
 export const router = createRouter({
   // Clean URLs. The Vite dev and preview servers fall back to index.html; a static host needs the same rewrite.
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'dashboard', component: DashboardPage, meta: { title: 'Dashboard' } },
-    { path: '/rankings', name: 'rankings', component: RankingsPage, meta: { title: 'Rankings' } },
+    { path: '/ranking', name: 'ranking', component: RankingsPage, meta: { title: 'Overall ranking' }, alias: '/rankings' },
+    { path: '/underground', name: 'underground', component: UndergroundPage, meta: { title: 'Underground' } },
+    { path: '/pokeblock', name: 'pokeblock', component: PokeblockPage, meta: { title: 'Pokéblock boss' } },
+    { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },
+    { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny raid' } },
+    { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },
   ],
 });

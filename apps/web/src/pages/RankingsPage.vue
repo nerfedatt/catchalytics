@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { REGIONS, type RegionKey } from '@pokecatch/core';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { REGIONS, type MatchupGroup, type RegionKey } from '@pokecatch/core';
 import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
-import UndergroundTeamCheck from '../components/UndergroundTeamCheck.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qList, qNum, qNumList, qStr, useQueryState } from '../composables/queryState.ts';
 import { useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
 
+/** Which matchups this view ranks: Overall alone, or one event's (Underground bays, Pokéblock bosses, Candy types, raid bosses). */
+const props = withDefaults(defineProps<{ scope?: MatchupGroup; title?: string; icon?: string }>(), {
+  scope: 'general',
+  title: 'Overall ranking',
+  icon: '🏆',
+});
 const { data } = useGameData();
 const { save } = useSave();
-const matchupKey = ref('overall');
+const matchupKey = ref(props.scope === 'general' ? 'overall' : '');
 const shiny = ref(false);
 const { matchups, matchup, rows, bonus } = useRankings(data, matchupKey, shiny);
 const underOpts = useUndergroundOptions();
@@ -28,19 +33,30 @@ const DEX_BOUNDS = [
   { value: 721, label: 'Kalos' },
 ];
 const guards = computed(() => [...new Set((matchup.value?.foeMons ?? []).filter((f) => f.guard).map((f) => f.id))]);
-const speciesGrades = computed(() => new Map(rows.value.map((r) => [r.species.id, r.grade])));
 
-// ---- Mode: overall / underground theme / Pokéblock boss ----
-type Group = 'general' | 'underground' | 'bloc';
-const groupOf = (k: string): Group => (k.startsWith('under:') ? 'underground' : k.startsWith('bloc:') ? 'bloc' : 'general');
-/** The group follows the matchup key, so the URL only needs the key. Picking a group opens its first matchup. */
-const group = computed<Group>({
-  get: () => groupOf(matchupKey.value),
-  set: (g) => {
-    if (groupOf(matchupKey.value) !== g) matchupKey.value = matchups.value.find((m) => m.group === g)?.key ?? 'overall';
+// ---- Matchups of this scope ----
+const inGroup = computed(() => matchups.value.filter((m) => m.group === props.scope));
+const firstKey = computed(() => inGroup.value[0]?.key ?? 'overall');
+// An empty or foreign key falls back to the scope's first matchup.
+watch(
+  [matchupKey, inGroup],
+  () => {
+    if (inGroup.value.length && !inGroup.value.some((m) => m.key === matchupKey.value)) matchupKey.value = firstKey.value;
   },
+  { immediate: true },
+);
+// Raids: pick a region, then its boss.
+const raidRegion = computed<RegionKey>({
+  get: () => (matchup.value?.region ?? 'kanto') as RegionKey,
+  set: (r) => (matchupKey.value = inGroup.value.find((m) => m.region === r)?.key ?? matchupKey.value),
 });
-const inGroup = computed(() => matchups.value.filter((m) => m.group === group.value));
+const raidBosses = computed<PixelOption<string>[]>(() =>
+  inGroup.value
+    .filter((m) => m.region === raidRegion.value)
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .map((m) => ({ value: m.key, label: m.label, img: spriteUrl(Number(m.key.split(':')[1]), true) })),
+);
+const CANDY_FLOORS = [50, 60, 70, 75, 80, 85].map((f) => ({ value: f, label: String(f) }));
 
 // ---- Filters (the game's filter panel: several types, regions and rarities at once) ----
 const search = ref('');
@@ -66,8 +82,12 @@ const filterOpen = ref(false);
 // ---- URL query: every filter, sort and option, both ways (survives reloads, shareable) ----
 const floor = computed({ get: () => underOpts.value.floor, set: (v: number) => (underOpts.value = { ...underOpts.value, floor: v }) });
 const dexMax = computed({ get: () => underOpts.value.dexMax, set: (v: number) => (underOpts.value = { ...underOpts.value, dexMax: v }) });
+const candyFloor = computed({
+  get: () => underOpts.value.candyFloor,
+  set: (v: number) => (underOpts.value = { ...underOpts.value, candyFloor: v }),
+});
 useQueryState({
-  m: qStr(matchupKey, 'overall'),
+  m: qStr(matchupKey, firstKey.value),
   shiny: qBool(shiny),
   q: qStr(search),
   types: qList(types),
@@ -80,6 +100,7 @@ useQueryState({
   // Floor and regions default to your last choice (kept in localStorage), so they're only in the URL once changed.
   floor: qNum(floor, underOpts.value.floor),
   dex: qNum(dexMax, underOpts.value.dexMax),
+  cfloor: qNum(candyFloor, underOpts.value.candyFloor),
 });
 /** Adds or removes one value of a multi-select filter. */
 const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -169,7 +190,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
 <template>
   <section class="panel">
     <div class="panel-head blue">
-      🏆 Rankings
+      {{ icon }} {{ title }}
       <span class="aside">
         {{ matchup?.label }} · {{ list.length }} shown
         <template v-if="save"> · you own {{ ownedCount }} {{ shiny ? 'shiny' : 'normal' }}</template>
@@ -178,11 +199,17 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
 
     <div class="panel-body controls">
       <div class="row">
-        <div class="seg">
-          <button class="btn" :class="{ on: group === 'general' }" @click="group = 'general'">Overall</button>
-          <button class="btn" :class="{ on: group === 'underground' }" @click="group = 'underground'">Underground</button>
-          <button class="btn" :class="{ on: group === 'bloc' }" @click="group = 'bloc'">Pokéblock boss</button>
-        </div>
+        <p class="note muted grow">
+          <template v-if="scope === 'general'"
+            >Every type equally: how a Pokémon does against anything. Event pages rank by their own foes.</template
+          >
+          <template v-else-if="scope === 'candy'"
+            >Against the type of the day's foe pool around one floor (level, rank and strength from the game).</template
+          >
+          <template v-else-if="scope === 'raid'"
+            >Against the raid boss: Lv100, its HP and damage scaled by its base-stat total, HP ×4.5 for a full field.</template
+          >
+        </p>
         <button
           class="btn shiny"
           :class="{ on: shiny }"
@@ -193,7 +220,36 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         </button>
       </div>
 
-      <div v-if="group !== 'general'" class="row sub">
+      <div v-if="scope === 'raid'" class="row sub">
+        <button
+          v-for="r in REGIONS.filter((x) => data?.rules.raid?.pools[x.key]?.length)"
+          :key="r.key"
+          class="chip solid"
+          :class="{ on: raidRegion === r.key, dim: raidRegion !== r.key }"
+          :style="{ '--c': badgeBg(r.color) }"
+          @click="raidRegion = r.key"
+        >
+          {{ r.name }}
+        </button>
+        <PixelSelect v-model="matchupKey" :options="raidBosses" prefix="Boss:" />
+      </div>
+      <div v-else-if="scope === 'candy'" class="row sub">
+        <button
+          v-for="m in inGroup"
+          :key="m.key"
+          class="chip solid"
+          :class="{ on: m.key === matchupKey, dim: m.key !== matchupKey }"
+          :style="{ '--c': badgeBg(data?.types[m.key.split(':')[1]]?.color) }"
+          @click="matchupKey = m.key"
+        >
+          {{ m.label }}
+        </button>
+      </div>
+      <div v-if="scope === 'candy'" class="row ug">
+        <span class="opt">Floor <PixelSelect v-model="candyFloor" :options="CANDY_FLOORS" /></span>
+        <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
+      </div>
+      <div v-if="scope === 'underground' || scope === 'bloc'" class="row sub">
         <button
           v-for="m in inGroup"
           :key="m.key"
@@ -304,13 +360,6 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
       </div>
     </div>
   </section>
-
-  <UndergroundTeamCheck
-    v-if="matchup?.group === 'underground' && save"
-    :theme="matchup.key.split(':')[1]"
-    :dex-max="dexMax"
-    :grades="speciesGrades"
-  />
 
   <section class="cards">
     <article

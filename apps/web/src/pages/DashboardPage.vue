@@ -13,7 +13,6 @@ import {
   REGIONS,
 } from '@pokecatch/core';
 import SaveLoader from '../components/SaveLoader.vue';
-import TypeChip from '../components/TypeChip.vue';
 import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { gradeColor, roman } from '../ui.ts';
@@ -44,10 +43,10 @@ const checklist = computed(() => {
   if (!s) return [];
   const sent = s.under?.day === today ? (s.under?.sent ?? 0) : 0;
   return [
-    { label: 'Candy Factory', icon: '🍬', done: s.candy?.played === today },
-    { label: 'Pokéblock boss', icon: '🥊', done: s.bloc?.played === today },
-    { label: 'Shiny raid', icon: '✨', done: Object.keys(s.raids?.done ?? {}).some((k) => k.endsWith(today)) },
-    { label: 'Underground', icon: '⛏️', done: sent >= 10, progress: `${sent}/10` },
+    { label: 'Candy Factory', icon: '🍬', to: '/candy?tab=team', done: s.candy?.played === today },
+    { label: 'Pokéblock boss', icon: '🥊', to: '/pokeblock?tab=team', done: s.bloc?.played === today },
+    { label: 'Shiny raid', icon: '✨', to: '/raid?tab=team', done: Object.keys(s.raids?.done ?? {}).some((k) => k.endsWith(today)) },
+    { label: 'Underground', icon: '⛏️', to: '/underground?tab=team', done: sent >= 10, progress: `${sent}/10` },
   ];
 });
 
@@ -67,14 +66,6 @@ const strongest = computed(() => {
     .slice(0, 12);
 });
 
-const gems = computed(() => {
-  const out: Record<string, number[]> = {};
-  for (const [k, n] of Object.entries(save.value?.under?.gems ?? {})) {
-    const [type, tier] = k.split(':');
-    (out[type] ??= [0, 0, 0, 0])[Number(tier)] = n;
-  }
-  return Object.entries(out).sort(([a], [b]) => a.localeCompare(b));
-});
 const regionColor = (k: string) => REGIONS.find((r) => r.key === k)?.color ?? '#888';
 const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
 </script>
@@ -106,10 +97,12 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
         <div class="panel-head orange">✅ Today</div>
         <ul class="panel-body checks">
           <li v-for="c in checklist" :key="c.label" :class="{ done: c.done }">
-            <span class="box" />
-            <span class="ico">{{ c.icon }}</span>
-            <span class="lbl">{{ c.label }}</span>
-            <span class="state">{{ c.progress ?? (c.done ? 'Done' : 'To do') }}</span>
+            <RouterLink :to="c.to" class="citem" :title="`Open ${c.label}: ranking and team`">
+              <span class="box" />
+              <span class="ico">{{ c.icon }}</span>
+              <span class="lbl">{{ c.label }}</span>
+              <span class="state">{{ c.progress ?? (c.done ? 'Done' : 'To do') }} ›</span>
+            </RouterLink>
           </li>
         </ul>
       </section>
@@ -130,7 +123,7 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
     </div>
 
     <section class="panel">
-      <div class="panel-head blue">💪 Your strongest (overall) <RouterLink to="/rankings" class="aside">Full rankings ›</RouterLink></div>
+      <div class="panel-head blue">💪 Your strongest (overall) <RouterLink to="/ranking" class="aside">Full ranking ›</RouterLink></div>
       <div class="panel-body strong">
         <div
           v-for="x in strongest"
@@ -147,16 +140,6 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
             >Lv. {{ x.mon.level }} ·
             <span :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span></small
           >
-        </div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head orange">💎 Gem bag <span class="aside">common · uncommon · rare · legendary</span></div>
-      <div class="panel-body gems">
-        <div v-for="[type, n] in gems" :key="type" class="gem">
-          <TypeChip :type="type" />
-          <span v-for="(c, i) in n" :key="i" :class="{ zero: !c }">{{ c }}</span>
         </div>
       </div>
     </section>
@@ -217,6 +200,17 @@ code {
   border-radius: var(--r-sm);
   background: var(--panel-2);
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+}
+.citem {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+.checks li:hover {
+  border-color: var(--line-hover);
 }
 .checks li.done {
   border-color: color-mix(in srgb, var(--green) 55%, var(--line));
@@ -306,20 +300,6 @@ code {
   font-family: var(--font-title);
   color: var(--yellow);
   text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
-}
-.gems {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 8px 18px;
-}
-.gem {
-  display: grid;
-  grid-template-columns: 90px repeat(4, 1fr);
-  align-items: center;
-  text-align: center;
-}
-.gem .zero {
-  color: #4a5272;
 }
 @media (max-width: 1000px) {
   .two {

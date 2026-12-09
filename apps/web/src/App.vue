@@ -13,7 +13,12 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('en-US');
 const items = computed(() => save.value?.items ?? {});
 const nav = [
   { to: '/', label: 'Dashboard', icon: '🏠' },
-  { to: '/rankings', label: 'Rankings', icon: '🏆' },
+  { to: '/ranking', label: 'Overall ranking', icon: '🏆' },
+  { to: '/underground', label: 'Underground', icon: '⛏️' },
+  { to: '/pokeblock', label: 'Pokéblock boss', icon: '🥊' },
+  { to: '/candy', label: 'Candy Factory', icon: '🍬' },
+  { to: '/raid', label: 'Shiny raid', icon: '✨' },
+  { to: '/power-ups', label: 'Power-ups', icon: '💪' },
   { to: '/scorer', label: 'Scorer (Ref)', icon: '📜' },
 ];
 </script>

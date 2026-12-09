@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Changed
 
+- "Rankings" is now "Overall ranking" (`/ranking`) with the general matchups only; each event has its own page. The dashboard checklist links to them, and its gem table moved to Power-ups.
 - Pokémon detail card: animated sprite from the game, fixed height with scrolling only in the move list, the Pokéblock boss list and the per-opponent list; slim stat bars with a dark-to-light gradient per stat and quarter dividers; the family keeps its place when switching between members; a sort-by-grade switch on the Underground and Pokéblock boss grades.
 - Ice badges use a cyan tone instead of a grey one close to Steel; Electric a gold one instead of an olive one close to Ground.
 - Clean URLs (`/rankings` instead of `/#/rankings`). A static host needs to serve `index.html` for unknown paths.
@@ -28,6 +29,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Added
 
+- Event pages, each with a Ranking tab and a Team tab built from your free Pokémon (not in the Underground, Day Care or a trade):
+  - Pokéblock boss: the game's fight ported (`BlocBoss.plan`: 150 s race, member clocks, specials, boss strikes, spread moves, step ladder, weekend ladder). Pick the boss and the taste; it suggests a team, compares it with your saved team and your last real fight. Checked against a real fight: 813k damage on average vs 814k real.
+  - Candy Factory: the game's rules (`CandyRun`): foe pool by type, level, rank and stat growth per floor, full heal every 5 floors. Pick the type; it suggests a team with the expected and median floor and the clear chance of each stretch. Checked against a real run: median floor 82 vs 82 real.
+  - Shiny raid: boss pool per region and the game's HP and damage scaling; ranks your Pokémon against the picked boss.
+  - Underground: the team check moved here, with the bay picker.
+  - Level-up picks: Pokémon under Lv100 that would raise the team's result at Lv100, and whom they replace.
+- Power-ups page: rank-ups you have the gems for (grade before and after, Big Candies to get back to Lv100), level-ups by grade gain, evolutions ready now. Bags open in a dialog: gems by type or by rarity, items by kind, Mega Stones (ready or in use, normal and shiny, with the species from the game's `MEGA_GEMS`).
+- Simulations run in a Web Worker so the page stays responsive.
+- The extractor writes the XP curve, Pokéblock, Candy Factory and raid rules, and the Mega Stone → species map to `game.json`.
 - "Scorer (Ref)" page: the old PokeCatch Scorer's grades (Overall with selectable modes, Bosses, Underground, Tower, League, Giant Chasm Carry), re-ranked in our style with owned/missing, shiny, type, rarity and search filters, per-boss, per-biome and per-trainer columns with the best teams, and a per-fight breakdown. `npm run scorer` pulls its data into `data/` (not committed); state lives in the URL.
 - Statuses in the Underground scoring, from the game's battle code: status moves (used 30% of the time when they can land), status effects of damaging moves, burn and poison damage, paralysis, sleep, freeze, confusion and their stat cuts. Rankings use an expected-value model; the team check now simulates fights turn by turn (misses, crits, rolls, statuses) and shows how often the team survives each guard.
 - Status moves and status effects in the Pokémon detail move list.

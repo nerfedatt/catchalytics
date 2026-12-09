@@ -102,12 +102,17 @@ export interface MatchupGrade {
   mine: { grade: number; detail: ScoreDetail } | null;
 }
 
-/** Grades of one species in every matchup, plus your copy's when given. */
+/** Groups shown in the Pokémon detail card (Candy types and raid bosses are too many to grade on every open). */
+const DETAIL_GROUPS = new Set(['general', 'underground', 'bloc']);
+
+/** Grades of one species in the detail card's matchups, plus your copy's when given. */
 export function allGrades(data: GameData, sp: Species, ctx: StatContext, mineCtx: StatContext | null): MatchupGrade[] {
-  return matchups(data, underOpts.value).map((mu) => {
-    const scale = scaleFor(data, mu);
-    const detail = scoreIn(data, sp, mu, ctx);
-    const md = mineCtx ? scoreIn(data, sp, mu, mineCtx) : null;
-    return { matchup: mu, grade: scale(detail.score), detail, mine: md ? { grade: scale(md.score), detail: md } : null };
-  });
+  return matchups(data, underOpts.value)
+    .filter((mu) => DETAIL_GROUPS.has(mu.group))
+    .map((mu) => {
+      const scale = scaleFor(data, mu);
+      const detail = scoreIn(data, sp, mu, ctx);
+      const md = mineCtx ? scoreIn(data, sp, mu, mineCtx) : null;
+      return { matchup: mu, grade: scale(detail.score), detail, mine: md ? { grade: scale(md.score), detail: md } : null };
+    });
 }
