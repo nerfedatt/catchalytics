@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- Legendary Bosses: the suggestion could win less often than your current zone team, because the search started from the game's Optimize pick only. Your current team (when it's a full team the game would field) is now a starting point too, and it's kept when nothing beats it ("Your current team: nothing we tried beats it").
+
 ## [0.3.6] - 2026-12-10
 
 **Game:** v0.6.22, build `app.4a1547283b`
