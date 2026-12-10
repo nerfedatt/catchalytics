@@ -24,11 +24,11 @@ export const STAT_COLORS: Record<string, string> = {
   spe: '#ff6b9a',
 };
 
-/** Rarity tiers shown in filters (the game's colours). Mega and unique tiers don't apply to species here. */
-export const tiersOf = (d: GameData) => d.tiers.slice(0, 4).map((t, i) => ({ ...t, index: i }));
+/** Rarity tiers shown in filters (the game's colours): Common … Legendary, Unique (event Pokémon), Supreme (legendary Megas). */
+export const tiersOf = (d: GameData) => d.tiers.map((t, i) => ({ ...t, index: i }));
 
 /** Rarity icons, after the game's filter panel. */
-export const TIER_ICONS: Record<string, string> = { common: '●', uncommon: '◆', rare: '▲', legendary: '★', mega: '⬢' };
+export const TIER_ICONS: Record<string, string> = { common: '●', uncommon: '◆', rare: '▲', legendary: '★', unique: '✿', mega: '⬢' };
 
 /** One choice of a PixelSelect. */
 export interface PixelOption<V> {

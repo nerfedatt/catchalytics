@@ -169,7 +169,8 @@ const list = computed(() => {
       case 'mine':
         return r.myGrade ?? -1;
       case 'dex':
-        return r.species.id;
+        // A form (Mega, Rotom form…) right after its base species.
+        return r.species.base != null ? r.species.base + (r.species.id % 1000) / 1e4 + 0.5 : r.species.id;
       case 'rarity':
         return r.species.tier * 1e4 + r.grade;
       case 'bst':

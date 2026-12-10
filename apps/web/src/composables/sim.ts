@@ -1,5 +1,5 @@
 import { computed, toRaw, type Ref } from 'vue';
-import { allMons, baseSpeciesId, statContextOf, type GameData, type MonPlace, type SaveMon, type Species } from '@pokecatch/core';
+import { allMons, allSpecies, speciesOf, statContextOf, type GameData, type MonPlace, type SaveMon, type Species } from '@pokecatch/core';
 import type { SimRequest, SimResponse, WireCandidate } from '../workers/simTypes.ts';
 import { useShinyBonus } from './rankings.ts';
 import { useSave } from './save.ts';
@@ -48,9 +48,9 @@ export function useCandidates(data: Ref<GameData | null>, minLevel = 30) {
       s = save.value,
       b = bonus.value;
     if (!d || !s || !b) return [];
-    const byId = new Map(d.species.map((x) => [x.id, x]));
+    const byId = new Map(allSpecies(d).map((x) => [x.id, x]));
     return allMons(s)
-      .map(({ mon, where }) => ({ mon, where, sp: byId.get(baseSpeciesId(mon.id)) }))
+      .map(({ mon, where }) => ({ mon, where, sp: speciesOf(byId, mon.id) }))
       .filter((x): x is { mon: SaveMon; where: MonPlace; sp: Species } => !!x.sp)
       .map((x) => ({ ...x, wire: { id: x.sp.id, ctx: statContextOf(x.mon, b), key: x.mon.uid, ...(x.mon.shiny ? { shiny: true } : {}) } }));
   });
