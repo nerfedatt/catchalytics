@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-10
+
+**Game:** v0.6.22, build `app.4a1547283b`
+
+### Changed
+
+- Pokémon details: a Base / Yours toggle next to Stats switches between Lv100 rank 0 and your copy's real level, rank, shiny bonus and taste. The bars follow the game's: base-stat units on a track that grows with rank, a divider every 40, and hatched segments for the shiny bonus, the rank gain, and the taste gain or loss. Each stat shows its rank gain and taste change next to its value. The "Your copy" block is gone.
+- Pokémon details: a new Taste section shows the hated stat and each liked stat with its effect (e.g. Atk +11.8%, 419 → 468), its level out of 25 (a rainbow block starts at about 9.04, each flavour block adds 1) and the flavour blocks left to +20%, or says the taste isn't set yet. It also suggests the best taste for the matchup picked in Grades: the liked stat with the biggest grade gain (the main attack stat on a near-tie) and the cheapest stat to hate other than Speed, with the grade change for every option.
+
 ## [0.3.4] - 2026-12-10
 
 **Game:** v0.6.22, build `app.4a1547283b`

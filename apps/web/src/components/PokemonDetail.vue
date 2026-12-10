@@ -7,14 +7,17 @@ import {
   effectiveness,
   gameMove,
   letter,
+  scoreIn,
   statContextOf,
+  tasteEffect,
   type RegionKey,
   type SaveMon,
   type Species,
   type StatContext,
+  type StatKey,
 } from '@pokecatch/core';
-import { artUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { allGrades, GENERIC_SHINY_BONUS } from '../composables/rankings.ts';
+import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { allGrades, GENERIC_SHINY_BONUS, scaleFor } from '../composables/rankings.ts';
 import { gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
 import FamilyTree from './FamilyTree.vue';
 import TypeChip from './TypeChip.vue';
@@ -66,8 +69,62 @@ const selected = ref(props.matchupKey);
 const sel = computed(() => grades.value.find((g) => g.matchup.key === selected.value) ?? grades.value[0]);
 
 const base = computed(() => props.species.stats);
-const statsR0 = computed(() => battleStats(base.value, ctx.value, d.value.rules.rankStat));
-const statsMine = computed(() => (mineCtx.value ? battleStats(base.value, mineCtx.value, d.value.rules.rankStat) : null));
+const rankStat = computed(() => d.value.rules.rankStat);
+
+// ---- Stats: Base (Lv100, R0) or Yours (real level, rank, shiny and taste), drawn like the game's bars.
+const statMode = ref<'base' | 'mine'>(props.mine ? 'mine' : 'base');
+watch(
+  () => props.mine?.uid,
+  () => (statMode.value = props.mine ? 'mine' : 'base'),
+);
+const showMine = computed(() => statMode.value === 'mine' && !!mineCtx.value);
+const viewCtx = computed(() => (showMine.value ? mineCtx.value! : ctx.value));
+const viewStats = computed(() => battleStats(base.value, viewCtx.value, rankStat.value));
+const viewNoRank = computed(() => battleStats(base.value, { ...viewCtx.value, rank: 0 }, rankStat.value));
+const viewNoTaste = computed(() => battleStats(base.value, { ...viewCtx.value, taste: undefined }, rankStat.value));
+/** The game's scale (`statbars`): base-stat units, a 160 track that grows ×1.15 per rank, a divider every 40. */
+const TRACK = 160;
+const track = computed(() => TRACK * rankStat.value ** viewCtx.value.rank);
+const pct = (x: number) => Math.min(100, (100 * x) / track.value);
+/** Bar segments: base, shiny, rank, then the taste gain (or the taste loss cut off the end). */
+const segments = (k: StatKey) => {
+  const b = base.value[k],
+    sh = b * viewCtx.value.shinyBonus,
+    full = (b + sh) * rankStat.value ** viewCtx.value.rank;
+  let parts: [string, number, number][] = [
+    ['', 0, b],
+    ['shiny', b, b + sh],
+    ['rk', b + sh, full],
+  ];
+  const m = k === 'hp' ? 1 : (viewCtx.value.taste?.[k] ?? 1);
+  if (m > 1 + 1e-9) parts.push(['gt-up', full, full * m]);
+  else if (m < 1 - 1e-9)
+    parts = [
+      ...parts.map(([c, a, z]): [string, number, number] => [c, Math.min(a, full * m), Math.min(z, full * m)]),
+      ['gt-dn', full * m, full],
+    ];
+  const out = parts.map(([c, a, z]) => ({ c, l: pct(a), w: pct(z) - pct(a) })).filter((p) => p.w > 0.05);
+  const [g0, g1] = STAT_GRADIENTS[k];
+  return out.map((p, i) => ({
+    cls: [p.c, i === out.length - 1 && 'end'].filter(Boolean).join(' '),
+    style: { left: `${p.l}%`, width: `${p.w}%`, '--x': `${-p.l}cqw`, '--g': `linear-gradient(90deg, ${g0}, ${g1})` },
+  }));
+};
+const statRows = computed(() =>
+  STAT_KEYS.map((k) => ({
+    k,
+    value: viewStats.value[k],
+    rankGain: viewCtx.value.rank ? viewStats.value[k] - viewNoRank.value[k] : 0,
+    tasteGain: k === 'hp' ? 0 : viewStats.value[k] - viewNoTaste.value[k],
+    segs: segments(k),
+  })),
+);
+const viewLine = computed(() => {
+  const c = viewCtx.value;
+  return [`Lv ${c.level}`, `Rank ${roman(c.rank) || '0'}`, c.shinyBonus ? `✦ +${Math.round(c.shinyBonus * 100)}%` : '']
+    .filter(Boolean)
+    .join(' · ');
+});
 const mainMove = computed(() => gameMove(d.value, props.species, 100));
 const myMove = computed(() => (props.mine ? gameMove(d.value, props.species, props.mine.level) : null));
 const move = (k: string | null) => (k ? d.value.moves[k] : null);
@@ -104,13 +161,6 @@ const FX_TAGS: Record<string, string> = {
 };
 const FX_NAMES: Record<string, string> = { tri: 'burn, paralysis or freeze' };
 const spName = (id: number) => d.value.species.find((s) => s.id === id)?.name ?? String(id);
-/** Stat bars run to 180 base; the gradient spans the whole track, so only high stats reach its light end. */
-const STAT_MAX = 180;
-const barStyle = (k: string, n: number) => {
-  const w = Math.max(2, Math.min(100, (100 * n) / STAT_MAX));
-  const [a, b] = STAT_GRADIENTS[k];
-  return { width: `${w}%`, background: `linear-gradient(90deg, ${a}, ${b}) 0 0 / ${(100 * 100) / w}% 100%` };
-};
 const artFailed = ref(false);
 watch(
   () => [props.species.id, props.shiny],
@@ -118,14 +168,81 @@ watch(
 );
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
-const tasteText = computed(() => {
+// ---- Taste: hated stat −20%, liked stats from fed levels (0 … 25 → +0 … +20%, front-loaded).
+const TASTE_STATS: StatKey[] = ['atk', 'def', 'spa', 'spd', 'spe'];
+const FLAVOR: Record<string, string> = { atk: 'spicy', def: 'sour', spa: 'dry', spd: 'bitter', spe: 'sweet' };
+const TASTE_MAX = 25;
+/** Level a rainbow block starts a liked stat at: where the curve gives +10% (about 9.04). */
+const RAINBOW_LV = (() => {
+  let lo = 0,
+    hi = TASTE_MAX;
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2;
+    if (tasteEffect(m) < 0.1) lo = m;
+    else hi = m;
+  }
+  return lo;
+})();
+const pctStr = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(1)}%`;
+const myTaste = computed(() => {
   const t = props.mine?.taste;
-  if (!t?.h) return null;
-  const up = Object.entries(t.up ?? {})
+  if (!props.mine || !t?.h || !mineCtx.value) return null;
+  const full = battleStats(base.value, mineCtx.value, rankStat.value);
+  const plain = battleStats(base.value, { ...mineCtx.value, taste: undefined }, rankStat.value);
+  const likes = Object.entries(t.up ?? {})
     .filter(([, lv]) => lv)
-    .map(([k, lv]) => `${STAT_LABELS[k]} Lv ${lv}`);
-  return { hates: STAT_LABELS[t.h], likes: up.join(', ') };
+    .map(([k, lv]) => ({
+      k,
+      lv: lv!,
+      eff: tasteEffect(lv!),
+      blocks: Math.max(0, Math.ceil(TASTE_MAX - lv! - 1e-6)),
+      from: plain[k as StatKey],
+      to: full[k as StatKey],
+    }));
+  return { h: t.h, hFrom: plain[t.h], hTo: full[t.h], likes };
 });
+/** Main attack category at the level shown in the card's moves (the game's pick at Lv100). */
+const unusedAttack = computed<StatKey>(() => (move(mainMove.value)?.cat === 'spec' ? 'atk' : 'spa'));
+/**
+ * Best taste for the selected matchup, by our grade: each stat liked at +20% (a full taste), each stat hated at −20%,
+ * on your copy (level, rank, shiny) or Lv100 R0. Your rule: hate the attack stat it doesn't use, Speed only if it's slow.
+ */
+const tastePlan = computed(() => {
+  const mu = sel.value.matchup;
+  const scale = scaleFor(d.value, mu);
+  const c0: StatContext = { ...(mineCtx.value ?? ctx.value), taste: undefined };
+  const g = (taste: StatContext['taste']) => scale(scoreIn(d.value, props.species, mu, { ...c0, taste }).score);
+  const g0 = g({});
+  const likes = TASTE_STATS.map((k) => ({ k, delta: g({ [k]: 1.2 }) - g0 })).sort((a, b) => b.delta - a.delta);
+  // The main attack stat wins a near-tie (within 1 grade point): damage is what the event fights reward.
+  const mainAttack: StatKey = unusedAttack.value === 'atk' ? 'spa' : 'atk';
+  const mainLike = likes.find((x) => x.k === mainAttack)!;
+  const like = mainLike.delta >= likes[0].delta - 1 ? mainAttack : likes[0].k;
+  const hates = TASTE_STATS.filter((k) => k !== like)
+    .map((k) => ({ k, delta: g({ [k]: 0.8 }) - g0 }))
+    .sort((a, b) => b.delta - a.delta);
+  // Least costly non-Speed stat, the unused attack stat on a tie.
+  const hate = hates
+    .filter((h) => h.k !== 'spe')
+    .sort((a, b) => b.delta - a.delta || (a.k === unusedAttack.value ? -1 : b.k === unusedAttack.value ? 1 : 0))[0].k;
+  const best = g({ [like]: 1.2, [hate]: 0.8 });
+  const current = myTaste.value ? g(mineCtx.value!.taste) : null;
+  return { label: mu.label, mine: !!mineCtx.value, g0, likes, hates, like, hate, best, current };
+});
+const levelHint = computed(
+  () =>
+    `Taste level: a rainbow block starts the liked stat at level ${RAINBOW_LV.toFixed(2)} (+10%), and each flavour block adds 1, ` +
+    `up to ${TASTE_MAX} (+20%). The curve is front-loaded, and two liked stats share the +20% cap.`,
+);
+const planHint = computed(
+  () =>
+    `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
+    `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: the liked stat at a full +20% (the main attack stat when it's within 1 point of the best), then the cheapest stat to hate ` +
+    `other than Speed. Below: grade change for each stat liked at +20% or hated at −20%.`,
+);
+const speHint = computed(
+  () => `Our score ignores Speed, but it decides who hits first. Hate Speed only if it's already slow (base ${base.value.spe}).`,
+);
 
 const glow = computed(() => {
   const key = tier.value?.key ?? 'common';
@@ -169,31 +286,104 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 
       <div class="body">
         <div class="col">
-          <h3>
-            Stats <small class="muted">base · Lv100 R0<template v-if="statsMine"> · yours</template></small>
+          <h3 class="sthead">
+            Stats
+            <span class="seg mini">
+              <button class="btn" :class="{ on: !showMine }" title="Lv100, rank 0" @click="statMode = 'base'">Base</button>
+              <button
+                class="btn"
+                :class="{ on: showMine }"
+                :disabled="!mineCtx"
+                :title="
+                  mineCtx ? 'Your copy: its level, rank, shiny bonus and taste' : `You don't own this one${shiny ? ' as a shiny' : ''}`
+                "
+                @click="statMode = 'mine'"
+              >
+                Yours
+              </button>
+            </span>
+            <small class="muted">{{ viewLine }}</small>
           </h3>
-          <div v-for="k in STAT_KEYS" :key="k" class="stat">
-            <span class="lbl">{{ STAT_LABELS[k] }}</span>
-            <b>{{ base[k] }}</b>
-            <div class="bar sbar"><span :style="barStyle(k, base[k])" /></div>
-            <span class="num muted">{{ statsR0[k] }}</span>
-            <span v-if="statsMine" class="num mine">{{ statsMine[k] }}</span>
+          <div class="statbars" :style="{ '--nw': `${((40 / track) * 100).toFixed(2)}cqw` }">
+            <template v-for="r in statRows" :key="r.k">
+              <span class="lbl">{{ STAT_LABELS[r.k] }}</span>
+              <b class="muted">{{ base[r.k] }}</b>
+              <div class="bar">
+                <i v-if="viewCtx.rank" class="lim" :style="{ left: `${pct(TRACK)}%` }" />
+                <i v-for="(s, i) in r.segs" :key="i" :class="s.cls" :style="s.style" />
+              </div>
+              <span class="num" :class="{ 'shiny-up': viewCtx.shinyBonus }"
+                >{{ r.value
+                }}<small v-if="r.rankGain" class="rk-gain" :title="`Rank ${roman(viewCtx.rank)}: +${r.rankGain}`">+{{ r.rankGain }}</small
+                ><small
+                  v-if="r.tasteGain"
+                  class="gt"
+                  :class="r.tasteGain > 0 ? 'up' : 'dn'"
+                  :title="`Taste: ${r.tasteGain > 0 ? '+' : '−'}${Math.abs(r.tasteGain)}`"
+                  >{{ r.tasteGain > 0 ? '+' : '−' }}{{ Math.abs(r.tasteGain) }}</small
+                ></span
+              >
+            </template>
           </div>
-          <p class="muted bst">Total {{ species.bst }}</p>
+          <p class="muted bst">
+            Total {{ species.bst }}
+            <span class="legend"
+              ><template v-if="viewCtx.shinyBonus"><i class="lg shiny" /> shiny</template
+              ><template v-if="viewCtx.rank"><i class="lg rk" /> rank</template
+              ><template v-if="statRows.some((r) => r.tasteGain > 0)"><i class="lg gt-up" /> taste +</template
+              ><template v-if="statRows.some((r) => r.tasteGain < 0)"><i class="lg gt-dn" /> taste −</template></span
+            >
+          </p>
 
-          <template v-if="mine">
-            <h3>Your copy</h3>
-            <p class="mine-line">
-              Lv {{ mine.level }} · Rank {{ roman(mine.rank) || '0' }}
-              <template v-if="mine.shiny"> · Shiny +{{ Math.round((bonus?.[species.region] ?? 0) * 100) }}%</template>
+          <h3>Taste</h3>
+          <p v-if="!mine" class="muted tline">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
+          <p v-else-if="!myTaste" class="tline">
+            Not set yet (<b>???</b> in the game).
+            <span class="muted">A rainbow block draws one: a stat hated at −20%, one liked at +10%.</span>
+          </p>
+          <template v-else>
+            <p class="tline">
+              Hates <b class="bad">{{ STAT_LABELS[myTaste.h] }}</b> −20%
+              <span class="muted">· {{ myTaste.hFrom }} → {{ myTaste.hTo }}</span>
             </p>
-            <p v-if="tasteText" class="mine-line">
-              Hates <b class="bad">{{ tasteText.hates }}</b><template v-if="tasteText.likes">
-                · Likes <b class="good">{{ tasteText.likes }}</b></template
+            <p v-for="l in myTaste.likes" :key="l.k" class="tline">
+              Likes <b class="good">{{ STAT_LABELS[l.k] }}</b> {{ pctStr(l.eff) }}
+              <span class="muted"
+                >· {{ l.from }} → {{ l.to }} · <span class="hint" :title="levelHint">Lv {{ l.lv.toFixed(1) }}/{{ TASTE_MAX }}</span
+                ><template v-if="l.blocks">
+                  · {{ l.blocks
+                  }}<img class="blk" :src="itemUrl(`taste-${FLAVOR[l.k]}`)" :alt="FLAVOR[l.k]" :title="`${FLAVOR[l.k]} blocks`" />to
+                  +20%</template
+                ><template v-else> · full</template></span
               >
             </p>
           </template>
-          <p v-else class="muted">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
+          <p class="tline">
+            <span class="hint" :title="planHint">Best</span>: likes <b class="good">{{ STAT_LABELS[tastePlan.like] }}</b>, hates
+            <b class="bad">{{ STAT_LABELS[tastePlan.hate] }}</b>
+            <span class="muted"
+              >· {{ tastePlan.label }} {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b><template
+                v-if="tastePlan.current != null"
+              >
+                · now {{ Math.round(tastePlan.current) }}</template
+              ></span
+            >
+          </p>
+          <p class="tline small">
+            <span class="muted">+20%</span>
+            <span v-for="x in tastePlan.likes" :key="x.k" class="opt"
+              >{{ STAT_LABELS[x.k] }} {{ x.delta >= 0 ? '+' : '' }}{{ x.delta.toFixed(1) }}</span
+            >
+            <span class="muted sep">−20%</span>
+            <span
+              v-for="x in tastePlan.hates"
+              :key="x.k"
+              class="opt"
+              :class="{ hint: x.k === 'spe' }"
+              :title="x.k === 'spe' ? speHint : undefined"
+              >{{ STAT_LABELS[x.k] }} {{ x.delta.toFixed(1) }}</span
+            >
+          </p>
 
           <h3>
             Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="mine"> · yours</template></small>
@@ -447,19 +637,160 @@ h4 {
   z-index: 1;
   background: var(--panel);
 }
-.sbar {
-  position: relative;
+/* Stat bars after the game's (`statbars`): segments for base, shiny, rank and taste on one track. */
+.sthead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-/* Dividers at each quarter of the track (45 base points), drawn over the fill like the game's. */
-.sbar::after {
+.seg.mini {
+  gap: 4px;
+}
+.seg.mini .btn {
+  padding: 0 8px;
+  font-size: var(--fs-micro);
+  line-height: 20px;
+}
+.statbars {
+  --rank: #b48cff;
+  --gold: var(--yellow);
+  display: grid;
+  grid-template-columns: 34px 30px 1fr minmax(84px, auto);
+  gap: 4px 8px;
+  align-items: center;
+}
+.statbars .lbl {
+  color: var(--text-2);
+}
+.statbars b {
+  font-weight: 400;
+}
+.statbars .bar {
+  position: relative;
+  container-type: inline-size;
+  height: 12px;
+  background: var(--line);
+  border-radius: var(--r-xs);
+  overflow: hidden;
+}
+.statbars .bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.22), transparent 45%, rgba(0, 0, 0, 0.16)), var(--g);
+  background-size: 100cqw 100%;
+  background-position: var(--x) 0;
+  background-repeat: no-repeat;
+}
+.statbars .bar > i.end {
+  border-radius: 0 3px 3px 0;
+}
+/* A divider every 40 base points, over the fill. */
+.statbars .bar::after {
   content: '';
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(90deg, transparent calc(25% - 1px), rgba(10, 12, 22, 0.5) 0 25%, transparent 0),
-    linear-gradient(90deg, transparent calc(50% - 1px), rgba(10, 12, 22, 0.5) 0 50%, transparent 0),
-    linear-gradient(90deg, transparent calc(75% - 1px), rgba(10, 12, 22, 0.5) 0 75%, transparent 0);
+  z-index: 2;
   pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(var(--nw) - 1px),
+    color-mix(in srgb, var(--bg) 55%, transparent) 0 var(--nw)
+  );
+}
+.statbars .bar > i.shiny,
+.lg.shiny {
+  background: repeating-linear-gradient(135deg, var(--gold) 0 3px, #fff7cc 3px 5px);
+}
+.statbars .bar > i.rk {
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 3px, rgba(255, 255, 255, 0.34) 3px 5px),
+    linear-gradient(rgba(255, 255, 255, 0.22), transparent 45%, rgba(0, 0, 0, 0.16)), var(--g);
+}
+.lg.rk {
+  background: repeating-linear-gradient(45deg, var(--rank) 0 3px, #e6dcff 3px 5px);
+}
+.statbars .bar > i.gt-up,
+.lg.gt-up {
+  background: repeating-linear-gradient(135deg, var(--green) 0 3px, #b9f5c8 3px 5px);
+}
+.statbars .bar > i.gt-dn,
+.lg.gt-dn {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, #ff7a7a 60%, transparent) 3px 5px);
+}
+.statbars .bar > :is(i.shiny, i.rk, i.gt-up, i.gt-dn) {
+  box-shadow: inset 1px 0 0 var(--bg);
+}
+/* Past the rank-0 track: hatched, with a marker where it ends. */
+.statbars .bar > i.lim {
+  right: 0;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--rank) 16%, transparent) 3px 5px);
+}
+.statbars .bar > i.lim::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  z-index: 3;
+  background: color-mix(in srgb, var(--rank) 60%, var(--line));
+}
+.statbars .num.shiny-up {
+  color: var(--gold);
+}
+.statbars small {
+  margin-left: 3px;
+  font-size: var(--fs-micro);
+}
+.rk-gain {
+  color: var(--rank);
+}
+.gt.up {
+  color: var(--green);
+}
+.gt.dn {
+  color: #ff7a7a;
+}
+.legend {
+  float: right;
+  font-size: var(--fs-micro);
+}
+.lg {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  margin: 0 2px 0 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+  --rank: #b48cff;
+  --gold: var(--yellow);
+}
+.lg.gt-dn {
+  box-shadow: inset 0 0 0 1px #ff7a7a;
+}
+.tline {
+  margin: 3px 0;
+}
+.tline.small {
+  font-size: var(--fs-caption);
+}
+.tline .opt {
+  margin-left: 8px;
+}
+.tline .sep {
+  margin-left: 14px;
+}
+.hint {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.blk {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  image-rendering: pixelated;
 }
 h3 {
   margin: 4px 0 10px;
@@ -479,20 +810,9 @@ h4 {
   text-transform: uppercase;
   letter-spacing: 1px;
 }
-.stat {
-  display: grid;
-  grid-template-columns: 34px 32px 1fr 44px 44px;
-  gap: 8px;
-  align-items: center;
-  margin: 2px 0;
-}
-.stat .lbl {
-  color: var(--text-2);
-}
 .num {
   text-align: right;
 }
-.num.mine,
 .mine {
   color: var(--green);
 }
@@ -564,9 +884,6 @@ h4 {
 }
 .mtag.yours {
   background: var(--green);
-}
-.mine-line {
-  margin: 4px 0;
 }
 .good {
   color: var(--green);
