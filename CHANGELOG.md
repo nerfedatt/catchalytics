@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-10
+
+**Game:** v0.6.22, build `app.4a1547283b`
+
+### Fixed
+
+- Pokémon details: the suggested taste now hates Speed on a Pokémon that's already slow, meaning base Speed in the slowest quarter of fully evolved species (55 or less). Escavalier: likes Atk, hates Speed. Before, Speed was never suggested.
+
 ## [0.3.5] - 2026-12-10
 
 **Game:** v0.6.22, build `app.4a1547283b`
