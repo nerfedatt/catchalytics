@@ -1,21 +1,31 @@
-// Rarity tiers, ported from the game's own rule (v0.6, `tierOf`).
-// 0 common, 1 uncommon, 2 rare, 3 legendary. Rarity decides rank-up gem tier and trade rules.
-// Known gaps: family links the game adds outside EVOLUTIONS, and forms (we map them to their base species).
-import { baseSpeciesId } from './regions.ts';
+// Rarity tiers, ported from the game's own rule (v0.6.22, `tierOf`).
+// 0 common, 1 uncommon, 2 rare, 3 legendary, 4 unique, 5 supreme. Rarity decides rank-up gem tier and trade rules.
 import type { RawSpecies } from './types.ts';
 
 type Evolutions = Record<string, { to: number }[]>;
 type Habitats = Record<string, Record<string, Record<string, number> | number>>;
 
+/** A dex entry as the game holds it at runtime: forms carry `num` (their base), Megas `mega`, event Pokémon `unique`. */
+export type DexEntry = RawSpecies & { num?: number; mega?: boolean; unique?: boolean };
+
+export const SUPREME = 5;
+
+/** The gem tier a species ranks with: Supreme gems (4) for a Supreme Mega, else its tier up to legendary (3). */
+export function gemTierOf(sp: { tier: number; mythical?: boolean }): number {
+  return sp.tier === SUPREME ? 4 : Math.max(0, Math.min(3, sp.mythical ? 3 : sp.tier));
+}
+
 export function computeTiers(
-  pokedex: RawSpecies[],
+  /** The game's runtime dex: POKEDEX plus the forms its UNOWN, SPECIALS and FORMS modules push. */
+  dexList: DexEntry[],
   evolutions: Evolutions,
   habitats: Habitats,
   tierMin: Record<string, number> = {},
-  /** Mega forms (`KALOS.megas`): a species that Mega Evolves is at least as rare as its Mega (v0.6.21). */
-  megas: { base: number; stats: Record<string, number> }[] = [],
+  /** The FORMS module's form → base species (`FORMS.baseOf`). Unown letters and event Pokémon aren't in it. */
+  formBase: Record<number, number> = {},
 ): Map<number, number> {
-  const dex = new Map(pokedex.map((p) => [p.id, p]));
+  const dex = new Map(dexList.map((p) => [p.id, p]));
+  const baseOf = (id: number) => formBase[id] ?? id;
 
   // Pre-evolution links, skipping babies (the game doesn't count them).
   const from = new Map<number, number>();
@@ -37,20 +47,22 @@ export function computeTiers(
       out.push(n);
       for (const c of children.get(n) ?? []) {
         const s = dex.get(c);
-        if (s && !s.legendary && !s.mythical) walk(c);
+        if (s && !s.legendary && !s.mythical && !s.mega) walk(c);
       }
     };
     walk(root);
     return out;
   };
-  const bst = (id: number) => Object.values(dex.get(id)?.stats ?? {}).reduce((a, b) => a + b, 0);
-  // A Mega's own tier (`Ot`): Rare from 600 base stats, else Uncommon; its non-legendary base gets at least that (`kt`).
+  const sum = (s?: { stats?: Record<string, number> }) => Object.values(s?.stats ?? {}).reduce((a, b) => a + b, 0);
+  const bst = (id: number) => sum(dex.get(id));
+  // A Mega's own floor (`Ot`): Rare from 600 base stats, else Uncommon. Its non-legendary base gets at least that (`kt`).
+  const megaFloor = (m: DexEntry) => (sum(m) >= 600 ? 2 : 1);
   const megaMin = new Map<number, number>();
-  for (const m of megas) {
-    const b = dex.get(m.base);
+  for (const m of dexList) {
+    if (!m.mega) continue;
+    const b = dex.get(baseOf(m.id));
     if (!b || b.legendary || b.mythical) continue;
-    const t = Object.values(m.stats).reduce((a, x) => a + x, 0) >= 600 ? 2 : 1;
-    megaMin.set(m.base, Math.max(megaMin.get(m.base) ?? 0, t));
+    megaMin.set(b.id, Math.max(megaMin.get(b.id) ?? 0, megaFloor(m)));
   }
 
   // Best spawn share (in %) of each species over every habitat and its time/weather variants.
@@ -64,7 +76,7 @@ export function computeTiers(
       const total = Object.values(pool).reduce((a, b) => a + b, 0);
       if (total <= 0) continue;
       for (const [id, w] of Object.entries(pool)) {
-        const s = baseSpeciesId(+id);
+        const s = baseOf(+id);
         if (w > 0) share.set(s, Math.max(share.get(s) ?? 0, (100 * w) / total));
       }
     }
@@ -74,8 +86,15 @@ export function computeTiers(
   const tier = (id: number): number => {
     if (memo.has(id)) return memo.get(id)!;
     const s = dex.get(id)!;
+    const b = baseOf(id);
     let t: number;
-    if (s.legendary || s.mythical) t = 3;
+    // A form has its base's rarity; a Mega has its base's (at least its own floor, at most legendary), or Supreme for a legendary base.
+    if (b !== id && !s.mega && dex.has(b)) t = tier(b);
+    else if (s.unique) t = 4;
+    else if (s.mega) {
+      const bs = dex.get(b);
+      t = b !== id && bs && !bs.legendary && !bs.mythical ? Math.max(megaFloor(s), Math.min(3, tier(b))) : SUPREME;
+    } else if (s.legendary || s.mythical) t = 3;
     else {
       t = s.captureRate <= 45 ? 2 : s.captureRate <= 120 ? 1 : 0;
       // A baby is no rarer than what it evolves into (v0.6.21).
@@ -97,6 +116,6 @@ export function computeTiers(
     memo.set(id, t);
     return t;
   };
-  for (const p of pokedex) tier(p.id);
+  for (const p of dexList) tier(p.id);
   return memo;
 }

@@ -15,7 +15,12 @@ export function regionOf(id: number): RegionKey {
   return (REGIONS.find((r) => base >= r.from && base <= r.to) ?? REGIONS[0]).key;
 }
 
-/** Forms use ids like 49313 (Arceus Ghost) or 64801: the species id times 100 plus a form number. */
+/**
+ * Forms use ids like 49313 (Arceus Ghost) or 64801: the species id times 100 plus a form number.
+ * Megas use 70000 + species·10 + n (70061 is Mega Charizard X). Event Pokémon (90025…) aren't arithmetic:
+ * look them up in `GameData.forms` (`base`).
+ */
 export function baseSpeciesId(id: number): number {
+  if (id >= 70000 && id < 80000) return Math.floor((id - 70000) / 10);
   return id >= 10000 ? Math.floor(id / 100) : id;
 }

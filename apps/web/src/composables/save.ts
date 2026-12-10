@@ -1,6 +1,7 @@
 import { computed, shallowRef } from 'vue';
-import { ownedSpecies, parseSave, type RawSave } from '@pokecatch/core';
+import { listedIdOf, ownedSpecies, parseSave, type RawSave } from '@pokecatch/core';
 import { requestExtensionSave } from './extension.ts';
+import { useGameData } from './gameData.ts';
 
 // The save only ever lives in this browser (localStorage). Nothing is uploaded anywhere.
 const KEY = 'pctk.save';
@@ -47,7 +48,8 @@ export async function syncFromExtension() {
 }
 
 export function useSave() {
-  const owned = computed(() => (save.value ? ownedSpecies(save.value) : null));
+  const { data } = useGameData();
+  const owned = computed(() => (save.value ? ownedSpecies(save.value, data.value ? listedIdOf(data.value) : undefined) : null));
   return {
     save,
     owned,

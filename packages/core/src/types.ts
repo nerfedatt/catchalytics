@@ -53,8 +53,17 @@ export interface Species {
   mythical: boolean;
   baby: boolean;
   region: RegionKey;
-  /** Index into `tiers` (0 common … 3 legendary). */
+  /** Index into `tiers`: 0 common, 1 uncommon, 2 rare, 3 legendary, 4 unique, 5 supreme (the legendary Megas). */
   tier: number;
+  /** Forms only (in `GameData.forms`): the species it is a form of. */
+  base?: number;
+  /** Forms only: the game's form label (Mega, Primal, Heat Rotom, Unown letter…). */
+  form?: string;
+  mega?: boolean;
+  /** One-off event Pokémon (the game's SPECIALS, such as Pika'Squette). */
+  unique?: boolean;
+  /** Forms only: same types and stats as its base species, so it's not listed on its own. */
+  cosmetic?: boolean;
   /** True when nothing evolves from it. */
   final: boolean;
   /** Damaging moves from the game's runtime learnset (pre-evolution moves included): [level, move], by level, up to Lv100. */
@@ -101,7 +110,7 @@ export interface UndergroundRules {
   /** Loot multiplier by start floor (`START_BONUS`); every run's loot is also ×`lootMult`. */
   startBonus?: Record<string, number>;
   lootMult?: number;
-  /** Shop gem prices in shards by tier (common … legendary, then the Opal). */
+  /** Shop gem prices in shards by tier (common … legendary, then the Supreme gem, ex-Opal). */
   gemPrice?: number[];
   /** Chance that opening a geode upgrades its tier, by tier (a chain). */
   geodeUp?: number[];
@@ -172,6 +181,8 @@ export interface GameData {
   typeChart: Record<TypeKey, Record<TypeKey, number>>;
   tiers: Tier[];
   species: Species[];
+  /** Every form the game adds to its dex (Megas, Primals, Rotom and Arceus forms, Unown letters, event Pokémon…), with `base` set. */
+  forms?: Species[];
   moves: Record<string, Move>;
   /** English item names by key, from the game's translation file. */
   itemNames: Record<string, string>;

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import {
+  gemTierOf,
+  SUPREME,
   candiesFor,
   letter,
   matchups,
@@ -40,9 +42,12 @@ useQueryState({
 const gems = computed(() => save.value?.under?.gems ?? {});
 const gemCount = (type: string, tier: number) => gems.value[`${type}:${tier}`] ?? 0;
 const typeKeys = computed(() => Object.keys(data.value?.types ?? {}));
-const TIERS = [0, 1, 2, 3];
-const tierName = (t: number) => data.value?.tiers[t]?.label ?? String(t);
-const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
+/** Gem tiers: common … legendary, then Supreme (4). */
+const TIERS = [0, 1, 2, 3, 4];
+/** Gem tiers 0–3 match the rarities; gem tier 4 is the Supreme gem (rarity 5). */
+const gemRarity = (t: number) => data.value?.tiers[t === 4 ? SUPREME : t];
+const tierName = (t: number) => gemRarity(t)?.label ?? String(t);
+const tierColor = (t: number) => gemRarity(t)?.color ?? '#888';
 const gemTotal = computed(() => Object.values(gems.value).reduce((a, b) => a + b, 0));
 const tierTotal = (t: number) => typeKeys.value.reduce((a, k) => a + gemCount(k, t), 0);
 const typeTotal = (k: string) => TIERS.reduce((a, t) => a + gemCount(k, t), 0);
@@ -95,8 +100,8 @@ const gradeOf = (sp: Species, ctx: StatContext) => {
     mu = overall.value!;
   return scaleFor(d, mu)(scoreIn(d, sp, mu, ctx).score);
 };
-/** Gem tier a species uses: its rarity tier (mythicals count as legendary). */
-const gemTier = (sp: Species) => Math.min(3, sp.mythical ? 3 : sp.tier);
+/** Gem tier a species uses: its rarity tier (mythicals count as legendary, Supreme Megas use Supreme gems). */
+const gemTier = (sp: Species) => gemTierOf(sp);
 const bigCandies = (from: number, rank: number) => (data.value ? candiesFor(data.value, xpBetween(data.value, from, 100, rank)) : 0);
 
 /** Best copy per species and shininess (highest rank, then level). */

@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue';
-import type { GameData, Species } from '@pokecatch/core';
+import { allSpecies, type GameData, type Species } from '@pokecatch/core';
 
 const data = shallowRef<GameData | null>(null);
 const error = shallowRef<string | null>(null);
@@ -19,7 +19,7 @@ export function useGameData() {
 }
 
 export function speciesById(d: GameData): Map<number, Species> {
-  return new Map(d.species.map((s) => [s.id, s]));
+  return new Map(allSpecies(d).map((s) => [s.id, s]));
 }
 
 /** Sprites come from the game's own site, loaded lazily by the browser; nothing is copied into this repo. */
@@ -28,11 +28,11 @@ export function spriteUrl(id: number, shiny = false): string {
 }
 
 /**
- * The game's art (`assets/pokemon/art/`), as on its Pokémon card: animated, or its still frame. Exists up to No. 721;
- * fall back to spriteUrl on error.
+ * The game's art (`assets/pokemon/art/`), as on its Pokémon card: animated, or its still frame. Exists up to No. 721
+ * and for forms (ids from 10000: Megas, Rotom forms, event Pokémon…); fall back to spriteUrl on error.
  */
 export function artUrl(id: number, shiny = false, still = false): string {
-  if (id > 721) return spriteUrl(id, shiny);
+  if (id > 721 && id < 10000) return spriteUrl(id, shiny);
   return `https://pokecatch-online.app/assets/pokemon/art/${shiny ? 'shiny/' : ''}${still ? `still/${id}.png` : `${id}.gif`}`;
 }
 

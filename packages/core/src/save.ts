@@ -88,7 +88,7 @@ export interface RawSave {
 }
 
 export interface Owned {
-  /** Best copy (highest rank, then level) per species id, separately for normal and shiny. */
+  /** Best copy (highest rank, then level) per listed id (species, or a form with its own entry), normal and shiny apart. */
   normal: Map<number, SaveMon>;
   shiny: Map<number, SaveMon>;
   where: Map<string, MonPlace>;
@@ -112,14 +112,15 @@ export function allMons(s: RawSave): { mon: SaveMon; where: MonPlace }[] {
   ];
 }
 
-export function ownedSpecies(s: RawSave): Owned {
+/** `keyOf` picks the id each Pokémon is filed under: `listedIdOf(data)` keeps Megas and real forms apart. */
+export function ownedSpecies(s: RawSave, keyOf: (id: number) => number = baseSpeciesId): Owned {
   const normal = new Map<number, SaveMon>(),
     shiny = new Map<number, SaveMon>(),
     where = new Map<string, MonPlace>();
   const better = (a: SaveMon, b?: SaveMon) => !b || (a.rank ?? 0) > (b.rank ?? 0) || ((a.rank ?? 0) === (b.rank ?? 0) && a.level > b.level);
   for (const { mon, where: w } of allMons(s)) {
     where.set(mon.uid, w);
-    const id = baseSpeciesId(mon.id);
+    const id = keyOf(mon.id);
     const map = mon.shiny ? shiny : normal;
     if (better(mon, map.get(id))) map.set(id, mon);
   }

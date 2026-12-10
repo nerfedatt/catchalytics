@@ -2,7 +2,7 @@ import { computed, type Ref } from 'vue';
 import {
   allMons,
   assignToGroups,
-  baseSpeciesId,
+  speciesOf,
   matchups,
   scoreIn,
   statContextOf,
@@ -77,9 +77,9 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     const all = matchups(d, opts.value);
     const mus = themes.value.map((t) => all.find((m) => m.key === `under:${t}`)).filter((m) => !!m);
     const pool = allMons(s)
-      .filter(({ mon, where }) => where === 'pc' && mon.level >= 50 && !used.has(mon.uid) && byId.has(baseSpeciesId(mon.id)))
+      .filter(({ mon, where }) => where === 'pc' && mon.level >= 50 && !used.has(mon.uid) && !!speciesOf(byId, mon.id))
       .map(({ mon }) => {
-        const sp = byId.get(baseSpeciesId(mon.id))!;
+        const sp = speciesOf(byId, mon.id)!;
         const ctx = statContextOf(mon, b);
         return { mon, sp, ctx, overall: scoreIn(d, sp, overall, ctx).score };
       })
@@ -109,7 +109,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
         ? {
             mons,
             members: mons
-              .map((mon) => ({ mon, sp: byId.get(baseSpeciesId(mon.id))!, ctx: b ? statContextOf(mon, b) : null }))
+              .map((mon) => ({ mon, sp: speciesOf(byId, mon.id)!, ctx: b ? statContextOf(mon, b) : null }))
               .filter((m): m is RunningBay['members'][number] => !!m.sp && !!m.ctx),
             from: slot?.from ?? 1,
             startedAt: slot?.start ?? 0,
@@ -137,7 +137,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
 
   /** Your best floor: start floors above it are locked in the game. */
   const best = computed(() => save.value?.under?.best ?? 0);
-  /** Mega geodes only drop once Mega Evolution is open (a Mega Stone record in the save). */
+  /** Supreme geodes only drop once Mega Evolution is open (a Mega Stone record in the save). */
   const mega = computed(() => !!(save.value as { mega?: unknown } | null)?.mega);
 
   return { bays, available, left, themes, isToday, best, mega };

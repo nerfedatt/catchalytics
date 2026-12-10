@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
   allMons,
-  baseSpeciesId,
+  speciesOf,
   estimateRun,
   fighter,
   startFloorHint,
@@ -31,9 +31,9 @@ const options = computed(() => {
   const byId = speciesById(d);
   const used = new Set(Object.keys(s.under?.used ?? {}));
   return allMons(s)
-    .filter(({ mon }) => mon.level >= 50 && byId.has(baseSpeciesId(mon.id)))
+    .filter(({ mon }) => mon.level >= 50 && !!speciesOf(byId, mon.id))
     .map(({ mon, where }) => {
-      const sp = byId.get(baseSpeciesId(mon.id))!;
+      const sp = speciesOf(byId, mon.id)!;
       const g = (props.grades.get(sp.id) ?? 0) * 1.15 ** (mon.rank ?? 0) * (mon.shiny ? 1.1 : 1) * (mon.level / 100);
       const label = `${mon.shiny ? '✦ ' : ''}${sp.name}${mon.rank ? ' ' + roman(mon.rank) : ''} · Lv${mon.level}${where !== 'pc' ? ' · ' + where : ''}${used.has(mon.uid) ? ' · sent today' : ''}`;
       return { mon, sp, g, label };

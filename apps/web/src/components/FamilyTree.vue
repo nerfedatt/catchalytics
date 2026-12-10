@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Species } from '@pokecatch/core';
+import { allSpecies, type Species } from '@pokecatch/core';
 import { useGameData } from '../composables/gameData.ts';
 import FamilyBranch, { type FamilyNode } from './FamilyBranch.vue';
 
@@ -13,16 +13,19 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [id: number] }>();
 const { data } = useGameData();
 
-const byId = computed(() => new Map<number, Species>((data.value?.species ?? []).map((s) => [s.id, s])));
+const byId = computed(() => new Map<number, Species>((data.value ? allSpecies(data.value) : []).map((s) => [s.id, s])));
 const parentOf = computed(() => {
   const m = new Map<number, number>();
   for (const s of data.value?.species ?? []) for (const e of s.evo ?? []) m.set(e.to, s.id);
   return m;
 });
 
+/** A form (Mega, Rotom form…) shows its base species' family. */
+const current = computed(() => byId.value.get(props.speciesId)?.base ?? props.speciesId);
+
 /** The whole family, from its root. */
 const root = computed<FamilyNode | null>(() => {
-  let id = props.speciesId;
+  let id = current.value;
   const seen = new Set<number>();
   while (parentOf.value.has(id) && !seen.has(id)) {
     seen.add(id);
@@ -52,7 +55,7 @@ const ownedCount = computed(() => {
       Family<span v-if="ownedCount != null" class="fcount" :class="{ full: ownedCount === size }">{{ ownedCount }} / {{ size }}</span>
     </div>
     <div class="ftree">
-      <FamilyBranch :node="root" :current="speciesId" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event)" />
+      <FamilyBranch :node="root" :current="current" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event)" />
     </div>
   </div>
 </template>
