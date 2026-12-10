@@ -10,13 +10,27 @@ export interface TeamChip {
   tone: 'good' | 'warn' | 'info';
 }
 
-/** A team as cards: sprite, name, rank, level, an optional line (damage share, grade…) and optional reason chips. */
-defineProps<{ members: { mon: SaveMon; sp: Species; line?: string; tag?: string; dim?: boolean; chips?: TeamChip[] }[] }>();
+/** A team as cards, at least a sixth of the row each: sprite, name, rank, level, an optional line and reason chips. */
+defineProps<{
+  members: { mon: SaveMon; sp: Species; line?: string; tag?: string; dim?: boolean; chips?: TeamChip[] }[];
+  /** Cards open the Pokémon's detail (emits `open` with its save uid). */
+  clickable?: boolean;
+}>();
+const emit = defineEmits<{ open: [uid: string] }>();
 </script>
 
 <template>
   <div class="tgrid">
-    <div v-for="m in members" :key="m.mon.uid" class="tmon" :class="{ dim: m.dim }">
+    <div
+      v-for="m in members"
+      :key="m.mon.uid"
+      class="tmon"
+      :class="{ dim: m.dim, click: clickable }"
+      :role="clickable ? 'button' : undefined"
+      :tabindex="clickable ? 0 : undefined"
+      @click="clickable && emit('open', m.mon.uid)"
+      @keydown.enter="clickable && emit('open', m.mon.uid)"
+    >
       <span v-if="m.mon.rank" class="rank">{{ roman(m.mon.rank) }}</span>
       <span v-if="m.tag" class="tag">{{ m.tag }}</span>
       <img :src="spriteUrl(m.mon.id, !!m.mon.shiny)" :alt="m.sp.name" loading="lazy" />
@@ -32,7 +46,8 @@ defineProps<{ members: { mon: SaveMon; sp: Species; line?: string; tag?: string;
 <style scoped>
 .tgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  /* Six columns on wide screens (gap 8px ×5), fewer when a sixth gets narrower than 140px. */
+  grid-template-columns: repeat(auto-fill, minmax(max(140px, calc((100% - 40px) / 6)), 1fr));
   gap: 8px;
 }
 .tmon {
@@ -47,6 +62,13 @@ defineProps<{ members: { mon: SaveMon; sp: Species; line?: string; tag?: string;
   background: var(--panel-2);
   box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
   text-align: center;
+}
+.tmon.click {
+  cursor: pointer;
+}
+.tmon.click:hover,
+.tmon.click:focus-visible {
+  border-color: var(--line-hover);
 }
 .tmon.dim {
   opacity: 0.55;
