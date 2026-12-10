@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-10
+
+**Game:** v0.6.2, build `app.04653a29e3`
+
 ### Added
 
 - Legendary Bosses: click a team card or one of the game's recommended Pokémon to open its detail card (your best one of that species, if you own it).
