@@ -6,6 +6,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-10
+
+**Game:** v0.6.2, build `app.04653a29e3`
+
+### Added
+
+- Legendary Bosses page: pick a legend zone and a tier (Base, Elite I–V, Elite ✦) and get the team from your box that wins most often, shinies included, next to your current zone team's result and the game's own Optimize pick. The fight is the game's, ported: your 6 on the field at once, the boss's rage gauge, counters and rage move, Elite ranks and status resistance, the Base fight's team aura, one legendary per Elite team. The search starts from the game's Optimize pick and keeps swaps that win more often in simulation. Your Elite progress (since the v0.6 rework) marks each tier; the reward, weather, night and the game's recommended Pokémon are shown. Zone, tier, form, weather and time of day are kept in the URL.
+- Extractor: legend zones (Base and Elite knobs, rage and counter moves, arena weather, day/night and moon), the Elite tables, the game's recommended Pokémon, and the bosses' forms (Giratina Origin, Kyurem fusions, Therians, Deoxys forms…) with their learnsets in `game.json`.
+- Legendary Bosses: each card says why the Pokémon is there. Chips cover its damage share, super-effective moves, resistances and immunities to the boss's moves and rage move, the statuses it lands and how often it survives, plus the legendary slot, capped Elite ranks and the Base aura. **+N pts** is the win rate lost if its best replacement took the slot; **Swappable** means a rival does about as well. A note explains why tiers of one boss get different teams.
+
+### Changed
+
+- Underground: suggested teams are now chosen for all open bays at once (an exact assignment for the best total theme grade, no Pokémon twice), instead of bay by bay from the best pairs down, which left the last bay with leftovers. On today's save: about +6% expected gem value in total, and the weakest bay improved the most.
+- Legendary Bosses: a pick's burn and poison ticks now count in its damage share. The final check replaces a member when a rival clearly wins more over 400 fights.
+
+### Fixed
+
+- Candy Factory: suggestions and level-up picks were mostly noise below about half a floor. Each team got its own random foes from 12 sims, so a tiny stat change could look like a gain. Now every team meets the same foes and fights the same draws. A swap must still gain 0.3 floors over 60 sims, and a level-up 0.25 floors over 100 sims. Pokéblock level-ups are re-checked over 64 sims.
+- Candy Factory and Pokéblock: level-ups are no longer suggested when you already own the same species at Lv100 that's at least as strong (rank, shiny, taste). Example: leveling a normal Braviary while a shiny one is already Lv100.
+
 ## [0.3.1] - 2026-12-09
 
 **Game:** v0.6.1 "Kalos", build `app.5d38d857f1`

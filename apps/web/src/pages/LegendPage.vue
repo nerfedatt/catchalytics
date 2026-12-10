@@ -1,0 +1,571 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue';
+import {
+  CHROMA_TIER,
+  fixedWeather,
+  isLegend,
+  legendKnobs,
+  legendSpecies,
+  REGIONS,
+  type LegendEstimate,
+  type LegendRole,
+  type LegendTier,
+  type LegendZone,
+} from '@pokecatch/core';
+import TypeChip from '../components/TypeChip.vue';
+import PixelSelect from '../components/PixelSelect.vue';
+import TeamGrid, { type TeamChip } from '../components/TeamGrid.vue';
+import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
+import { useSave } from '../composables/save.ts';
+import { simulate, useCandidates, type OwnedMon } from '../composables/sim.ts';
+import { badgeBg, roman, type PixelOption } from '../ui.ts';
+import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
+
+type SimMargin = Extract<SimResponse, { kind: 'legend' }>['margins'][number];
+
+const { data } = useGameData();
+const { save } = useSave();
+const { free, byUid } = useCandidates(data, 30);
+const L = computed(() => data.value?.rules.legend ?? null);
+
+// ---- Page state (in the URL) ----
+const zoneId = ref(0);
+/** -1: your next tier. */
+const tierPick = ref(-1);
+/** 0: the zone's own boss (or this week's form, unknown to us). */
+const formPick = ref(0);
+/** '' = no weather; only used where the arena follows the live weather. */
+const weatherPick = ref('');
+const timePick = ref<'auto' | 'day' | 'night'>('auto');
+useQueryState({
+  zone: qNum(zoneId, 0),
+  tier: qNum(tierPick, -1),
+  form: qNum(formPick, 0),
+  weather: qStr(weatherPick, ''),
+  time: qEnum(timePick, 'auto', ['auto', 'day', 'night'] as const),
+});
+
+// ---- Your progress per zone ----
+const elite = computed(() => save.value?.elite ?? {});
+const caught = (id: number) => !!save.value?.dex?.[id]?.caught;
+/** Best Elite tier beaten since the v0.6 rework (older wins don't count). */
+const best = (id: number) => elite.value[id]?.r?.t ?? 0;
+const chromaStage = (id: number) => {
+  const cx = elite.value[id]?.cx;
+  return cx?.caught ? 'caught' : cx?.won ? 'won' : null;
+};
+const nextTier = (z: LegendZone): LegendTier => {
+  if (!caught(z.id) && !z.roam) return 0;
+  if (z.noElite) return 0;
+  const b = best(z.id);
+  return (b >= 5 ? CHROMA_TIER : b + 1) as LegendTier;
+};
+
+const nameOf = (id: number) => (data.value ? (legendSpecies(data.value, id)?.name ?? `#${id}`) : '');
+const zoneLabel = (z: LegendZone) => nameOf(z.id);
+const zoneOptions = computed<PixelOption<number>[]>(() =>
+  (L.value?.zones ?? [])
+    .slice()
+    .sort((a, b) => REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
+    .map((z) => {
+      const t = nextTier(z);
+      const state = z.noElite
+        ? ''
+        : !caught(z.id) && !z.roam
+          ? ' · to catch'
+          : t === CHROMA_TIER
+            ? ` · ✦ ${chromaStage(z.id) ?? 'open'}`
+            : ` · Elite ${roman(best(z.id)) || '–'}/V`;
+      return {
+        value: z.id,
+        label: `${zoneLabel(z)}${state}`,
+        group: REGIONS.find((r) => r.key === z.region)?.name,
+        img: spriteUrl(z.id),
+      };
+    }),
+);
+const zone = computed(() => L.value?.zones.find((z) => z.id === zoneId.value) ?? null);
+// Default: the first zone with an Elite tier left, else the first one.
+watch(
+  [L, save],
+  () => {
+    const zs = L.value?.zones ?? [];
+    if (zs.some((z) => z.id === zoneId.value)) return;
+    zoneId.value = (zs.find((z) => !z.noElite && caught(z.id) && best(z.id) < 5) ?? zs[0])?.id ?? 0;
+  },
+  { immediate: true },
+);
+const changeZone = (id: number) => {
+  zoneId.value = id;
+  tierPick.value = -1;
+  formPick.value = 0;
+};
+
+const tier = computed<LegendTier>(() => {
+  const z = zone.value;
+  if (!z) return 0;
+  const t = tierPick.value >= 0 ? tierPick.value : nextTier(z);
+  if (z.roam && t === 0) return 1;
+  if (z.noElite) return 0;
+  return Math.min(CHROMA_TIER, Math.max(0, t)) as LegendTier;
+});
+const tiers = computed(() => {
+  const z = zone.value;
+  if (!z) return [];
+  const out: { t: LegendTier; label: string; state: 'done' | 'next' | 'later' | 'off'; title: string }[] = [];
+  const b = best(z.id);
+  if (!z.roam)
+    out.push({
+      t: 0,
+      label: 'Base',
+      state: caught(z.id) ? 'done' : 'next',
+      title: caught(z.id) ? 'Caught: the Base fight is over' : 'Catch fight',
+    });
+  if (!z.noElite) {
+    for (let t = 1; t <= 5; t++)
+      out.push({
+        t: t as LegendTier,
+        label: `Elite ${roman(t)}`,
+        state: t <= b ? 'done' : t === b + 1 && caught(z.id) ? 'next' : 'later',
+        title: t <= b ? 'Beaten since the v0.6 rework' : t === b + 1 ? 'Your next tier' : 'Beat the tiers before it first',
+      });
+    const cx = chromaStage(z.id);
+    out.push({
+      t: CHROMA_TIER,
+      label: 'Elite ✦',
+      state: cx === 'caught' ? 'done' : b >= 5 ? 'next' : 'later',
+      title: 'The shiny boss, after Elite V',
+    });
+  }
+  return out;
+});
+
+// ---- The boss ----
+const foe = computed(() => {
+  const z = zone.value;
+  if (!z) return 0;
+  return z.forms?.includes(formPick.value) ? formPick.value : z.id;
+});
+const formOptions = computed<PixelOption<number>[]>(() =>
+  (zone.value?.forms ?? []).map((id) => ({ value: id, label: nameOf(id), img: spriteUrl(id) })),
+);
+const bossSp = computed(() => (data.value ? legendSpecies(data.value, foe.value) : undefined));
+const knobs = computed(() => (data.value && zone.value ? legendKnobs(data.value, zone.value, foe.value, tier.value) : null));
+const fixed = computed(() => (zone.value ? fixedWeather(zone.value) : null));
+const weather = computed(() => (fixed.value !== undefined ? fixed.value : weatherPick.value || null));
+const weatherOptions = computed<PixelOption<string>[]>(() => [
+  { value: '', label: 'No weather' },
+  ...Object.keys(data.value?.rules.raid?.weatherDamage ?? {}).map((k) => ({ value: k, label: cap(k) })),
+]);
+const nightFixed = computed(() => (zone.value?.when ? zone.value.when === 'night' : zone.value?.moon ? true : null));
+const nowNight = () => {
+  const h = new Date().getHours();
+  return h >= 20 || h < 8;
+};
+const night = computed(() => nightFixed.value ?? (timePick.value === 'auto' ? nowNight() : timePick.value === 'night'));
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const moveName = (k?: string) => (k ? (data.value?.moves[k]?.name ?? k) : '');
+const regionColor = computed(() => badgeBg(REGIONS.find((r) => r.key === zone.value?.region)?.color));
+
+/** Reward for the tier picked (`eliteReward`, `eliteGem`): legendary gem of the first type, the second type at III, a frame at V. */
+const reward = computed(() => {
+  const z = zone.value,
+    sp = bossSp.value,
+    t = tier.value;
+  if (!z || !sp || !L.value || !t) return null;
+  if (t === CHROMA_TIER)
+    return { text: `Catch the shiny: ${Math.round(L.value.ELITE.CHROMA_CATCH * 100)}% per Ball, one per legend`, icon: '' };
+  const kind = L.value.ELITE.REWARDS[t];
+  const paid = !!elite.value[z.id]?.got?.[t];
+  if (kind === 'gem') {
+    const type = (t === 3 && sp.types[1]) || sp.types[0];
+    return { text: `${cap(type)} legendary gem${paid ? ' (already paid)' : ''}`, icon: itemUrl(`gem-${type}`) };
+  }
+  return { text: `${cap(kind)}${paid ? ' (already paid)' : ''}`, icon: '' };
+});
+
+// ---- Teams ----
+/** Your zone team as the game fields it: in Elite, one per species and one legendary (`Is`). */
+const currentRaw = computed(() =>
+  (save.value?.eventTeams?.[`zone:${zoneId.value}`] ?? []).map((u) => byUid.value.get(u)).filter((x): x is OwnedMon => !!x),
+);
+const current = computed(() => {
+  if (!tier.value) return { team: currentRaw.value, dropped: [] as OwnedMon[] };
+  const seen = new Set<number>(),
+    team: OwnedMon[] = [],
+    dropped: OwnedMon[] = [];
+  let legends = 0;
+  for (const x of currentRaw.value) {
+    if (seen.has(x.sp.id) || (isLegend(x.sp) && legends >= (L.value?.ELITE.LEGENDS ?? 1))) dropped.push(x);
+    else {
+      seen.add(x.sp.id);
+      if (isLegend(x.sp)) legends++;
+      team.push(x);
+    }
+  }
+  return { team, dropped };
+});
+
+const res = shallowRef<Extract<SimResponse, { kind: 'legend' }> | null>(null);
+const busy = ref(false);
+const error = ref('');
+let runId = 0;
+async function run() {
+  const d = data.value,
+    z = zone.value;
+  if (!d || !z || !free.value.length || !d.rules.legend) return;
+  const id = ++runId;
+  busy.value = true;
+  error.value = '';
+  try {
+    const r = await simulate(d, {
+      kind: 'legend',
+      pool: free.value.map((x) => x.wire),
+      current: current.value.team.map((x) => x.wire),
+      setup: { zone: z.id, foe: foe.value, tier: tier.value, weather: weather.value, night: night.value },
+    });
+    if (id === runId && r.kind === 'legend') res.value = r;
+  } catch (e) {
+    if (id === runId) error.value = (e as Error).message;
+  } finally {
+    if (id === runId) busy.value = false;
+  }
+}
+watch([zoneId, tier, foe, weather, night, () => free.value.length, () => current.value.team.length], run, { immediate: true });
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const inCurrent = computed(() => new Set(current.value.team.map((x) => x.mon.uid)));
+/** What a pick is worth: the win rate lost if its best replacement took the slot. */
+function marginChip(m: { alt: string | null; win: number; delta: number } | undefined): TeamChip | null {
+  const alt = m?.alt ? byUid.value.get(m.alt) : undefined;
+  if (!m || !alt) return null;
+  const pts = Math.round(m.delta * 100);
+  const name = `${alt.mon.shiny ? '✦' : ''}${alt.sp.name}`;
+  if (pts >= 5)
+    return { label: `+${pts} pts`, tip: `Its best replacement, ${name}, would win ${pts} pts less (${pct(m.win)})`, tone: 'good' };
+  if (pts <= -5) return { label: `${name} +${-pts}`, tip: `${name} may win ${-pts} pts more here (${pct(m.win)})`, tone: 'warn' };
+  return { label: 'Swappable', tip: `${name} does about as well (${pct(m.win)} wins)`, tone: 'info' };
+}
+const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendRole[][] | null, tagNew = false, margins?: SimMargin[]) =>
+  team
+    .map((w, i) => ({ x: byUid.value.get(w.key), i }))
+    .filter((y): y is { x: OwnedMon; i: number } => !!y.x)
+    .map(({ x, i }) => {
+      const mc = marginChip(margins?.[i]);
+      return {
+        mon: x.mon,
+        sp: x.sp,
+        line: est ? `${pct(est.dmgShare[i] ?? 0)} dmg · KO ${pct(est.koRate[i] ?? 0)}` : undefined,
+        tag: tagNew && !inCurrent.value.has(x.mon.uid) ? 'New' : undefined,
+        chips: [...(mc ? [mc] : []), ...(roles?.[i] ?? [])],
+      };
+    });
+const suggested = computed(() => (res.value ? cards(res.value.team, res.value.estimate, res.value.roles, true, res.value.margins) : []));
+const currentCards = computed(() =>
+  cards(
+    current.value.team.map((x) => x.wire),
+    res.value?.current ?? null,
+    res.value?.currentRoles ?? null,
+  ),
+);
+/** Why the same boss gets different teams by tier. */
+const tierNote = computed(() => {
+  const t = tier.value,
+    R = L.value;
+  if (!R) return '';
+  if (!t) return "Base: the boss grows with your team's levels and ranks (shinies count 1), so shinies keep it weaker.";
+  const t5 = Math.min(t, 5);
+  return `${tierName(t)}: the boss is rank ${t5}; your ranks above ${t5} count ×${R.ELITE.OVER} (a rank V fights as ${(t5 + (5 - t5) * R.ELITE.OVER).toFixed(1)}), statuses land ×${R.ELITE.RESIST[t5] ?? 1} on it and only ${R.ELITE.LEGENDS} legendary may join. So each tier favours different picks.`;
+});
+const sameAsGame = computed(
+  () =>
+    !!res.value &&
+    res.value.team
+      .map((w) => w.key)
+      .sort()
+      .join() ===
+      res.value.game
+        .map((w) => w.key)
+        .sort()
+        .join(),
+);
+
+/** The game's "Recommended Pokémon" for this boss, and whether you own one. */
+const tips = computed(() => {
+  const l = L.value;
+  if (!l || !zone.value) return [];
+  const ids = l.eliteTips[foe.value] ?? l.eliteTips[zone.value.id] ?? [];
+  const own = new Set([...byUid.value.values()].map((x) => x.mon.id));
+  return ids.map((id) => ({ id, name: nameOf(id), owned: own.has(id) }));
+});
+const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`);
+</script>
+
+<template>
+  <section class="panel">
+    <div class="panel-head orange">🐉 Legendary Bosses <span class="aside">legend zones and Elite: the best team from your box</span></div>
+    <div class="panel-body">
+      <div class="opts">
+        <span class="opt"
+          >Boss <PixelSelect :model-value="zoneId" :options="zoneOptions" searchable big @update:model-value="changeZone"
+        /></span>
+        <span v-if="formOptions.length" class="opt"
+          >Form <PixelSelect v-model="formPick" :options="[{ value: 0, label: 'This week’s (pick)' }, ...formOptions]" big
+        /></span>
+      </div>
+      <div v-if="tiers.length" class="opts">
+        <span class="seg tiers">
+          <button
+            v-for="t in tiers"
+            :key="t.t"
+            class="btn"
+            :class="[{ on: tier === t.t }, t.state]"
+            :title="t.title"
+            @click="tierPick = t.t"
+          >
+            {{ t.label }}<span v-if="t.state === 'done'" class="tick">✓</span>
+          </button>
+        </span>
+      </div>
+
+      <div v-if="zone && bossSp" class="hero" :style="{ '--c': regionColor }">
+        <img
+          :src="artUrl(foe, tier === CHROMA_TIER)"
+          alt=""
+          class="art"
+          @error="($event.target as HTMLImageElement).src = spriteUrl(foe, tier === CHROMA_TIER)"
+        />
+        <div class="info">
+          <small class="muted">{{ zone.name }} · {{ tierName(tier) }}</small>
+          <b class="nm"><span v-if="tier === CHROMA_TIER" class="gold">✦</span>{{ bossSp.name }}</b>
+          <span class="chips"><TypeChip v-for="t in bossSp.types" :key="t" :type="t" /></span>
+          <small class="muted"
+            >Lv{{ tier ? 100 : zone.level }}{{ tier ? ` · rank ${Math.min(tier, 5)}` : '' }} · HP ×{{ knobs?.hp.toFixed(2) }} · damage ×{{
+              knobs?.power.toFixed(2)
+            }}<template v-if="!tier"> (× your team's aura)</template></small
+          >
+          <small class="muted"
+            >Rage move: {{ zone.burst ? moveName(zone.burst) : 'its best move on the whole team'
+            }}<template v-if="zone.counter"> · counter {{ moveName(zone.counter) }}</template></small
+          >
+        </div>
+        <div class="env">
+          <span v-if="fixed !== undefined" class="muted">Weather: {{ fixed ? cap(fixed) : 'none' }} (fixed)</span>
+          <span v-else class="opt">Weather <PixelSelect v-model="weatherPick" :options="weatherOptions" /></span>
+          <span v-if="nightFixed !== null" class="muted"
+            >{{ nightFixed ? 'Night only' : 'Day only' }}{{ zone.moon ? ` (${zone.moon} moon)` : '' }}</span
+          >
+          <span v-else class="seg"
+            ><button
+              v-for="o in ['auto', 'day', 'night'] as const"
+              :key="o"
+              class="btn"
+              :class="{ on: timePick === o }"
+              @click="timePick = o"
+            >
+              {{ o === 'auto' ? `Now (${nowNight() ? 'night' : 'day'})` : cap(o) }}
+            </button></span
+          >
+          <span v-if="reward" class="reward"><img v-if="reward.icon" :src="reward.icon" alt="" />{{ reward.text }}</span>
+        </div>
+      </div>
+
+      <p class="muted note">
+        The game's fight, ported: your 6 on the field at once against the boss, by Speed. Each of your hits fills its rage gauge; it
+        counters one Pokémon at ×{{ L?.LEGEND_ZONE.COUNTER }} and, at {{ L?.LEGEND_ZONE.RAGE }}, hits everyone with its rage move. In Elite,
+        ranks above the tier count ×{{ L?.ELITE.OVER }} and only {{ L?.ELITE.LEGENDS }} legendary may join. In Base fights the boss grows
+        with your team's level and ranks (shinies don't count). Simulated with our own random numbers; the suggestion starts from the game's
+        own Optimize pick and keeps swaps that win more often. Pokémon in the Underground, Day Care or a trade can't join.
+      </p>
+
+      <p v-if="!save" class="muted">Load your save to get a team.</p>
+      <p v-else-if="busy && !res" class="muted">Simulating…</p>
+      <p v-if="error" class="bad">{{ error }}</p>
+
+      <template v-if="res">
+        <div class="tiles">
+          <div class="tile">
+            <small class="muted">Suggested team</small>
+            <b :class="res.estimate.win >= 0.5 ? 'good' : res.estimate.win > 0 ? '' : 'bad'">{{ pct(res.estimate.win) }} wins</b>
+            <small class="muted"
+              >boss left with {{ pct(res.estimate.bossLeft) }} HP on average · {{ res.estimate.rounds.toFixed(0) }} rounds</small
+            >
+          </div>
+          <div class="tile">
+            <small class="muted">Your current team</small>
+            <b v-if="res.current">{{ pct(res.current.win) }} wins</b>
+            <b v-else class="muted">none set</b>
+            <small v-if="res.current" class="muted"
+              >boss left with {{ pct(res.current.bossLeft) }} HP · {{ res.estimate.win - res.current.win >= 0 ? '+' : ''
+              }}{{ Math.round((res.estimate.win - res.current.win) * 100) }} pts with the suggestion</small
+            >
+          </div>
+          <div class="tile">
+            <small class="muted">The game's Optimize pick{{ tier ? ' (hidden in Elite)' : '' }}</small>
+            <b>{{ pct(res.gameEstimate.win) }} wins</b>
+            <small class="muted">{{
+              sameAsGame ? 'Same team as the suggestion' : `boss left with ${pct(res.gameEstimate.bossLeft)} HP`
+            }}</small>
+          </div>
+        </div>
+        <p v-if="res.estimate.win === 0" class="muted note">
+          No team from your box wins this in our model. Ranks above the tier barely help in Elite: levels, type matchups and status moves
+          matter more.
+        </p>
+        <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
+        <p class="muted note">
+          {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
+          took the slot, <b>Swappable</b> means a rival does about as well.
+        </p>
+        <TeamGrid :members="suggested" />
+        <template v-if="current.team.length || current.dropped.length">
+          <h4>Your current team <small class="muted">(set in the game)</small></h4>
+          <TeamGrid :members="currentCards" />
+          <p v-if="current.dropped.length" class="muted note">
+            Left out in Elite (one per species, {{ L?.ELITE.LEGENDS }} legendary): {{ current.dropped.map((x) => x.sp.name).join(', ') }}.
+          </p>
+        </template>
+        <template v-if="tips.length">
+          <h4>The game's recommended Pokémon <small class="muted">(species only)</small></h4>
+          <div class="tips">
+            <span
+              v-for="t in tips"
+              :key="t.id"
+              class="tipmon"
+              :class="{ off: !t.owned }"
+              :title="t.owned ? 'You own one' : 'Not in your box'"
+            >
+              <img :src="spriteUrl(t.id)" alt="" loading="lazy" />{{ t.name }}
+            </span>
+          </div>
+        </template>
+      </template>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  margin: 4px 0 10px;
+}
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tiers {
+  flex-wrap: wrap;
+}
+.tiers .btn.done {
+  color: var(--green);
+}
+.tiers .btn.later {
+  opacity: 0.7;
+}
+.tick {
+  margin-left: 4px;
+}
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 22%, transparent), transparent 70%);
+}
+.hero .art {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.info,
+.env {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.env {
+  margin-left: auto;
+  align-items: flex-start;
+}
+.nm {
+  font-size: 26px;
+}
+.chips {
+  display: flex;
+  gap: 4px;
+}
+.reward {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reward img {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+}
+.note {
+  font-size: var(--fs-caption);
+  line-height: 1.3;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 10px 0 4px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 2px solid var(--line);
+  background: var(--panel-2);
+}
+.tile b {
+  font-weight: 400;
+  font-size: var(--fs-title-sm);
+}
+h4 {
+  margin: 16px 0 8px;
+  font-weight: 400;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-size: var(--fs-caption);
+}
+.tips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.tipmon {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tipmon img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.tipmon.off {
+  opacity: 0.45;
+}
+.good {
+  color: var(--green);
+}
+.bad {
+  color: #ff7a7a;
+}
+</style>

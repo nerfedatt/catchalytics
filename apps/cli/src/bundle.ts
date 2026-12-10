@@ -32,6 +32,23 @@ export function literalAfter(src: string, marker: string, from = 0): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const evalLiteral = (text: string, a: Loose = {}): any => Function('a', `"use strict"; return (${text});`)(a);
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const stub: any = new Proxy(function () {}, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : stub),
+  apply: () => stub,
+});
+const GLOBALS = new Set(['JSON', 'Math', 'Object', 'Array', 'Number', 'String', 'Date', 'undefined', 'NaN', 'Infinity']);
+/**
+ * Evaluates a data literal that also names the module's own locals (helpers, shared conditions): those come back as
+ * inert stubs, so only the plain data in it is meaningful. Sloppy-mode `with` on purpose.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const evalLoose = (text: string): any =>
+  Function(
+    's',
+    `with (s) { return (${text}); }`,
+  )(new Proxy({}, { has: (_t, k) => !GLOBALS.has(String(k)), get: (_t, k) => (k === Symbol.unscopables ? undefined : stub) }));
+
 /** Evaluates `a.NAME=function(){...}()`-style tables (STATUS, FORMS). `e` is the game's i18n helper: identity here. */
 export function evalTable(src: string, name: string, a: Loose): Loose | undefined {
   try {

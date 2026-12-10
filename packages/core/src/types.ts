@@ -194,7 +194,75 @@ export interface GameData {
     bloc?: BlocRules;
     candy?: CandyRules;
     raid?: RaidRules;
+    legend?: LegendRules;
   };
+}
+
+/** One legend zone (`LegendZones.ZONES` and `ROAM_ZONES`), see core/legend.ts. */
+export interface LegendZone {
+  /** The zone's key: its boss species, or a form id (48701 Giratina Origin). */
+  id: number;
+  /** Place name, and the zone's own title when it has one ("Black Kyurem"). */
+  name: string;
+  title?: string;
+  region: RegionKey;
+  level: number;
+  /** Base fight: boss HP and damage multipliers (`knobs`). */
+  hp: number;
+  power: number;
+  /** Rotating forms (Deoxys, one per Battle Tower week) and their own knobs. */
+  forms?: number[];
+  formKnobs?: Record<string, { hp?: number; power?: number }>;
+  /** Rage move at full gauge; without one the boss uses its best move on the whole team. */
+  burst?: string;
+  /** Counter move after each hit taken; without one, the median-power STAB move that can touch the target (`Ao`). */
+  counter?: string;
+  /** Fixed arena weather (null = none). Absent: the live weather, unless the arena is indoors. */
+  weather?: string | null;
+  bg: string;
+  when?: 'day' | 'night';
+  moon?: 'full' | 'new';
+  /** Roaming legend: no Base fight here, Elite only. */
+  roam?: boolean;
+  noElite?: boolean;
+  /** Per-tier overrides of the Elite knobs. */
+  elite?: Record<string, { hp?: number; power?: number }>;
+}
+
+/** Legend zone and Elite rules (CONFIG.LEGEND_ZONE, ELITE, BOSS_STATUS and the LegendZones tables). */
+export interface LegendRules {
+  zones: LegendZone[];
+  /** Boss forms that aren't in `species` (Giratina Origin, Kyurem fusions, Therians, Deoxys forms…). */
+  forms: Species[];
+  /** Per boss: [hp, power] multipliers for Elite I…V (`ELITE_ADJ`). */
+  eliteAdj: Record<string, [number, number][]>;
+  /** Per boss: [hp, power] multipliers in Elite ✦ (`ELITE_CHROMA`). */
+  eliteChroma: Record<string, [number, number]>;
+  /** The game's "Recommended Pokémon" per boss (`ELITE_TIPS`). */
+  eliteTips: Record<string, number[]>;
+  LEGEND_ZONE: { HP: number; POWER: number; COUNTER: number; RAGE: number; BURST: number; AURA: number };
+  ELITE: {
+    OVER: number;
+    TIERS: number[];
+    HURT: Record<string, number>;
+    RESIST: Record<string, number>;
+    BASE: { hp: number; power: number };
+    HP: Record<string, number>;
+    POWER: Record<string, number>;
+    LEGENDS: number;
+    REWARDS: Record<string, string>;
+    CHROMA_CATCH: number;
+  };
+  BOSS_STATUS: { HURT: number; DOT_TURNS: number; LOCK_MAX: number; LOCK_CD: number; PARA_BLOCK: number; FADE: Record<string, number[]> };
+  TEAM_SIZE: number;
+  ENEMY_HP_PER_ALLY: number;
+  STATUS_SURE: number;
+  STATUS_TEAM: number[];
+  STATUS_PARA_COST: number;
+  SHINY_STAT_BONUS: number;
+  NIGHT_DAMAGE: Record<string, number>;
+  /** Pairs that can't share a team: [id, ids it excludes]. */
+  TEAM_APART: [number, number[]][];
 }
 
 /** XP curve and candies (CONFIG.XP_*, EXP_CANDIES, UNDERGROUND.RANK_XP). */

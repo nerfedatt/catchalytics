@@ -42,6 +42,19 @@ export interface RawSave {
       items?: Record<string, number>;
     };
   };
+  /**
+   * Elite progress per legend zone. `r.t` is the best tier beaten since the v0.6 rework (`t`, `team` are older),
+   * `got` the reward paid per tier, `cx` the Elite ✦ stage (`won`: shiny boss beaten, `caught`).
+   */
+  elite?: Record<
+    string,
+    {
+      t?: number;
+      r?: { t: number; ats?: Record<string, number> };
+      got?: Record<string, string>;
+      cx?: { won?: number; caught?: number; tries?: number };
+    }
+  >;
   /** Mega Stones: `g` for normal Pokémon, `s` for shiny ones; stone → [ready, in use by a Mega-evolved Pokémon]. */
   mega?: { g?: Record<string, [number, number]>; s?: Record<string, [number, number]> };
   /**
@@ -72,7 +85,6 @@ export interface RawSave {
      */
     slots?: { mons?: SaveMon[]; bay?: number; theme?: string; from?: number; start?: number; end?: number }[];
   };
-  elite?: Record<string, { t?: number; ats?: Record<string, number> }>;
 }
 
 export interface Owned {

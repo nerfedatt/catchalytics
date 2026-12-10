@@ -29,6 +29,8 @@ export interface CandyFloorEstimate {
  * Candy Factory run estimate. Every 5th floor is a camp (full heal), so each stretch of 4 fight floors is independent:
  * we simulate each stretch from full HP and chain the odds. Stretches before `skipBelow` are assumed cleared when the
  * stretch at `skipBelow` is cleared at least 98% of the time (they're far easier).
+ * Random numbers don't depend on the team: sim `s` of a stretch always meets the same foes and starts the same fight
+ * stream, so two teams are compared on the same draws and small gains aren't just noise.
  */
 export function estimateCandyFloor(
   d: GameData,
@@ -40,7 +42,6 @@ export function estimateCandyFloor(
 ): CandyFloorEstimate {
   const c = candyRules(d);
   const pool = candyPool(d, type, dexMax);
-  const rand = mulberry32(4241 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
   const trainer = d.rules.battle.enemyDamage.trainer ?? 0.9;
   const cache = new Map<string, Fighter>();
   const foeAt = (sp: Species, floor: number) => {
@@ -55,12 +56,15 @@ export function estimateCandyFloor(
     const n = c.STEP - 1;
     const dist = new Array(n + 1).fill(0);
     for (let s = 0; s < sims; s++) {
+      const foeRand = mulberry32(4241 + from * 7919 + s * 104729);
+      const fightRand = mulberry32(9173 + from * 6007 + s * 130363);
+      const foes = Array.from({ length: n * c.SIZE }, () => pool[Math.floor(foeRand() * pool.length)]);
       const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
       let cleared = 0,
         alive = true;
       for (let fl = from; fl < from + n && alive; fl++) {
         for (let i = 0; i < c.SIZE && alive; i++)
-          alive = simFight(d, members, foeAt(pool[Math.floor(rand() * pool.length)], fl), trainer, rand).survived;
+          alive = simFight(d, members, foeAt(foes[(fl - from) * c.SIZE + i], fl), trainer, fightRand).survived;
         if (alive) cleared++;
       }
       dist[cleared] += 1 / sims;
@@ -111,7 +115,10 @@ export interface TeamSuggestion<E> {
   estimate: E;
 }
 
-/** Best Candy Factory team: the top scorers against the pool around floor 75, then single swaps that raise the expected floor. */
+/**
+ * Best Candy Factory team: the top scorers against the pool around floor 75, then single swaps that raise the expected
+ * floor. A swap found with the quick estimate is kept only if it still gains `minGain` floors with the steady one.
+ */
 export function suggestCandyTeam(
   d: GameData,
   pool: Candidate[],
@@ -151,8 +158,11 @@ export function suggestCandyTeam(
       dexMax,
       sims,
     );
+  const minGain = 0.3,
+    steadySims = 60;
   let team = short.slice(0, size);
   let best = est(team).expected;
+  let steady = est(team, steadySims).expected;
   const bench = short.slice(size);
   let done = 0;
   for (const b of bench) {
@@ -174,8 +184,14 @@ export function suggestCandyTeam(
       }
     }
     if (swap >= 0) {
-      team[swap] = b;
-      best = val;
+      const t2 = team.slice();
+      t2[swap] = b;
+      const v = est(t2, steadySims).expected;
+      if (v > steady + minGain) {
+        team = t2;
+        best = val;
+        steady = v;
+      }
     }
     onProgress?.(++done / bench.length);
   }
@@ -197,6 +213,33 @@ export interface UpgradePick {
 }
 
 /**
+ * True when you already own the same species at Lv100 that's at least as strong as `c` would be at Lv100: same or
+ * higher rank and shiny bonus, and no taste boost of `c` that the other lacks. Leveling `c` then gains nothing.
+ */
+export function outclassedAt100(c: Candidate, owned: Candidate[]): boolean {
+  return owned.some(
+    (o) =>
+      o.key !== c.key &&
+      o.sp.id === c.sp.id &&
+      o.ctx.level >= 100 &&
+      o.ctx.rank >= c.ctx.rank &&
+      o.ctx.shinyBonus >= c.ctx.shinyBonus &&
+      Object.entries(c.ctx.taste ?? {}).every(([k, v]) => (v ?? 1) <= (o.ctx.taste?.[k as keyof typeof c.ctx.taste] ?? 1)),
+  );
+}
+
+export interface LevelUpOptions {
+  /** Team slots tried for a Pokémon not in the team (default: all). */
+  slots?: number[];
+  /** Most picks returned. */
+  top?: number;
+  /** Least gain worth showing, in the measure's unit. */
+  minGain?: number;
+  /** A slower, steadier measure: a pick is kept only if it still gains `minGain` with it. */
+  confirm?: (t: Candidate[]) => number;
+}
+
+/**
  * Level-ups worth doing for an event: each shortlisted Pokémon below Lv100 is tried at Lv100 (same rank), as itself
  * when already in the team, else in place of the members at `slots` (the weakest, to keep it fast). Best gains first.
  */
@@ -204,21 +247,23 @@ export function levelUpPicks(
   team: Candidate[],
   measure: (t: Candidate[]) => number,
   shortlist: Candidate[],
-  slots: number[] = team.map((_, i) => i),
-  top = 5,
+  opts: LevelUpOptions = {},
 ): UpgradePick[] {
+  const { slots = team.map((_, i) => i), top = 5, minGain = 0.005, confirm } = opts;
   const base = measure(team);
+  const steadyBase = confirm?.(team) ?? 0;
   const picks: UpgradePick[] = [];
   for (const c of shortlist) {
     if (c.ctx.level >= 100) continue;
     const up: Candidate = { ...c, ctx: { ...c.ctx, level: 100 } };
     const at = team.findIndex((t) => t.key === c.key);
     let bestGain = 0,
+      bestTeam: Candidate[] | null = null,
       replaces: string | null = null;
     if (at >= 0) {
-      const t2 = team.slice();
-      t2[at] = up;
-      bestGain = measure(t2) - base;
+      bestTeam = team.slice();
+      bestTeam[at] = up;
+      bestGain = measure(bestTeam) - base;
     } else {
       for (const j of slots) {
         const t2 = team.slice();
@@ -226,11 +271,14 @@ export function levelUpPicks(
         const g = measure(t2) - base;
         if (g > bestGain) {
           bestGain = g;
+          bestTeam = t2;
           replaces = team[j].key;
         }
       }
     }
-    if (bestGain >= 0.005) picks.push({ after: up, before: c, replaces, gain: bestGain, what: `Lv${c.ctx.level} → Lv100` });
+    if (bestGain < minGain || !bestTeam) continue;
+    if (confirm) bestGain = confirm(bestTeam) - steadyBase;
+    if (bestGain >= minGain) picks.push({ after: up, before: c, replaces, gain: bestGain, what: `Lv${c.ctx.level} → Lv100` });
   }
   return picks.sort((a, b) => b.gain - a.gain).slice(0, top);
 }

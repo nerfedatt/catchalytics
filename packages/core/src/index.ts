@@ -12,5 +12,7 @@ export * from './bloc.ts';
 export * from './candy.ts';
 export * from './raid.ts';
 export * from './teams.ts';
+export * from './assign.ts';
 export * from './xp.ts';
 export * from './today.ts';
+export * from './legend.ts';

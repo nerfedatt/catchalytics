@@ -63,8 +63,9 @@ const running = computed(() => bays.value.filter((b) => b.running && !b.running.
           <button class="btn" @click="resetAll">⚡ Optimize all</button>
         </div>
         <p class="muted note">
-          Today's bays from your save. Suggestions put your best copies for each theme first, never twice; the guard check runs by itself
-          (floors 100 and 150, rank I and II guards ×2). Click a Pokémon for its stats and grades; change it from the list to try another.
+          Today's bays from your save. Suggestions split your Pokémon across all open bays at once for the best total (no Pokémon twice), so
+          no bay gets only the leftovers; the guard check runs by itself (floors 100 and 150, rank I and II guards ×2). Click a Pokémon for
+          its stats and grades; change it from the list to try another.
         </p>
         <p v-if="!bays.length" class="muted">No bay found in your save.</p>
         <div class="grid">

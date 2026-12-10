@@ -52,7 +52,7 @@ export function useCandidates(data: Ref<GameData | null>, minLevel = 30) {
     return allMons(s)
       .map(({ mon, where }) => ({ mon, where, sp: byId.get(baseSpeciesId(mon.id)) }))
       .filter((x): x is { mon: SaveMon; where: MonPlace; sp: Species } => !!x.sp)
-      .map((x) => ({ ...x, wire: { id: x.sp.id, ctx: statContextOf(x.mon, b), key: x.mon.uid } }));
+      .map((x) => ({ ...x, wire: { id: x.sp.id, ctx: statContextOf(x.mon, b), key: x.mon.uid, ...(x.mon.shiny ? { shiny: true } : {}) } }));
   });
   const free = computed(() => all.value.filter((x) => x.where === 'pc' && x.mon.level >= minLevel));
   const byUid = computed(() => new Map(all.value.map((x) => [x.mon.uid, x])));

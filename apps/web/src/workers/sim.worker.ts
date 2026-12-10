@@ -5,10 +5,15 @@ import {
   estimateCandyFloor,
   fighter,
   levelUpPicks,
+  legendRoles,
+  outclassedAt100,
+  planLegend,
   suggestBlocTeam,
   suggestCandyTeam,
   type Candidate,
   type GameData,
+  type LegendMember,
+  type LegendSetup,
   type StatContext,
   type TypeKey,
 } from '@pokecatch/core';
@@ -23,8 +28,31 @@ function hydrate(list: WireCandidate[]): Candidate[] {
 }
 const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
 
+function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): SimResponse {
+  const zone = d.rules.legend?.zones.find((z) => z.id === req.setup.zone);
+  if (!zone) throw new Error(`Unknown legend zone ${req.setup.zone}`);
+  const setup: LegendSetup = { zone, foe: req.setup.foe, tier: req.setup.tier, weather: req.setup.weather, night: req.setup.night };
+  const shiny = new Set([...req.pool, ...req.current].filter((c) => c.shiny).map((c) => c.key));
+  const toMember = (list: WireCandidate[]): LegendMember[] => hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
+  const cur = toMember(req.current);
+  const plan = planLegend(d, setup, toMember(req.pool), cur);
+  const back = (t: LegendMember[]): WireCandidate[] => t.map((m) => ({ ...wire(m), ...(m.shiny ? { shiny: true } : {}) }));
+  return {
+    kind: 'legend',
+    team: back(plan.team),
+    estimate: plan.estimate,
+    roles: legendRoles(d, setup, plan.team, plan.estimate),
+    margins: plan.margins.map((m) => ({ alt: m.alt?.key ?? null, win: m.win, delta: m.delta })),
+    game: back(plan.game),
+    gameEstimate: plan.gameEstimate,
+    current: plan.current,
+    currentRoles: plan.current ? legendRoles(d, setup, cur, plan.current) : null,
+  };
+}
+
 function run(req: SimRequest): SimResponse {
   const d = data!;
+  if (req.kind === 'legend') return runLegend(d, req);
   if (req.kind === 'bloc') {
     const pool = hydrate(req.pool);
     const boss = byId().get(req.boss)!;
@@ -32,8 +60,9 @@ function run(req: SimRequest): SimResponse {
     const current = hydrate(req.current);
     const cur = current.length ? estimateBloc(d, current, boss, req.taste, 120, 7) : null;
     // Level-up picks: the 12 strongest under Lv100 (solo damage at Lv100), tried in place of the 3 weakest members.
+    // Skipped when you already own the same species at Lv100 that's at least as strong.
     const under = pool
-      .filter((c) => c.ctx.level < 100)
+      .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
       .map((c) => ({ c, v: estimateBloc(d, [{ ...c, ctx: { ...c.ctx, level: 100 } }], boss, req.taste, 3).dmg }))
       .sort((a, b) => b.v - a.v)
       .slice(0, 12)
@@ -43,7 +72,10 @@ function run(req: SimRequest): SimResponse {
       .sort((a, b) => a[0] - b[0])
       .slice(0, 3)
       .map(([, i]) => i);
-    const picks = levelUpPicks(sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, weakest);
+    const picks = levelUpPicks(sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, {
+      slots: weakest,
+      confirm: (t) => estimateBloc(d, t, boss, req.taste, 64, 11).progress,
+    });
     return {
       kind: 'bloc',
       team: sug.team.map(wire),
@@ -67,7 +99,7 @@ function run(req: SimRequest): SimResponse {
   const cur = current.length ? est(current, 40) : null;
   const scoreAt100 = (c: Candidate) => candyScore(d, { ...c, ctx: { ...c.ctx, level: 100 } }, type, 75, req.dexMax);
   const under = pool
-    .filter((c) => c.ctx.level < 100)
+    .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
     .map((c) => ({ c, v: scoreAt100(c) }))
     .sort((a, b) => b.v - a.v)
     .slice(0, 8)
@@ -78,7 +110,12 @@ function run(req: SimRequest): SimResponse {
     .sort((a, b) => a[0] - b[0])
     .slice(0, 2)
     .map(([, i]) => i);
-  const picks = levelUpPicks(sug.team, (t) => est(t, 12).expected, under, weakest);
+  // Quick 12-sim pass, then a 100-sim check: a pick must still gain 0.25 floors.
+  const picks = levelUpPicks(sug.team, (t) => est(t, 12).expected, under, {
+    slots: weakest,
+    minGain: 0.25,
+    confirm: (t) => est(t, 100).expected,
+  });
   return {
     kind: 'candy',
     team: sug.team.map(wire),
