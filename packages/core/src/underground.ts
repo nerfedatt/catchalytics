@@ -148,7 +148,7 @@ export interface RunEstimate {
 
 /**
  * A geode's worth in shards, by tier: the shop price of its gem (`GEM_PRICE`), counting the chance that opening it
- * upgrades the tier (`GEODE_UP`, a chain). Tier 4 (Mega geode) is priced like the shop's Opal.
+ * upgrades the tier (`GEODE_UP`, a chain). Tier 4 (Supreme geode) is priced like the shop's Supreme gem.
  */
 export function geodeValues(d: GameData): number[] {
   const p = ug(d).gemPrice ?? [],
@@ -162,7 +162,7 @@ export function geodeValues(d: GameData): number[] {
  * Expected gem value (shards plus geodes priced by `geodeValues`) of clearing one floor, after the game's loot code:
  * `wallRolls` rolls on the floor's band, each doubled with chance (bonus − 1), and on guard floors `guardShards`·bonus
  * shards plus `guardRolls` rolls among guard items. bonus = START_BONUS of the start floor × LOOT_MULT. Floors below the
- * start give nothing. Mega geodes need Mega Evolution unlocked (`mega`).
+ * start give nothing. Supreme geodes need Mega Evolution unlocked (`mega`).
  */
 export function floorGemValue(d: GameData, floor: number, start: number, mega = true): number {
   const u = ug(d),
