@@ -6,6 +6,7 @@ import {
   fighter,
   levelUpPicks,
   legendRoles,
+  outclassedAt100,
   planLegend,
   suggestBlocTeam,
   suggestCandyTeam,
@@ -59,8 +60,9 @@ function run(req: SimRequest): SimResponse {
     const current = hydrate(req.current);
     const cur = current.length ? estimateBloc(d, current, boss, req.taste, 120, 7) : null;
     // Level-up picks: the 12 strongest under Lv100 (solo damage at Lv100), tried in place of the 3 weakest members.
+    // Skipped when you already own the same species at Lv100 that's at least as strong.
     const under = pool
-      .filter((c) => c.ctx.level < 100)
+      .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
       .map((c) => ({ c, v: estimateBloc(d, [{ ...c, ctx: { ...c.ctx, level: 100 } }], boss, req.taste, 3).dmg }))
       .sort((a, b) => b.v - a.v)
       .slice(0, 12)
@@ -70,7 +72,10 @@ function run(req: SimRequest): SimResponse {
       .sort((a, b) => a[0] - b[0])
       .slice(0, 3)
       .map(([, i]) => i);
-    const picks = levelUpPicks(sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, weakest);
+    const picks = levelUpPicks(sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, {
+      slots: weakest,
+      confirm: (t) => estimateBloc(d, t, boss, req.taste, 64, 11).progress,
+    });
     return {
       kind: 'bloc',
       team: sug.team.map(wire),
@@ -94,7 +99,7 @@ function run(req: SimRequest): SimResponse {
   const cur = current.length ? est(current, 40) : null;
   const scoreAt100 = (c: Candidate) => candyScore(d, { ...c, ctx: { ...c.ctx, level: 100 } }, type, 75, req.dexMax);
   const under = pool
-    .filter((c) => c.ctx.level < 100)
+    .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
     .map((c) => ({ c, v: scoreAt100(c) }))
     .sort((a, b) => b.v - a.v)
     .slice(0, 8)
@@ -105,7 +110,12 @@ function run(req: SimRequest): SimResponse {
     .sort((a, b) => a[0] - b[0])
     .slice(0, 2)
     .map(([, i]) => i);
-  const picks = levelUpPicks(sug.team, (t) => est(t, 12).expected, under, weakest);
+  // Quick 12-sim pass, then a 100-sim check: a pick must still gain 0.25 floors.
+  const picks = levelUpPicks(sug.team, (t) => est(t, 12).expected, under, {
+    slots: weakest,
+    minGain: 0.25,
+    confirm: (t) => est(t, 100).expected,
+  });
   return {
     kind: 'candy',
     team: sug.team.map(wire),
