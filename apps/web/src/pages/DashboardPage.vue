@@ -8,7 +8,7 @@ import {
   shinyBonusByRegion,
   statContextOf,
   allMons,
-  baseSpeciesId,
+  speciesOf,
   letter,
   REGIONS,
   dailyChecklist,
@@ -54,7 +54,7 @@ const strongest = computed(() => {
   const scale = gradeScale(d, mu);
   const byId = speciesById(d);
   return allMons(s)
-    .map(({ mon }) => ({ mon, sp: byId.get(baseSpeciesId(mon.id)) }))
+    .map(({ mon }) => ({ mon, sp: speciesOf(byId, mon.id) }))
     .filter((x): x is { mon: typeof x.mon; sp: NonNullable<typeof x.sp> } => !!x.sp)
     .map((x) => ({ ...x, grade: scale(scoreIn(d, x.sp, mu, statContextOf(x.mon, b)).score) }))
     .sort((a, b2) => b2.grade - a.grade)

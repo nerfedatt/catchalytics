@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { baseSpeciesId, type SaveMon, type Species } from '@pokecatch/core';
+import { speciesOf, type SaveMon, type Species } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import UndergroundBay from '../components/UndergroundBay.vue';
@@ -33,7 +33,7 @@ const resetAll = () => (teams.value = bays.value.map((b) => [...b.recommended]))
 
 const opened = ref<{ species: Species; mon: SaveMon; theme: string } | null>(null);
 const open = (mon: SaveMon, theme: string) => {
-  const sp = data.value ? speciesById(data.value).get(baseSpeciesId(mon.id)) : undefined;
+  const sp = data.value ? speciesOf(speciesById(data.value), mon.id) : undefined;
   if (sp) opened.value = { species: sp, mon, theme };
 };
 const running = computed(() => bays.value.filter((b) => b.running && !b.running.done).length);

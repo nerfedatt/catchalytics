@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeTiers } from '../../../packages/core/src/rarity.ts';
+import { computeTiers, type DexEntry } from '../../../packages/core/src/rarity.ts';
 import { regionOf } from '../../../packages/core/src/regions.ts';
 import type { GameData, Move, RawSpecies } from '../../../packages/core/src/types.ts';
 import { accuracyOf, buildLearnsets, evalLiteral, evalLoose, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
@@ -30,6 +30,8 @@ async function getBundles(): Promise<{ build: string; src: string; en: string | 
   if (!app) throw new Error('App bundle URL not found in boot.js (the loader changed).');
   return { build: path.basename(app), src: await cached(app), en: en ? await cached(en) : null };
 }
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 const { build, src, en } = await getBundles();
 const take = (name: string): any => evalLiteral(literalAfter(src, `a.${name}=`));
@@ -87,10 +89,28 @@ const full = {
 fs.writeFileSync(path.join(dataDir, 'game-latest.json'), JSON.stringify(full));
 
 // ---- Slim file for the dashboard ----
-// Mega forms live in their own module (`a.KALOS.megas`): only their base and stats matter for rarity.
-const MEGAS = ((evalLoose(literalAfter(src, 'a.KALOS=')) as Loose)?.megas ?? []) as { base: number; stats: Record<string, number> }[];
-if (!MEGAS.length) console.warn('No Mega forms found (a.KALOS.megas): rarities of species that Mega Evolve may be low.');
-const tiers = computeTiers(POKEDEX, EVOLUTIONS, HABITATS, CONFIG.TIER_MIN, MEGAS);
+// The game's runtime dex: its UNOWN, SPECIALS and FORMS modules push Unown letters, event Pokémon and every form
+// (Megas from `a.KALOS.megas`, Rotom, Arceus plates…) into POKEDEX. We run them on a copy, in the bundle's order.
+const KALOS = (evalLoose(literalAfter(src, 'a.KALOS=')) as Loose) ?? {};
+if (!KALOS.megas?.length) console.warn('No Mega forms found (a.KALOS.megas): Megas will be missing.');
+const RT_DEX: Loose[] = structuredClone(POKEDEX);
+const RT_EVOLUTIONS: Record<string, RawEvolution[]> = structuredClone(EVOLUTIONS);
+const rtCtx = { CONFIG, POKEDEX: RT_DEX, MOVES, BASE_EXP: {}, EVOLUTIONS: RT_EVOLUTIONS, KALOS, TYPES };
+evalTable(src, 'UNOWN', rtCtx);
+evalTable(src, 'SPECIALS', rtCtx);
+const FORMS = evalTable(src, 'FORMS', rtCtx);
+if (!FORMS?.LIST) console.warn('FORMS module not found: forms and Megas will be missing.');
+/** FORMS entry id → its base species (the game's `FORMS.baseOf`). */
+const formBase: Record<number, number> = Object.fromEntries(((FORMS?.LIST ?? []) as Loose[]).map((z) => [z.id, z.base]));
+// Entries carry translation getters: keep plain fields.
+const added: Loose[] = RT_DEX.slice(POKEDEX.length).map((p) =>
+  Object.fromEntries(
+    Object.keys(p)
+      .filter((k) => !['name', 'genus', 'flavor'].includes(k))
+      .map((k) => [k, p[k]]),
+  ),
+);
+const tiers = computeTiers([...POKEDEX, ...(added as DexEntry[])], EVOLUTIONS, HABITATS, CONFIG.TIER_MIN, formBase);
 const blacklist = new Set<string>(CONFIG.MOVE_BLACKLIST);
 const power = movePowerOf(CONFIG, MOVES);
 const maxLevel: number = CONFIG.MAX_LEVEL ?? 100;
@@ -146,39 +166,69 @@ const toSpecies = (p: RawSpecies, LEARN: Map<number, [number, string, number][]>
 const species = POKEDEX.map((p) => toSpecies(p, LEARN));
 
 // ---- Legend zones and Elite (the game's `LegendZones`, CONFIG.LEGEND_ZONE / ELITE / BOSS_STATUS) ----
-/** The legend zones' boss forms (Giratina Origin, Kyurem fusions, Therians…). The game's FORMS module pushes them into its dex before the learnset builder runs: we do the same on a copy. */
-function bossForms(ids: Set<number>) {
-  const dex: Loose[] = structuredClone(POKEDEX);
-  const n0 = dex.length;
-  evalTable(src, 'FORMS', { CONFIG, POKEDEX: dex, MOVES, BASE_EXP: {}, EVOLUTIONS: structuredClone(EVOLUTIONS) });
-  // Its entries carry translation getters: keep plain fields.
-  const added = dex.splice(n0).map((p) =>
-    Object.fromEntries(
-      Object.keys(p)
-        .filter((k) => !['name', 'genus', 'flavor'].includes(k))
-        .map((k) => [k, p[k]]),
-    ),
-  );
-  const raw = POKEDEX as Loose[];
-  const LEARN = buildLearnsets(src, {
-    CONFIG,
-    MOVES,
-    STATUS,
-    POKEDEX: [...structuredClone(POKEDEX), ...structuredClone(added)],
-    EVOLUTIONS: structuredClone(EVOLUTIONS),
-  });
-  const formsSrc = literalAfter(src, 'a.FORMS=function()');
-  return added
-    .filter((p) => ids.has(p.id))
-    .map((p) => {
-      const base = raw.find((b) => b.id === p.num);
-      // Label as the game builds it: full forms by their own name, others "Base (Form)".
-      const full = new RegExp(`\\{id:${p.id},base:${p.num},[^}]*?full:!0`).test(formsSrc);
-      const form = p.form ? (UI[p.form] ?? p.form) : String(p.id);
-      const baseName = EN.pokemon[p.num]?.[0] ?? base?.name ?? String(p.num);
-      return toSpecies({ ...(p as RawSpecies), name: base?.name ?? baseName }, LEARN, full ? form : `${baseName} (${form})`);
-    });
+// ---- Forms (Megas, Primals, Rotom, Arceus, Unown letters, event Pokémon…) ----
+const formsSrc = literalAfter(src, 'a.FORMS=function()');
+const SPECIALS: Loose[] = (() => {
+  try {
+    return evalLoose(literalAfter(src, 'a.SPECIALS=function(){const t=')) as Loose[];
+  } catch {
+    return [];
+  }
+})();
+const megaTag = new Map<number, string>(((KALOS.megas ?? []) as Loose[]).map((m) => [m.id, m.tag]));
+const plateOf = new Map<number, string>(((FORMS?.LIST ?? []) as Loose[]).filter((z) => z.plate).map((z) => [z.id, z.plate]));
+/** The form's English label: Mega, Mega X, Primal, a plate's type, or the game's own form name. */
+function formLabel(p: Loose): string | undefined {
+  if (p.mega) {
+    const tag = megaTag.get(p.id) ?? 'M';
+    return tag === 'P' ? 'Primal' : tag.length > 1 ? `Mega ${tag[1]}` : 'Mega';
+  }
+  if (plateOf.has(p.id)) return cap(plateOf.get(p.id)!);
+  return p.form ? (UI[p.form] ?? p.form) : undefined;
 }
+/** The form's English name, as the game labels it. */
+function formName(p: Loose): string {
+  const base = p.num as number;
+  const baseName = EN.pokemon[base]?.[0] ?? (POKEDEX.find((b) => b.id === base)?.name as string) ?? String(base);
+  const sub = (k: string, v: Record<string, string>) => (UI[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+  if (p.mega) {
+    const tag = megaTag.get(p.id) ?? 'M';
+    if (tag === 'P') return sub('Primo-{name}', { name: baseName });
+    return tag.length > 1 ? sub('Méga-{name} {xy}', { name: baseName, xy: tag[1] }) : sub('Méga-{name}', { name: baseName });
+  }
+  if (p.unique) {
+    const sp = SPECIALS.find((x) => x.id === p.id);
+    return sp?.name ?? (sp?.label ? (UI[sp.label] ?? sp.label) : baseName);
+  }
+  if (formBase[p.id] == null) return `${baseName} ${p.form ?? ''}`.trim(); // Unown letters
+  // Full forms by their own name, others "Base (Form)".
+  const full = new RegExp(`\\{id:${p.id},base:${base},[^}]*?full:!0`).test(formsSrc);
+  const form = formLabel(p) ?? String(p.id);
+  return full ? form : `${baseName} (${form})`;
+}
+const FORM_LEARN = buildLearnsets(src, {
+  CONFIG,
+  MOVES,
+  STATUS,
+  POKEDEX: [...structuredClone(POKEDEX), ...structuredClone(added)],
+  EVOLUTIONS: structuredClone(RT_EVOLUTIONS),
+});
+const sameStats = (a: Record<string, number>, b: Record<string, number>) => Object.keys(a).every((k) => a[k] === b[k]);
+const forms = added.map((p) => {
+  const base = POKEDEX.find((b) => b.id === p.num)!;
+  const sp = toSpecies({ ...(p as RawSpecies), name: base?.name ?? String(p.num) }, FORM_LEARN, formName(p));
+  const cosmetic =
+    !p.mega && !p.unique && !!base && [...p.types].sort().join() === [...base.types].sort().join() && sameStats(p.stats, base.stats);
+  return {
+    ...sp,
+    region: regionOf(p.num),
+    base: p.num as number,
+    ...(formLabel(p) ? { form: formLabel(p) } : {}),
+    ...(p.mega ? { mega: true } : {}),
+    ...(p.unique ? { unique: true } : {}),
+    ...(cosmetic ? { cosmetic: true } : {}),
+  };
+});
 
 function legendRules(): NonNullable<GameData['rules']['legend']> {
   const ret = literalAfter(src, 'a.LegendZones=');
@@ -225,15 +275,11 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
   const ids = new Set<number>(out.flatMap((z) => [z.id, ...(z.forms ?? [])]));
   for (const t of Object.values(tips) as number[][]) t.forEach((id) => ids.add(id));
   const missing = new Set([...ids].filter((id) => !dexIds.has(id)));
-  const forms = bossForms(missing);
-  for (const f of forms) {
-    f.learn.forEach(([, m]) => usedMoves.add(m));
-    f.learnStatus?.forEach(([, m]) => usedMoves.add(m));
-  }
+  const bossForms = forms.filter((f) => missing.has(f.id));
   for (const z of out) if (z.burst && MOVES[z.burst]) usedMoves.add(z.burst);
   return {
     zones: out,
-    forms,
+    forms: bossForms,
     eliteAdj: adj,
     eliteChroma: chroma,
     eliteTips: tips,
@@ -323,7 +369,6 @@ const THEME_NAMES: Record<string, string> = {
   ancient: 'Ancient',
   galleries: 'Tunnels',
 };
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** Pokéblock boss fight (`BlocBoss.plan`): a timed damage race, see packages/core/src/bloc.ts. */
 function blocRules() {
@@ -386,8 +431,9 @@ const slim: GameData = {
   extractedAt: full.extractedAt,
   types: Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { name: cap(k), color: v.color }])),
   typeChart: TYPE_CHART,
-  tiers: CONFIG.TIERS.map((t: Loose) => ({ key: t.key, label: cap(t.key), color: t.color })),
+  tiers: CONFIG.TIERS.map((t: Loose) => ({ key: t.key, label: UI[t.label] ?? cap(t.key), color: t.color })),
   species,
+  forms,
   moves,
   itemNames: EN.items ?? {},
   megaStones: Object.fromEntries((take('MEGA_GEMS') as Loose[]).map((g) => [g.key, Math.floor((g.mega - 70000) / 10)])),

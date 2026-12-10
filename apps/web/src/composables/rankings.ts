@@ -1,6 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue';
 import {
-  baseSpeciesId,
+  listedSpecies,
   gradeScale,
   letter,
   matchupId,
@@ -47,7 +47,7 @@ function speciesGrades(data: GameData, mu: Matchup, shinyBonus: number) {
   if (!out) {
     const g = scaleFor(data, mu);
     out = new Map(
-      data.species.map((s) => {
+      listedSpecies(data).map((s) => {
         const d = scoreIn(data, s, mu, { level: 100, rank: 0, shinyBonus });
         return [s.id, { grade: g(d.score), bestMove: d.bestMove }];
       }),
@@ -84,9 +84,9 @@ export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>,
     const generic = speciesGrades(d, mu, shiny.value ? GENERIC_SHINY_BONUS : 0);
     const scale = scaleFor(d, mu);
     const mineMap = shiny.value ? owned.value?.shiny : owned.value?.normal;
-    return d.species.map((s) => {
+    return listedSpecies(d).map((s) => {
       const base = generic.get(s.id)!;
-      const mine = mineMap?.get(baseSpeciesId(s.id)) ?? null;
+      const mine = mineMap?.get(s.id) ?? null;
       const myGrade = mine && bonus.value ? scale(scoreIn(d, s, mu, statContextOf(mine, bonus.value)).score) : null;
       return { species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.bestMove, mine, myGrade };
     });

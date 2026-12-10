@@ -6,6 +6,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Overall Ranking lists every Mega and Primal (50), the forms with their own stats or types (Rotom, Deoxys, Arceus plates, Therians, Pumpkaboo sizes…) and the event Pokémon, each with its own stats, types, moves and rarity. A form sorts right after its base species in dex order, and its card shows the base's family. Cosmetic forms (Unown letters, Vivillon patterns, flower colours…) still count as their base species.
+- Rarity filter: Unique and Supreme.
+
+### Changed
+
+- Rarity follows the game's v0.6.22 rule: a Mega has its base species' rarity (Uncommon at least, Rare at least from 600 base stats), and the legendary Megas are **Supreme**. Opals are now Supreme gems: Power-Ups shows them as a fifth gem column, prices a Supreme Mega's rank-ups in them, and the Underground calls the Mega geode the Supreme geode.
+
+### Fixed
+
+- An owned Mega was read as the wrong species (Mega Charizard X as Sylveon), and other forms as their base species: each now uses its own form's stats, types and moves everywhere (rankings, teams, Underground, Candy Factory, Pokéblock).
+- Pokémon details: a form shows its base dex number and form label ("No. 6 · Mega X").
+
 ## [0.3.7] - 2026-12-10
 
 **Game:** v0.6.22, build `app.4a1547283b`

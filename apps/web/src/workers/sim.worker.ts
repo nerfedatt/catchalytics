@@ -1,5 +1,6 @@
 // Heavy event simulations off the main thread: team suggestions, current-team estimates and level-up picks.
 import {
+  allSpecies,
   candyScore,
   estimateBloc,
   estimateCandyFloor,
@@ -20,7 +21,7 @@ import {
 import type { SimRequest, SimResponse, WireCandidate } from './simTypes.ts';
 
 let data: GameData | null = null;
-const byId = () => new Map(data!.species.map((s) => [s.id, s]));
+const byId = () => new Map(allSpecies(data!).map((s) => [s.id, s]));
 
 function hydrate(list: WireCandidate[]): Candidate[] {
   const m = byId();

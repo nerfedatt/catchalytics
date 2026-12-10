@@ -25,7 +25,7 @@ const props = defineProps<{
   /** uids picked in the other bays */ elsewhere: Set<string>;
   /** Your best Underground floor (`under.best`): the game offers start floors up to it. */
   bestFloor: number;
-  /** Mega Evolution open: Mega geodes can drop. */
+  /** Mega Evolution open: Supreme geodes can drop. */
   mega: boolean;
 }>();
 const team = defineModel<string[]>({ required: true });
@@ -150,7 +150,7 @@ const liveBay = computed(() => {
 const liveTime = computed(() =>
   live.value.under ? new Date(live.value.under.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
 );
-const GEODES = ['Common', 'Uncommon', 'Rare', 'Legendary', 'Mega'];
+const GEODES = ['Common', 'Uncommon', 'Rare', 'Legendary', 'Supreme'];
 const itemLabel = (key: string) => {
   const [kind, id] = key.split(':');
   if (kind === 'geode') return `${GEODES[Number(id)] ?? ''} geode`;
