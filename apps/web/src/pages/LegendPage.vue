@@ -282,6 +282,13 @@ const tierNote = computed(() => {
   const t5 = Math.min(t, 5);
   return `${tierName(t)}: the boss is rank ${t5}; your ranks above ${t5} count ×${R.ELITE.OVER} (a rank V fights as ${(t5 + (5 - t5) * R.ELITE.OVER).toFixed(1)}), statuses land ×${R.ELITE.RESIST[t5] ?? 1} on it and only ${R.ELITE.LEGENDS} legendary may join. So each tier favours different picks.`;
 });
+const keysOf = (t: WireCandidate[]) =>
+  t
+    .map((w) => w.key)
+    .sort()
+    .join();
+/** The search keeps your current team when nothing beats it. */
+const sameAsCurrent = computed(() => !!res.value && keysOf(res.value.team) === keysOf(current.value.team.map((x) => x.wire)));
 const sameAsGame = computed(
   () =>
     !!res.value &&
@@ -411,6 +418,7 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
             <small class="muted"
               >boss left with {{ pct(res.estimate.bossLeft) }} HP on average · {{ res.estimate.rounds.toFixed(0) }} rounds</small
             >
+            <small v-if="sameAsCurrent" class="good">Your current team: nothing we tried beats it</small>
           </div>
           <div class="tile">
             <small class="muted">Your current team</small>

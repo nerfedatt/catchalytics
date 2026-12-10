@@ -829,13 +829,17 @@ export function planLegend(
     if (rest.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return false;
     return !isLegend(m.sp) || rest.filter((t) => isLegend(t.sp)).length < cap;
   };
-  let team = game.slice();
+  // Your current team, when it's a full team the search could field itself, is a second starting point.
+  const poolKeys = new Set(pool.map((m) => m.key));
+  const fieldable = current.length === size && current.every((m, i) => poolKeys.has(m.key) && fits(current, m, i));
+  const has = (team: LegendMember[], m: LegendMember) => team.some((t) => t.key === m.key);
+  let team = fieldable && goal(est(current)) > goal(est(game)) ? current.slice() : game.slice();
   let cur = est(team);
   for (let improved = true; improved && evals < budget;) {
     improved = false;
     for (let i = 0; i < team.length && evals < budget; i++) {
       for (const m of cands) {
-        if (team.includes(m) || !fits(team, m, i)) continue;
+        if (has(team, m) || !fits(team, m, i)) continue;
         const next = team.slice();
         next[i] = m;
         const e = est(next);
@@ -848,8 +852,18 @@ export function planLegend(
       }
     }
   }
+  // The search's pick, the game's, or your current team (kept on a tie): whichever does best over the long run.
   const gameEstimate = estimateLegend(d, setup, game, finalRuns, 11);
-  if (goal(gameEstimate) > goal(estimateLegend(d, setup, team, finalRuns, 11))) team = game;
+  const currentEstimate = current.length ? estimateLegend(d, setup, current, finalRuns, 11) : null;
+  let estimate = estimateLegend(d, setup, team, finalRuns, 11);
+  if (goal(gameEstimate) > goal(estimate)) {
+    team = game.slice();
+    estimate = gameEstimate;
+  }
+  if (fieldable && currentEstimate && goal(currentEstimate) >= goal(estimate)) {
+    team = current.slice();
+    estimate = currentEstimate;
+  }
   // What each pick is worth: its best replacement, among the top rivals by the game's value and the best swaps the
   // search tried, fought with the same random numbers as the team itself. A rival that clearly does better (the
   // search's short runs missed it) takes the slot, and the margins are measured again.
@@ -861,7 +875,7 @@ export function planLegend(
       at = -1,
       by: LegendMember | null = null;
     const margins = team.map((_, i): LegendMargin => {
-      const rivals = cands.filter((m) => !team.includes(m) && fits(team, m, i));
+      const rivals = cands.filter((m) => !has(team, m) && fits(team, m, i));
       const tried = rivals
         .map((m) => ({ m, e: cache.get(keyOf(swap(i, m), runs)) }))
         .filter((x): x is { m: LegendMember; e: LegendEstimate } => !!x.e)
@@ -886,7 +900,6 @@ export function planLegend(
     });
     return { margins, gain, at, by };
   };
-  let estimate = estimateLegend(d, setup, team, finalRuns, 11);
   let margins: LegendMargin[] = team.map(() => ({ alt: null, win: 0, delta: 0 }));
   for (let pass = 0; mRuns && pass < 3; pass++) {
     const m = measure(team);
@@ -906,7 +919,7 @@ export function planLegend(
     margins,
     game,
     gameEstimate,
-    current: current.length ? estimateLegend(d, setup, current, finalRuns, 11) : null,
+    current: currentEstimate,
   };
 }
 
