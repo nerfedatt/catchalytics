@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Legendary Bosses: click a team card or one of the game's recommended Pokémon to open its detail card (your best one of that species, if you own it).
+
+### Changed
+
+- Team cards (Legendary Bosses, Shiny Raid, Pokéblock, Candy Factory) take at least a sixth of the row: six per row on wide screens, fewer on narrow ones.
+
 ## [0.3.2] - 2026-12-10
 
 **Game:** v0.6.2, build `app.04653a29e3`

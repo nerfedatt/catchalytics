@@ -11,12 +11,16 @@ import {
   type LegendRole,
   type LegendTier,
   type LegendZone,
+  type SaveMon,
+  type Species,
 } from '@pokecatch/core';
+import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import TeamGrid, { type TeamChip } from '../components/TeamGrid.vue';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
+import { useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { simulate, useCandidates, type OwnedMon } from '../composables/sim.ts';
 import { badgeBg, roman, type PixelOption } from '../ui.ts';
@@ -299,6 +303,22 @@ const tips = computed(() => {
   const own = new Set([...byUid.value.values()].map((x) => x.mon.id));
   return ids.map((id) => ({ id, name: nameOf(id), owned: own.has(id) }));
 });
+// ---- Detail card ----
+const bonus = useShinyBonus(data);
+const opened = ref<{ species: Species; mon: SaveMon | null } | null>(null);
+/** Your best one of a species (shiny, then rank, then level), if any. */
+const bestOwned = (id: number) =>
+  [...byUid.value.values()]
+    .filter((x) => x.mon.id === id)
+    .sort((a, b) => +!!b.mon.shiny - +!!a.mon.shiny || (b.mon.rank ?? 0) - (a.mon.rank ?? 0) || b.mon.level - a.mon.level)[0];
+function openUid(uid: string) {
+  const x = byUid.value.get(uid);
+  if (x) opened.value = { species: x.sp, mon: x.mon };
+}
+function openSpecies(id: number) {
+  const sp = data.value && legendSpecies(data.value, id);
+  if (sp) opened.value = { species: sp, mon: bestOwned(id)?.mon ?? null };
+}
 const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`);
 </script>
 
@@ -418,10 +438,10 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
           {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
           took the slot, <b>Swappable</b> means a rival does about as well.
         </p>
-        <TeamGrid :members="suggested" />
+        <TeamGrid :members="suggested" clickable @open="openUid" />
         <template v-if="current.team.length || current.dropped.length">
           <h4>Your current team <small class="muted">(set in the game)</small></h4>
-          <TeamGrid :members="currentCards" />
+          <TeamGrid :members="currentCards" clickable @open="openUid" />
           <p v-if="current.dropped.length" class="muted note">
             Left out in Elite (one per species, {{ L?.ELITE.LEGENDS }} legendary): {{ current.dropped.map((x) => x.sp.name).join(', ') }}.
           </p>
@@ -429,20 +449,33 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
         <template v-if="tips.length">
           <h4>The game's recommended Pokémon <small class="muted">(species only)</small></h4>
           <div class="tips">
-            <span
+            <button
               v-for="t in tips"
               :key="t.id"
+              type="button"
               class="tipmon"
               :class="{ off: !t.owned }"
-              :title="t.owned ? 'You own one' : 'Not in your box'"
+              :title="t.owned ? 'You own one: open its details' : 'Not in your box: open its details'"
+              @click="openSpecies(t.id)"
             >
               <img :src="spriteUrl(t.id)" alt="" loading="lazy" />{{ t.name }}
-            </span>
+            </button>
           </div>
         </template>
       </template>
     </div>
   </section>
+  <PokemonDetail
+    v-if="opened && data"
+    :species="opened.species"
+    :shiny="!!opened.mon?.shiny"
+    :mine="opened.mon"
+    :bonus="bonus"
+    matchup-key="overall"
+    :is-owned="(id: number) => !!bestOwned(id)"
+    @open="openSpecies"
+    @close="opened = null"
+  />
 </template>
 
 <style scoped>
@@ -551,6 +584,12 @@ h4 {
 }
 .tipmon {
   display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
   align-items: center;
   gap: 4px;
 }
@@ -558,6 +597,9 @@ h4 {
   width: 32px;
   height: 32px;
   object-fit: contain;
+}
+.tipmon:hover {
+  color: var(--yellow);
 }
 .tipmon.off {
   opacity: 0.45;
