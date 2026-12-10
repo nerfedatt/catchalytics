@@ -88,11 +88,12 @@ export function accuracyOf(config: Loose, moves: Loose, power: number, key: stri
  */
 export function buildLearnsets(src: string, a: Loose): Map<number, [number, string, number][]> {
   const start =
-    /const (\w+)=a\.CONFIG,(\w+)=\{\};for\(const (\w+) of a\.POKEDEX\)\2\[\3\.id\]=\3;const \w+=\3=>\1\.MOVE_POWER_OVERRIDES\[\3\]\?\?([\w$]+)\(/.exec(
+    // A few short statements may sit between the dex loop and the power helper (v0.6.22: PENSION.ONE_ONLY flags).
+    /const (\w+)=a\.CONFIG,(\w+)=\{\};for\(const (\w+) of a\.POKEDEX\)\2\[\3\.id\]=\3;(?:[^;{}]{0,200};){0,4}const \w+=(\w+)=>\1\.MOVE_POWER_OVERRIDES\[\4\]\?\?([\w$]+)\(/.exec(
       src,
     );
   if (!start) throw new Error('Learnset builder not found (the bundle changed).');
-  const [, , dex, , powerFn] = start;
+  const [, , dex, , , powerFn] = start;
   const tail = /\.learnAll=[\w$]+\.sort\([^)]*\)=>[^)]*\)\}/g;
   tail.lastIndex = start.index;
   const end = tail.exec(src);

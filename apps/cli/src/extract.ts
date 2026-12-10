@@ -87,7 +87,10 @@ const full = {
 fs.writeFileSync(path.join(dataDir, 'game-latest.json'), JSON.stringify(full));
 
 // ---- Slim file for the dashboard ----
-const tiers = computeTiers(POKEDEX, EVOLUTIONS, HABITATS, CONFIG.TIER_MIN);
+// Mega forms live in their own module (`a.KALOS.megas`): only their base and stats matter for rarity.
+const MEGAS = ((evalLoose(literalAfter(src, 'a.KALOS=')) as Loose)?.megas ?? []) as { base: number; stats: Record<string, number> }[];
+if (!MEGAS.length) console.warn('No Mega forms found (a.KALOS.megas): rarities of species that Mega Evolve may be low.');
+const tiers = computeTiers(POKEDEX, EVOLUTIONS, HABITATS, CONFIG.TIER_MIN, MEGAS);
 const blacklist = new Set<string>(CONFIG.MOVE_BLACKLIST);
 const power = movePowerOf(CONFIG, MOVES);
 const maxLevel: number = CONFIG.MAX_LEVEL ?? 100;

@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-10
+
+**Game:** v0.6.22, build `app.4a1547283b`
+
+### Changed
+
+- Rarities follow v0.6.21: a species that Mega Evolves is at least as rare as its Mega (Alakazam, Gengar, Gyarados, Ampharos, Steelix, Houndoom and Aggron are Rare; Sableye and Mawile Uncommon), and a baby is never rarer than what it evolves into. The extractor reads the Mega forms from the game's Kalos data for this.
+
+### Fixed
+
+- Extractor: the game's v0.6.22 bundle added a statement inside its learnset builder, so `npm run extract` (and the Pages deploy, which runs it) failed with "Learnset builder not found".
+
 ## [0.3.3] - 2026-12-10
 
 **Game:** v0.6.2, build `app.04653a29e3`
