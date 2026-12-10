@@ -12,6 +12,8 @@ export function computeTiers(
   evolutions: Evolutions,
   habitats: Habitats,
   tierMin: Record<string, number> = {},
+  /** Mega forms (`KALOS.megas`): a species that Mega Evolves is at least as rare as its Mega (v0.6.21). */
+  megas: { base: number; stats: Record<string, number> }[] = [],
 ): Map<number, number> {
   const dex = new Map(pokedex.map((p) => [p.id, p]));
 
@@ -42,6 +44,14 @@ export function computeTiers(
     return out;
   };
   const bst = (id: number) => Object.values(dex.get(id)?.stats ?? {}).reduce((a, b) => a + b, 0);
+  // A Mega's own tier (`Ot`): Rare from 600 base stats, else Uncommon; its non-legendary base gets at least that (`kt`).
+  const megaMin = new Map<number, number>();
+  for (const m of megas) {
+    const b = dex.get(m.base);
+    if (!b || b.legendary || b.mythical) continue;
+    const t = Object.values(m.stats).reduce((a, x) => a + x, 0) >= 600 ? 2 : 1;
+    megaMin.set(m.base, Math.max(megaMin.get(m.base) ?? 0, t));
+  }
 
   // Best spawn share (in %) of each species over every habitat and its time/weather variants.
   const share = new Map<number, number>();
@@ -68,7 +78,11 @@ export function computeTiers(
     if (s.legendary || s.mythical) t = 3;
     else {
       t = s.captureRate <= 45 ? 2 : s.captureRate <= 120 ? 1 : 0;
-      if (!s.baby) {
+      // A baby is no rarer than what it evolves into (v0.6.21).
+      if (s.baby) {
+        const into = (evolutions[id] ?? []).map((e) => e.to).filter((x) => dex.has(x));
+        if (into.length) t = Math.min(t, ...into.map(tier));
+      } else {
         const p = pre(id);
         let avail = share.get(id) ?? 0;
         for (let n = p; n != null; n = pre(n)) avail = Math.max(avail, share.get(n) ?? 0);
@@ -77,7 +91,7 @@ export function computeTiers(
         const strength = power >= 500 ? 2 : power >= 400 ? 1 : 0;
         t = scarcity + strength >= 3 ? 2 : scarcity + strength === 2 ? 1 : 0;
         if (p != null) t = Math.max(t, 1, Math.min(2, tier(p)));
-        t = Math.max(t, tierMin[id] ?? 0);
+        t = Math.max(t, tierMin[id] ?? 0, megaMin.get(id) ?? 0);
       }
     }
     memo.set(id, t);
