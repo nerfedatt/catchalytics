@@ -284,7 +284,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           />
         </div>
         <div class="id">
-          <small class="muted">No. {{ species.base ?? species.id }}<template v-if="species.form"> · {{ species.form }}</template></small>
+          <small class="muted"
+            >No. {{ species.base ?? species.id }}<template v-if="species.form"> · {{ species.form }}</template></small
+          >
           <h2>
             <span v-if="shiny" class="gold">✦</span> {{ species.name }}
             <span v-if="mine?.rank" class="rank">{{ roman(mine.rank) }}</span>
