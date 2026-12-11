@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   REGIONS,
   STAT_KEYS,
@@ -266,8 +266,26 @@ const glow = computed(() => {
   return `radial-gradient(circle at 0 100%, color-mix(in srgb, ${tier.value?.color} ${a}%, transparent) 0, transparent ${r}%)`;
 });
 
+// The name column has a fixed width (so the family doesn't move); long names shrink to fit it instead of being cut.
+const NAME_PX = 40;
+const NAME_MIN_PX = 22;
+const nameEl = ref<HTMLElement>();
+const nameSize = ref(NAME_PX);
+const fitName = async () => {
+  nameSize.value = NAME_PX;
+  await nextTick();
+  const el = nameEl.value;
+  if (el && el.scrollWidth > el.clientWidth)
+    nameSize.value = Math.max(NAME_MIN_PX, Math.floor((NAME_PX * el.clientWidth) / el.scrollWidth));
+};
+watch(() => [props.species.id, props.shiny, props.mine?.rank], fitName);
+
 const onKey = (e: KeyboardEvent) => e.key === 'Escape' && emit('close');
-onMounted(() => window.addEventListener('keydown', onKey));
+onMounted(() => {
+  window.addEventListener('keydown', onKey);
+  void fitName();
+  void document.fonts?.ready.then(fitName); // the pixel font may load after the first measure
+});
 onUnmounted(() => window.removeEventListener('keydown', onKey));
 </script>
 
@@ -287,7 +305,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
           <small class="muted"
             >No. {{ species.base ?? species.id }}<template v-if="species.form"> · {{ species.form }}</template></small
           >
-          <h2>
+          <h2 ref="nameEl" :title="species.name" :style="{ fontSize: `${nameSize}px` }">
             <span v-if="shiny" class="gold">✦</span> {{ species.name }}
             <span v-if="mine?.rank" class="rank">{{ roman(mine.rank) }}</span>
           </h2>
@@ -564,7 +582,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 .id h2 {
   margin: 0 0 6px;
   font-size: 40px;
-  line-height: 1;
+  /* A fixed line box: a shrunk name keeps the tags where they were. */
+  line-height: 40px;
 }
 .rank {
   color: var(--yellow);

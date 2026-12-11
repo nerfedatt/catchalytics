@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- Pokémon details: long names such as "Darmanitan (Zen Mode)" shrink to fit the header instead of being cut off; the family tree stays in place.
+
 ## [0.3.9] - 2026-12-11
 
 **Game:** v0.6.23, build `app.221fb9ce33`
