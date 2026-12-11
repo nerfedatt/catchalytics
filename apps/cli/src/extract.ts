@@ -399,13 +399,18 @@ function candyRules() {
   };
 }
 
-/** Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool (`Q`, `Ue`, `oe`). */
+/**
+ * Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool. The server now
+ * draws the bosses (`Cloud.raids.days`) from the whole region (`K`): the client's capture-rate and `RARE_OUT`
+ * filters only apply to its offline fallback, and lanes have had Crobat, Beautifly or Staraptor. Only `NO_BOSS`
+ * stays out.
+ */
 function raidRules() {
   const R = CONFIG.RAID;
-  const out = new Set<number>([...(R.NO_BOSS ?? []), ...(R.NO_SPECIAL ?? []), ...(R.RARE_OUT ?? []).flatMap((x: Loose) => x.ids)]);
+  const out = new Set<number>(R.NO_BOSS ?? []);
   const pools: Record<string, number[]> = {};
   for (const p of POKEDEX) {
-    if (p.legendary || p.mythical || out.has(p.id) || !((p as Loose).captureRate > 45)) continue;
+    if (p.legendary || p.mythical || out.has(p.id)) continue;
     (pools[regionOf(p.id)] ??= []).push(p.id);
   }
   return {

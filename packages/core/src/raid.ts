@@ -2,7 +2,7 @@
 // - The boss is Lv100 and shiny. Its HP is ×BOSS.HP·(500/BST)^1.8 and its damage ×BOSS.POWER·(500/BST), with a
 //   per-species adjustment, so weaker species are buffed up.
 // - With a full field (your MINE=2 plus ALLIES=2 trainers' 2 each) its HP gets ×(1 + ENEMY_HP_PER_ALLY·5).
-// - Pool per region: non-legendary species of that region with a capture rate above 45, minus the excluded ones.
+// - Pool per region: every non-legendary, non-mythical species of that region minus `NO_BOSS` (the server draws the lane).
 import type { FoeSpec } from './underground.ts';
 import type { GameData, RaidRules, RegionKey, Species } from './types.ts';
 
