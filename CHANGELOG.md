@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.23, build `app.221fb9ce33`
+
+### Fixed
+
+- Shiny Raid: the lane reader accepts every boss the server draws. Raid pools now hold every non-legendary, non-mythical species of the region (minus the game's `NO_BOSS`), so bosses such as Crobat, Beautifly, Staraptor or Unfezant are no longer skipped.
+
 ## [0.3.8] - 2026-12-10
 
 **Game:** v0.6.22, build `app.4a1547283b`
