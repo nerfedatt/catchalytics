@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- Pokémon detail card: a ✦ button (top left) switches the card and its whole family between normal and shiny.
+
+### Changed
+
+- Dashboard → Weekly: once every Deoxys form is caught, Deoxys tracks its Elite (I–V then ✦, with the week's Elite form) and gets the gold tick only when all of it is beaten.
+- Dashboard: the Weekly list is wider so each row fits on one line; the Pokédex rows are tighter.
+
 ## [0.4.0] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

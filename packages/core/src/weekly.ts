@@ -34,6 +34,7 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
   const S = save as RawSave & {
     aurora?: { id?: number; week?: string };
     tower?: { top?: number; best?: { week?: string; floor?: number } };
+    elite?: Record<string, { t?: number; r?: { t: number }; cx?: { won?: number } }>;
   };
   const caught = (id: number) => (save.dex?.[id]?.caught ?? 0) > 0;
   const nameOf = (id: number) => [...game.species, ...(game.forms ?? [])].find((s) => s.id === id);
@@ -64,22 +65,41 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
     });
   }
 
-  // Deoxys: one form a week in its zone; the game picks one you don't own the first time you open it that week.
+  // Deoxys: one form a week in its zone; the game picks one you don't own the first time you open it that week. With
+  // every form caught the island closes and the zone runs Elite (one track, I–V then ✦), its boss form rotating by week.
   const zone = game.rules.legend?.zones.find((z) => z.id === 386 || z.forms?.includes(386));
   if (zone?.forms) {
-    const all = zone.forms.every(caught);
     const week = towerWeek(now);
-    const pick = S.aurora?.week === week ? S.aurora.id : undefined;
-    const form = pick != null ? (nameOf(pick)?.form ?? nameOf(pick)?.name ?? `#${pick}`) : null;
-    out.push({
-      key: 'deoxys',
-      label: 'Deoxys',
-      icon: '🧬',
-      path: '/legends?zone=386',
-      done: all || (pick != null && caught(pick)),
-      ...(all ? { forever: true } : {}),
-      progress: all ? `All ${zone.forms.length} forms` : form ? `${form}${caught(pick!) ? ' (caught)' : ''}` : 'Open its zone to see',
-    });
+    const formName = (id: number) => nameOf(id)?.form ?? nameOf(id)?.name ?? `#${id}`;
+    const all = zone.forms.every(caught);
+    if (!all) {
+      const pick = S.aurora?.week === week ? S.aurora.id : undefined;
+      out.push({
+        key: 'deoxys',
+        label: 'Deoxys',
+        icon: '🧬',
+        path: '/legends?zone=386',
+        done: pick != null && caught(pick),
+        progress: pick != null ? `${formName(pick)}${caught(pick) ? ' (caught)' : ''}` : 'Open its zone to see',
+      });
+    } else {
+      const e = S.elite?.[String(zone.id)];
+      const best = (e?.r ? e.r.t : e?.t) ?? 0;
+      const finished = best >= 5 && !!e?.cx?.won;
+      // The game's `et`: the Elite boss form is forms[week index % forms], a fixed weekly rotation (what its zone line shows).
+      const eliteForm = zone.forms[Math.floor(Date.parse(week) / (7 * 86_400_000)) % zone.forms.length];
+      out.push({
+        key: 'deoxys',
+        label: 'Deoxys',
+        icon: '🧬',
+        path: '/legends?zone=386',
+        done: finished,
+        ...(finished ? { forever: true } : {}),
+        progress: finished
+          ? 'Every Elite beaten'
+          : `${best >= 5 ? 'Elite ✦' : `Elite ${['–', 'I', 'II', 'III', 'IV', 'V'][best]}/V`} · ${formName(eliteForm)}`,
+      });
+    }
   }
 
   // Battle Tower: this week's best floor (the weekly reward pays on it).

@@ -277,7 +277,7 @@ code {
 }
 .three {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.7fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.35fr);
   gap: 18px;
 }
 .checks li.locked {
@@ -346,8 +346,10 @@ code {
 }
 .checks .lbl {
   flex: 1;
+  white-space: nowrap;
 }
 .state {
+  white-space: nowrap;
   font-size: var(--fs-caption);
   color: var(--muted);
 }
@@ -361,8 +363,8 @@ code {
 }
 .dexrow {
   display: grid;
-  grid-template-columns: 86px 1fr 90px 120px;
-  gap: 12px;
+  grid-template-columns: 76px minmax(60px, 1fr) auto auto;
+  gap: 10px;
   align-items: center;
 }
 .num {
