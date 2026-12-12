@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Changed
+
+- Mega raids: each raid shows the Mega's cropped art with its stone in the corner, and raids on now come first with a green highlight.
+- Mega notifications: the Mega's art fills the icon, with its stone in the corner; the bell shows the same picture.
+
 ## [0.4.11] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

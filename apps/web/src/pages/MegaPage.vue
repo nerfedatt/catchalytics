@@ -19,6 +19,7 @@ import {
   type StoneSource,
   type StoneState,
 } from '@pokecatch/core';
+import MonPic from '../components/MonPic.vue';
 import PageTabs from '../components/PageTabs.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { artUrl, itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
@@ -89,14 +90,19 @@ const raids = computed(() => {
   const hunt = data.value?.hunt;
   if (!hunt) return [];
   const wins = raidWindows(hunt, now.value);
-  return hunt.megaRaids.map((r) => ({
-    raid: r,
-    chapterName: hunt.chapters[r.chapter]?.name ?? '',
-    reached: r.chapter <= (save.value?.adv?.unlocked ?? -1),
-    normal: hasStone(r.key, false),
-    shiny: hasStone(r.key, true),
-    windows: wins.filter((w) => w.raid.key === r.key),
-  }));
+  return (
+    hunt.megaRaids
+      .map((r) => ({
+        raid: r,
+        chapterName: hunt.chapters[r.chapter]?.name ?? '',
+        reached: r.chapter <= (save.value?.adv?.unlocked ?? -1),
+        normal: hasStone(r.key, false),
+        shiny: hasStone(r.key, true),
+        windows: wins.filter((w) => w.raid.key === r.key),
+      }))
+      // Raids on now first.
+      .sort((a, b) => Number(b.windows.some((w) => w.now)) - Number(a.windows.some((w) => w.now)))
+  );
 });
 const stoneName = (key: string) => data.value?.itemNames[key] ?? key;
 const weatherOf = (r: MegaRaid) => (r.when ? condLabel(r.when) : 'Any weather');
@@ -248,10 +254,15 @@ const alerts = alertsOn;
           opens, as long as a tab of this dashboard stays open, on any page (a background tab is fine). The 🔔 bell keeps them all.
         </p>
         <div class="rows">
-          <div v-for="x in raids" :key="x.raid.key" class="row raid" :class="{ dim: !x.reached || !wanted(x) }">
-            <img class="sprite" :src="spriteUrl(x.raid.mega)" alt="" loading="lazy" />
+          <div
+            v-for="x in raids"
+            :key="x.raid.key"
+            class="row raid"
+            :class="{ dim: !x.reached || !wanted(x), 'raid-live': x.windows.some((w) => w.now) }"
+          >
+            <MonPic :id="x.raid.mega" :shiny="!!x.raid.shiny" :item="x.raid.key" :size="56" />
             <div class="who">
-              <b><img class="item" :src="itemUrl(x.raid.key)" alt="" />{{ stoneName(x.raid.key) }}</b>
+              <b>{{ stoneName(x.raid.key) }}</b>
               <small class="muted">{{ nameOf(x.raid.mega) }}</small>
             </div>
             <div class="where">
@@ -497,6 +508,11 @@ const alerts = alertsOn;
 .cell:hover {
   border-color: var(--muted);
 }
+.row.raid-live {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 35%, transparent);
+}
 .cell.live {
   border-color: var(--green);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 35%, transparent);
@@ -718,7 +734,7 @@ const alerts = alertsOn;
 }
 .row {
   display: grid;
-  grid-template-columns: 48px 200px 1fr auto;
+  grid-template-columns: 56px 200px 1fr auto;
   align-items: center;
   gap: 10px;
   padding: 6px 10px;

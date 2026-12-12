@@ -1,6 +1,6 @@
 {
   "name": "@pokecatch/extension",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "private": true,
   "type": "module",
   "description": "Read-only MV3 extension for Chrome and Edge: hands your Poke'Catch save to the Catchalytics dashboard in the same browser.",

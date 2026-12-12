@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import MonPic from './MonPic.vue';
 import { alertsOn, clearNotices, markAllRead, notices, toggleAlerts, unread, type Notice } from '../composables/alerts.ts';
 
 const open = ref(false);
@@ -56,7 +57,8 @@ const ago = (t: number) => {
       </p>
       <ul v-else>
         <li v-for="n in notices" :key="n.id" :class="{ new: !n.read, link: !!n.link }" @click="go(n)">
-          <span v-if="n.icon" class="pic"><img :src="n.icon" alt="" /><img v-if="n.badge" class="badge" :src="n.badge" alt="" /></span>
+          <MonPic v-if="n.mon != null" :id="n.mon" :shiny="n.shiny" :item="n.stone" :size="48" />
+          <span v-else-if="n.icon" class="pic"><img :src="n.icon" alt="" /><img v-if="n.badge" class="badge" :src="n.badge" alt="" /></span>
           <div class="txt">
             <b>{{ n.title }}</b>
             <span class="muted body">{{ n.body }}</span>

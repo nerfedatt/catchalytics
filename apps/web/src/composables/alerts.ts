@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { REGIONS, megaStoneRows, raidWindows, skyContext, slotOf, type StoneSource } from '@pokecatch/core';
-import { itemUrl, speciesById, spriteUrl, useGameData } from './gameData.ts';
+import { artUrl, itemUrl, speciesById, spriteUrl, useGameData } from './gameData.ts';
 import { useSave } from './save.ts';
 
 // Alerts kept in this browser (localStorage): the bell lists them, and a desktop notification pops up for each new one
@@ -16,6 +16,10 @@ export interface Notice {
   icon?: string;
   /** The stone, drawn in the icon's corner. */
   badge?: string;
+  /** The Mega form shown (its still art, cropped), shiny or not, and its stone. Older notices only have icon and badge. */
+  mon?: number;
+  shiny?: boolean;
+  stone?: string;
   /** Route to open from the bell. */
   link?: string;
   read?: boolean;
@@ -57,8 +61,7 @@ export function notify(n: Omit<Notice, 'at' | 'read'>) {
   if (notices.value.some((x) => x.id === n.id)) return;
   notices.value = [{ ...n, at: Date.now() }, ...notices.value].slice(0, MAX);
   store();
-  if (alertsOn.value && canNotify())
-    void composeIcon(n.icon, n.badge).then((icon) => new Notification(n.title, { body: n.body, icon, tag: n.id }));
+  if (alertsOn.value && canNotify()) void composeIcon(n).then((icon) => new Notification(n.title, { body: n.body, icon, tag: n.id }));
 }
 
 const loadImg = (src: string) =>
@@ -69,19 +72,51 @@ const loadImg = (src: string) =>
     img.onerror = ko;
     img.src = src;
   });
-/** A desktop notification has one icon: the sprite, scaled up crisp, with the stone in its corner (the game's assets allow CORS). */
-async function composeIcon(icon?: string, badge?: string): Promise<string | undefined> {
+/** The opaque box of an image, as [x, y, w, h]. */
+function opaqueBox(img: HTMLImageElement): [number, number, number, number] {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d')!;
+  g.drawImage(img, 0, 0);
+  const px = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width,
+    y0 = c.height,
+    x1 = -1,
+    y1 = -1;
+  for (let y = 0; y < c.height; y++)
+    for (let x = 0; x < c.width; x++)
+      if (px[(y * c.width + x) * 4 + 3] > 8) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  return x1 < 0 ? [0, 0, c.width, c.height] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+}
+/** Draws an image's opaque part, as big as fits in the box, centred on it. */
+function drawFit(g: CanvasRenderingContext2D, img: HTMLImageElement, bx: number, by: number, bw: number, bh: number) {
+  const [x, y, w, h] = opaqueBox(img);
+  const k = Math.min(bw / w, bh / h);
+  g.drawImage(img, x, y, w, h, bx + (bw - w * k) / 2, by + (bh - h * k) / 2, w * k, h * k);
+}
+/**
+ * A desktop notification has one icon: the Mega's still art cropped to fill it (as on the family card), with its stone in the
+ * corner (the game's assets allow CORS).
+ */
+async function composeIcon(n: Omit<Notice, 'at' | 'read'>): Promise<string | undefined> {
+  const icon = n.icon;
+  const badge = n.stone ? itemUrl(n.stone) : n.badge;
   if (!icon || !badge) return icon ?? badge;
   try {
-    const [a, b] = await Promise.all([loadImg(icon), loadImg(badge)]);
+    const art = n.mon != null ? await loadImg(artUrl(n.mon, !!n.shiny, true)).catch(() => loadImg(icon)) : await loadImg(icon);
+    const stone = await loadImg(badge);
     const c = document.createElement('canvas');
     c.width = c.height = 192;
     const g = c.getContext('2d')!;
     g.imageSmoothingEnabled = false;
-    const k = Math.floor(176 / Math.max(a.width, a.height)) || 1;
-    g.drawImage(a, (192 - a.width * k) / 2, (176 - a.height * k) / 2, a.width * k, a.height * k);
-    const kb = Math.floor(80 / Math.max(b.width, b.height)) || 1;
-    g.drawImage(b, 192 - b.width * kb, 192 - b.height * kb, b.width * kb, b.height * kb);
+    drawFit(g, art, 6, 6, 150, 150);
+    drawFit(g, stone, 128, 128, 60, 60);
     return c.toDataURL('image/png');
   } catch {
     return icon;
@@ -161,6 +196,9 @@ export function startMegaWatch() {
           ].join('\n'),
           icon: spriteUrl(r.mega, !!r.shiny),
           badge: itemUrl(r.key),
+          mon: r.mega,
+          shiny: !!r.shiny,
+          stone: r.key,
           link: '/mega?tab=raids',
         });
       }
@@ -182,6 +220,8 @@ export function startMegaWatch() {
             ].join('\n'),
             icon: spriteUrl(st.mega ?? st.base),
             badge: itemUrl(st.key),
+            mon: st.mega ?? st.base,
+            stone: st.key,
             link: `/mega?tab=stones&stone=${st.key}`,
           });
         }
