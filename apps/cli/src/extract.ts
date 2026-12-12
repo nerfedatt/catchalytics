@@ -14,6 +14,9 @@ import type {
   HuntRoute,
   HuntSpawn,
   HuntStatic,
+  FormRule,
+  VivillonZones,
+  ItemWhere,
   MegaPlace,
   MegaRaid,
   MegaSources,
@@ -241,8 +244,25 @@ const forms = added.map((p) => {
     ...(p.mega ? { mega: true } : {}),
     ...(p.unique ? { unique: true } : {}),
     ...(cosmetic ? { cosmetic: true } : {}),
+    ...(formRule(p.id) ? { rule: formRule(p.id) } : {}),
   };
 });
+
+/** How a form comes about, from its FORMS entry: female, hatch weather, plate, drive, season, egg form, one per family. */
+function formRule(id: number): FormRule | undefined {
+  const z = ((FORMS?.LIST ?? []) as Loose[]).find((x) => x.id === id);
+  if (!z) return undefined;
+  const r: FormRule = {
+    ...(z.female ? { female: true } : {}),
+    ...(z.weather ? { weather: z.weather } : {}),
+    ...(z.plate ? { plate: z.plate } : {}),
+    ...(z.drive ? { drive: z.drive } : {}),
+    ...(z.season ? { season: z.season } : {}),
+    ...(z.egg && z.egg !== id ? { egg: z.egg } : {}),
+    ...(z.single ? { single: true } : {}),
+  };
+  return Object.keys(r).length ? r : undefined;
+}
 
 /** A legend zone's unlock condition in words, from the game's own texts; kinds we can't word are left out. */
 function unlockOf(c: Loose | undefined): string | undefined {
@@ -626,6 +646,10 @@ function huntData(): HuntData {
     megaRaids: megaRaids(STORY),
     megaChapter: { event: CONFIG.MEGA_CHAPTER.EVENT, gem: CONFIG.MEGA_CHAPTER.GEM, shiny: CONFIG.MEGA_CHAPTER.SHINY },
     mega: megaSources(STORY),
+    items: itemSources(STORY),
+    ...(vivillonZones() ? { vivillon: vivillonZones() } : {}),
+    ...(CONFIG.FURFROU_TRIMS ? { furfrou: CONFIG.FURFROU_TRIMS } : {}),
+    raidForms: raidForms(),
     shiny: {
       rate: CONFIG.SHINY_RATE,
       captureBonus: CONFIG.CAPTURE_BONUS,
@@ -719,6 +743,69 @@ function megaSources(STORY: Loose): MegaSources {
     casino: casinoStone(),
     hints: stoneHints(),
   };
+}
+
+/** Where each evolution item comes from (the game's `UI.itemWhere`): first find on the path, shop, Elite tier, Underground. */
+function itemSources(STORY: Loose): Record<string, ItemWhere> {
+  const items = new Set<string>();
+  for (const l of Object.values(RUNTIME_EVOLUTIONS)) for (const e of l) if (e.item) items.add(e.item);
+  for (const z of (FORMS?.LIST ?? []) as Loose[]) for (const e of z.evo ?? []) if (e.item) items.add(e.item);
+  const out: Record<string, ItemWhere> = {};
+  const chapters = STORY.CHAPTERS as Loose[];
+  for (const it of items) {
+    const w: ItemWhere = {};
+    chapters.some((c, i) =>
+      (c.steps as Loose[]).some((st) => {
+        const loot = st.loot?.[it];
+        if (!((st.kind === 'find' && st.item === it) || loot != null || st.questFind?.item === it)) return false;
+        const p = typeof loot === 'number' ? loot : loot?.p;
+        w.find = {
+          chapter: i,
+          place: UI[st.name] ?? st.name,
+          ...(p != null && p < 1 ? { p } : {}),
+          ...(loot?.owns ? { owns: loot.owns } : {}),
+          ...(loot?.team ? { team: loot.team } : {}),
+          ...(loot?.day ? { day: true } : {}),
+          ...(loot?.badge ? { badge: UI[loot.badge] ?? loot.badge } : {}),
+          ...(st.loot ? { key: it } : st.once ? { key: st.once } : {}),
+        };
+        return true;
+      }),
+    );
+    const shop = (CONFIG.SHOP as Loose[]).find((x) => x.id === it);
+    if (shop?.price)
+      w.shop = { price: shop.price, ...(shop.once ? { once: shop.once } : {}), ...(shop.region ? { region: shop.region } : {}) };
+    const elite = CONFIG.ELITE?.ITEMS?.[it];
+    if (elite) w.elite = { zone: elite[0], tier: elite[1] };
+    const g = (UG.LOOT?.ITEMS as Loose[] | undefined)?.find((x) => x.guard && x.of?.includes(it));
+    if (g) w.under = { floor: UG.LOOT.BANDS[g.w.findIndex((v: number) => v > 0)] };
+    out[it] = w;
+  }
+  return out;
+}
+
+/** Shiny Raid bosses that come as special forms (the Raids module's `{666:[66604,66613]}`: Fancy and Poké Ball Vivillon). */
+function raidForms(): Record<string, number[]> {
+  const at = src.indexOf('a.Raids=function()');
+  const body = src.slice(at, at + 20000);
+  const m = /=(\{\d+:\[\d+(?:,\d+)*\](?:,\d+:\[\d+(?:,\d+)*\])*\}),[\w$]+=\([\w$]+,[\w$]+,[\w$]+=[\w$]+\(\)\)=>/.exec(body);
+  return m ? (evalLoose(m[1]) as Record<string, number[]>) : {};
+}
+
+/** Vivillon patterns by time-zone region (the FORMS module's zone table), their odds, and the days before a move counts. */
+function vivillonZones(): VivillonZones | undefined {
+  const at = src.indexOf('a.FORMS=function()');
+  const body = src.slice(at, src.indexOf('}(),a.', at));
+  const zones = [...body.matchAll(/\[\[((?:\[[\d,]+\],?){3})\],\/(.+?)\/,"(\w+)"\]/g)].map((m) => ({
+    key: m[3],
+    tiers: JSON.parse(`[${m[1]}]`) as number[][],
+    tz: m[2],
+  }));
+  const tail = body.slice(body.indexOf('"eu"]]'));
+  const odds = /\],[\w$]+=\[([\d.,]+)\],/.exec(tail)?.[1];
+  const daysVar = /\(\w+\.at\|\|0\)>=([\w$]+)\*864e5/.exec(body)?.[1];
+  const days = daysVar ? +(new RegExp(`[,;]${daysVar.replace(/\$/g, '\\$')}=(\\d+)`).exec(body)?.[1] ?? 0) : 0;
+  return zones.length && odds ? { zones, odds: odds.split(',').map(Number), days } : undefined;
 }
 
 /** The Game Corner's top Mega prize (`item==="mega"?x.g||Yr`, Yr = "alakazite"). */
