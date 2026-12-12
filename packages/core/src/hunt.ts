@@ -4,6 +4,7 @@
 // never computed.
 import { allSpecies } from './forms.ts';
 import { allMons, type RawSave } from './save.ts';
+import { towerWeek } from './weekly.ts';
 import { nightAt, SKY_HOURS, slotOf, weatherAt, type SkyContext } from './sky.ts';
 import type { GameData, HuntData, HuntRoute, HuntSpawn, LegendZone, RegionKey, Species, UnlockCond } from './types.ts';
 
@@ -381,8 +382,24 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
     }
   });
 
+  // Rotating forms (Deoxys): one a week, the one the game picked for this Tower week (`S.aurora`), else unknown until
+  // you open the zone (it picks a form you don't own: the base form first).
+  const aurora = (save as { aurora?: { id?: number; week?: string } }).aurora;
+  const weekPick = aurora?.week === towerWeek(now) ? aurora.id : undefined;
+  const formName = (x: number) => byId.get(x)?.form ?? byId.get(x)?.name ?? `#${x}`;
   for (const z of game.rules.legend?.zones ?? [])
-    for (const id of [z.id, ...(z.forms ?? [])]) add(id, legendSource(z, sky, now, game, save));
+    for (const id of [z.id, ...(z.forms ?? [])]) {
+      const src = legendSource(z, sky, now, game, save);
+      if (z.forms && z.forms.length > 1) {
+        if (weekPick == null) src.notes.unshift("One form a week: the game picks one you don't own when you first open the zone that week");
+        else if (weekPick === id) src.notes.unshift("This week's form");
+        else {
+          src.notes.unshift(`Another week: this week's form is ${formName(weekPick)}`);
+          src.locked = true;
+        }
+      }
+      add(id, src);
+    }
 
   // Evolutions: ready when you own the pre-evolution, else locked behind getting it first.
   for (const s of allSpecies(game))
