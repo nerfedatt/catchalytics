@@ -1,11 +1,11 @@
-// AFK Guide hunt list: the Pokémon missing from your dex, where they live, and when their conditions hold.
+// AFK Farming hunt list: the Pokémon missing from your dex, where they live, and when their conditions hold.
 // Time of day, season and moon are calendar rules; weather and Mega raids come from sky.ts (the game's own hourly
 // hash, no further ahead than its 24-hour forecast). Daily spots, the Friend Safari and every save-seeded roll are
 // never computed.
 import { allSpecies } from './forms.ts';
 import { allMons, type RawSave } from './save.ts';
 import { nightAt, SKY_HOURS, slotOf, weatherAt, type SkyContext } from './sky.ts';
-import type { GameData, HuntData, HuntRoute, HuntSpawn, LegendZone, RegionKey, Species } from './types.ts';
+import type { GameData, HuntData, HuntRoute, HuntSpawn, LegendZone, RegionKey, Species, UnlockCond } from './types.ts';
 
 export type Phase = 'day' | 'night';
 
@@ -185,14 +185,100 @@ function wildSource(
   return src;
 }
 
-function legendSource(z: LegendZone, sky: SkyContext, now: number): HuntSource {
+export interface UnlockLine {
+  text: string;
+  have: number;
+  need: number;
+  /** Can't be checked from the save (the game checks it on its screen). */
+  unsure?: boolean;
+}
+
+/** A legend zone's unlock, checked against the save the way the game's LegendZones checks it. */
+export function unlockStatus(game: GameData, save: RawSave, z: LegendZone): { ok: boolean; lines: UnlockLine[] } | null {
+  if (!z.cond) return null;
+  const S = save as RawSave & {
+    stats?: Record<string, unknown> & { byReg?: Record<string, Record<string, number>>; hatched?: number };
+    adv?: { badges?: string[]; questFrom?: Record<string, number> };
+    elite?: Record<string, { t?: number }>;
+  };
+  const caught = new Set<number>();
+  for (const [k, v] of Object.entries(save.dex ?? {})) if (v?.caught) caught.add(+k);
+  for (const f of game.forms ?? []) if (f.base && caught.has(f.id)) caught.add(f.base);
+  const dexRange = z.dex ?? [1, 0];
+  const inRange = (r: [number, number]) => game.species.filter((p) => p.id >= r[0] && p.id <= r[1]);
+  const count = (ids: number[]) => ids.filter((id) => caught.has(id)).length;
+  const badges = new Set(S.adv?.badges ?? []);
+  const line = (c: UnlockCond): UnlockLine => {
+    const L = (have: number, need: number): UnlockLine => ({ text: c.text, have: Math.min(have, need), need });
+    switch (c.kind) {
+      case 'league':
+        return L(+leagueDone(game, save, c.region!), 1);
+      case 'eggs': {
+        // Eggs hatched since the badge (the game's questEggs: stats.hatched − questFrom[key], counted from when it first looks).
+        const from = S.adv?.questFrom?.[c.key!];
+        const ok = !c.badge || badges.has(c.badge);
+        return L(ok && from != null ? Math.max(0, (S.stats?.hatched ?? 0) - from) : 0, c.need ?? 0);
+      }
+      case 'stat':
+        return L(Number(S.stats?.[c.field!] ?? 0), c.need ?? 0);
+      case 'tally':
+        return L(S.stats?.byReg?.[z.region]?.[c.field!] ?? 0, c.need ?? 0);
+      case 'items':
+        return L(save.items?.[c.item!] ?? 0, c.need ?? 0);
+      case 'item':
+        return L(+((save.items?.[c.item!] ?? 0) > 0), 1);
+      case 'owns':
+        return c.ids ? L(count(c.ids), c.ids.length) : { text: c.text, have: 0, need: 1, unsure: true };
+      case 'type': {
+        const ids = inRange(dexRange)
+          .filter((p) => p.types.includes(c.type!) && !p.legendary && !p.mythical)
+          .map((p) => p.id);
+        return L(count(ids), ids.length);
+      }
+      case 'types': {
+        const ids = inRange(c.dex ?? dexRange)
+          .filter((p) => p.id !== z.id && !p.mythical && !(p.legendary && p.id >= dexRange[0]) && p.types.some((t) => c.types!.includes(t)))
+          .map((p) => p.id);
+        return L(count(ids), ids.length);
+      }
+      case 'dex': {
+        const ids = inRange(dexRange)
+          .filter((p) => !p.mythical)
+          .map((p) => p.id);
+        return L(count(ids), ids.length);
+      }
+      case 'count': {
+        const ids = inRange(dexRange)
+          .filter((p) => !p.legendary && !p.mythical)
+          .map((p) => p.id);
+        return L(count(ids), c.need ?? 0);
+      }
+      case 'elite':
+        return L(+((S.elite?.[String(c.zone)]?.t ?? 0) >= (c.tier ?? 1)), 1);
+      default:
+        return { text: c.text, have: 0, need: 1, unsure: true };
+    }
+  };
+  const lines = z.cond.kind === 'all' ? (z.cond.list ?? []).map(line) : [line(z.cond)];
+  return { ok: lines.every((l) => l.unsure || l.have >= l.need), lines };
+}
+
+function legendSource(z: LegendZone, sky: SkyContext, now: number, game?: GameData, save?: RawSave): HuntSource {
   const all = z.moon ? [z.moon] : z.when ? [z.when] : [];
   const notes: string[] = [];
   if (z.moon) {
     const n = nightsUntilMoon(z.moon, now);
     notes.push(n === 0 ? `${z.moon} moon tonight` : `${z.moon} moon in ${n} night${n > 1 ? 's' : ''}`);
   }
-  if (z.unlock) notes.push(z.unlock);
+  const st = game && save ? unlockStatus(game, save, z) : null;
+  if (st)
+    for (const l of st.lines)
+      notes.push(
+        l.unsure
+          ? l.text
+          : `${l.have >= l.need ? '✔' : '✘'} ${l.text}${l.need > 1 ? ` (${l.have.toLocaleString('en')} / ${l.need.toLocaleString('en')})` : ''}`,
+      );
+  else if (z.unlock) notes.push(z.unlock);
   if (z.roam) notes.push('Roaming legend');
   return {
     kind: 'legend',
@@ -203,6 +289,7 @@ function legendSource(z: LegendZone, sky: SkyContext, now: number): HuntSource {
     not: [],
     notes,
     ...timing({ any: [], all, not: [] }, {}, undefined, sky, now),
+    ...(st && !st.ok ? { locked: true } : {}),
   };
 }
 
@@ -294,7 +381,8 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
     }
   });
 
-  for (const z of game.rules.legend?.zones ?? []) for (const id of [z.id, ...(z.forms ?? [])]) add(id, legendSource(z, sky, now));
+  for (const z of game.rules.legend?.zones ?? [])
+    for (const id of [z.id, ...(z.forms ?? [])]) add(id, legendSource(z, sky, now, game, save));
 
   // Evolutions: ready when you own the pre-evolution, else locked behind getting it first.
   for (const s of allSpecies(game))
