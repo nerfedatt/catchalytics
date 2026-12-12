@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Web: AFK Farming simulates your team's laps: your team (from the save) is run against each chapter's foe sample in the background worker for the actions a KO takes there; the other steps (battle starts, catches, heals, finds, travel) come from your measured pace. Per hour now works for every loop on Money, XP and Berries.
+- Web: Berries "Where to find" ranks by per hour (your team), per fight or per lap, with each loop's lap time.
+- CLI: each chapter's data carries its foe sample (species, level, KOs a lap) for the lap sim.
+
+### Fixed
+
+- Web: 0.4.8's Pages build failed (`lapsim.ts` was exported but not committed).
+- Web: Variants: a space before a spawn's %, and event forms (Pika'Squette, Pikachu Illustrator) are named instead of "Base".
+- Web: AFK Farming option labels line up with their dropdowns.
+
 ## [0.4.8] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
