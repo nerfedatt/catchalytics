@@ -195,6 +195,7 @@ export interface GameData {
   /** Where Pokémon live, chapter by chapter (AFK Guide hunt list). */
   hunt?: HuntData;
   rules: {
+    worldBoss?: WorldBossRules;
     rankStat: number;
     rankMax: number;
     shinyDexMax: number;
@@ -319,6 +320,36 @@ export interface HuntData {
   furfrou?: Record<string, Record<string, number>>;
   /** Wild shiny odds (CONFIG.SHINY_RATE, doubled once the region's dex is complete) and catching (CAPTURE_BONUS, CAPTURE_MAX). */
   shiny?: { rate: number; captureBonus: number; captureMax: number; stageOdds: number[] };
+}
+
+/** The World Boss (Arceus, weekly): CONFIG.WORLDBOSS and the auto team's rules. */
+export interface WorldBossRules {
+  /** The shield stands this many days from the edition's start (Friday 18:00 Paris), unless the community breaks it first. */
+  shieldDays: number;
+  /** Hours to catch it once the shield has fallen. */
+  captureH: number;
+  /** Attacks a day; a Pokémon attacks once a day. */
+  perDay: number;
+  team: number;
+  /** Run length: runS × (team power / ref)^runExp seconds, within [minS, maxS]. */
+  runS: number;
+  ref: number;
+  runExp: number;
+  minS: number;
+  maxS: number;
+  /** Damage per power point per second, ± spread. */
+  dps: number;
+  spread: number;
+  /** League that opens it. */
+  unlock: RegionKey;
+  /** Catch chance per Ball. */
+  catch: number;
+  /** Shiny stat bonus in its power formula (flat). */
+  shinyStat: number;
+  /** Pairs that can't share a team: [species, [species…]]. */
+  apart: [number, number[]][];
+  /** Families of which a team holds one (Rotom, Arceus, Deoxys…). */
+  singles: number[];
 }
 
 export interface FormRule {
