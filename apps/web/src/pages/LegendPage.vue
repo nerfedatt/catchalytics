@@ -19,6 +19,7 @@ import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import TeamGrid, { type TeamChip } from '../components/TeamGrid.vue';
+import WorldBossPanel from '../components/WorldBossPanel.vue';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
 import { useShinyBonus } from '../composables/rankings.ts';
@@ -69,8 +70,14 @@ const nextTier = (z: LegendZone): LegendTier => {
 
 const nameOf = (id: number) => (data.value ? (legendSpecies(data.value, id)?.name ?? `#${id}`) : '');
 const zoneLabel = (z: LegendZone) => nameOf(z.id);
-const zoneOptions = computed<PixelOption<number>[]>(() =>
-  (L.value?.zones ?? [])
+/** The weekly World Boss (Arceus) sits in the Boss dropdown under this id. */
+const WB = -493;
+const isWb = computed(() => zoneId.value === WB);
+const zoneOptions = computed<PixelOption<number>[]>(() => [
+  ...(data.value?.rules.worldBoss
+    ? [{ value: WB, label: `${nameOf(493)} · World Boss (weekly)`, group: 'World Boss', img: spriteUrl(493) }]
+    : []),
+  ...(L.value?.zones ?? [])
     .slice()
     .sort((a, b) => REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
     .map((z) => {
@@ -89,14 +96,14 @@ const zoneOptions = computed<PixelOption<number>[]>(() =>
         img: spriteUrl(z.id),
       };
     }),
-);
+]);
 const zone = computed(() => L.value?.zones.find((z) => z.id === zoneId.value) ?? null);
 // Default: the first zone with an Elite tier left, else the first one.
 watch(
   [L, save],
   () => {
     const zs = L.value?.zones ?? [];
-    if (zs.some((z) => z.id === zoneId.value)) return;
+    if (zoneId.value === WB || zs.some((z) => z.id === zoneId.value)) return;
     zoneId.value = (zs.find((z) => !z.noElite && caught(z.id) && best(z.id) < 5) ?? zs[0])?.id ?? 0;
   },
   { immediate: true },
@@ -339,138 +346,141 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
         <span class="opt"
           >Boss <PixelSelect :model-value="zoneId" :options="zoneOptions" searchable big @update:model-value="changeZone"
         /></span>
-        <span v-if="formOptions.length" class="opt"
+        <span v-if="formOptions.length && !isWb" class="opt"
           >Form <PixelSelect v-model="formPick" :options="[{ value: 0, label: 'This week’s (pick)' }, ...formOptions]" big
         /></span>
       </div>
-      <div v-if="tiers.length" class="opts">
-        <span class="seg tiers">
-          <button
-            v-for="t in tiers"
-            :key="t.t"
-            class="btn"
-            :class="[{ on: tier === t.t }, t.state]"
-            :title="t.title"
-            @click="tierPick = t.t"
-          >
-            {{ t.label }}<span v-if="t.state === 'done'" class="tick">✓</span>
-          </button>
-        </span>
-      </div>
-
-      <div v-if="zone && bossSp" class="hero" :style="{ '--c': regionColor }">
-        <img
-          :src="artUrl(foe, tier === CHROMA_TIER)"
-          alt=""
-          class="art"
-          @error="($event.target as HTMLImageElement).src = spriteUrl(foe, tier === CHROMA_TIER)"
-        />
-        <div class="info">
-          <small class="muted">{{ zone.name }} · {{ tierName(tier) }}</small>
-          <b class="nm"><span v-if="tier === CHROMA_TIER" class="gold">✦</span>{{ bossSp.name }}</b>
-          <span class="chips"><TypeChip v-for="t in bossSp.types" :key="t" :type="t" /></span>
-          <small class="muted"
-            >Lv{{ tier ? 100 : zone.level }}{{ tier ? ` · rank ${Math.min(tier, 5)}` : '' }} · HP ×{{ knobs?.hp.toFixed(2) }} · damage ×{{
-              knobs?.power.toFixed(2)
-            }}<template v-if="!tier"> (× your team's aura)</template></small
-          >
-          <small class="muted"
-            >Rage move: {{ zone.burst ? moveName(zone.burst) : 'its best move on the whole team'
-            }}<template v-if="zone.counter"> · counter {{ moveName(zone.counter) }}</template></small
-          >
-        </div>
-        <div class="env">
-          <span v-if="fixed !== undefined" class="muted">Weather: {{ fixed ? cap(fixed) : 'none' }} (fixed)</span>
-          <span v-else class="opt">Weather <PixelSelect v-model="weatherPick" :options="weatherOptions" /></span>
-          <span v-if="nightFixed !== null" class="muted"
-            >{{ nightFixed ? 'Night only' : 'Day only' }}{{ zone.moon ? ` (${zone.moon} moon)` : '' }}</span
-          >
-          <span v-else class="seg"
-            ><button
-              v-for="o in ['auto', 'day', 'night'] as const"
-              :key="o"
-              class="btn"
-              :class="{ on: timePick === o }"
-              @click="timePick = o"
-            >
-              {{ o === 'auto' ? `Now (${nowNight() ? 'night' : 'day'})` : cap(o) }}
-            </button></span
-          >
-          <span v-if="reward" class="reward"><img v-if="reward.icon" :src="reward.icon" alt="" />{{ reward.text }}</span>
-        </div>
-      </div>
-
-      <p class="muted note">
-        The game's fight, ported: your 6 on the field at once against the boss, by Speed. Each of your hits fills its rage gauge; it
-        counters one Pokémon at ×{{ L?.LEGEND_ZONE.COUNTER }} and, at {{ L?.LEGEND_ZONE.RAGE }}, hits everyone with its rage move. In Elite,
-        ranks above the tier count ×{{ L?.ELITE.OVER }} and only {{ L?.ELITE.LEGENDS }} legendary may join. In Base fights the boss grows
-        with your team's level and ranks (shinies don't count). Simulated with our own random numbers; the suggestion starts from the game's
-        own Optimize pick and keeps swaps that win more often. Pokémon in the Underground, Day Care or a trade can't join.
-      </p>
-
-      <p v-if="!save" class="muted">Load your save to get a team.</p>
-      <p v-else-if="busy && !res" class="muted">Simulating…</p>
-      <p v-if="error" class="bad">{{ error }}</p>
-
-      <template v-if="res">
-        <div class="tiles">
-          <div class="tile">
-            <small class="muted">Suggested team</small>
-            <b :class="res.estimate.win >= 0.5 ? 'good' : res.estimate.win > 0 ? '' : 'bad'">{{ pct(res.estimate.win) }} wins</b>
-            <small class="muted"
-              >boss left with {{ pct(res.estimate.bossLeft) }} HP on average · {{ res.estimate.rounds.toFixed(0) }} rounds</small
-            >
-            <small v-if="sameAsCurrent" class="good">Your current team: nothing we tried beats it</small>
-          </div>
-          <div class="tile">
-            <small class="muted">Your current team</small>
-            <b v-if="res.current">{{ pct(res.current.win) }} wins</b>
-            <b v-else class="muted">none set</b>
-            <small v-if="res.current" class="muted"
-              >boss left with {{ pct(res.current.bossLeft) }} HP · {{ res.estimate.win - res.current.win >= 0 ? '+' : ''
-              }}{{ Math.round((res.estimate.win - res.current.win) * 100) }} pts with the suggestion</small
-            >
-          </div>
-          <div class="tile">
-            <small class="muted">The game's Optimize pick{{ tier ? ' (hidden in Elite)' : '' }}</small>
-            <b>{{ pct(res.gameEstimate.win) }} wins</b>
-            <small class="muted">{{
-              sameAsGame ? 'Same team as the suggestion' : `boss left with ${pct(res.gameEstimate.bossLeft)} HP`
-            }}</small>
-          </div>
-        </div>
-        <p v-if="res.estimate.win === 0" class="muted note">
-          No team from your box wins this in our model. Ranks above the tier barely help in Elite: levels, type matchups and status moves
-          matter more.
-        </p>
-        <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
-        <p class="muted note">
-          {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
-          took the slot, <b>Swappable</b> means a rival does about as well.
-        </p>
-        <TeamGrid :members="suggested" clickable @open="openUid" />
-        <template v-if="current.team.length || current.dropped.length">
-          <h4>Your current team <small class="muted">(set in the game)</small></h4>
-          <TeamGrid :members="currentCards" clickable @open="openUid" />
-          <p v-if="current.dropped.length" class="muted note">
-            Left out in Elite (one per species, {{ L?.ELITE.LEGENDS }} legendary): {{ current.dropped.map((x) => x.sp.name).join(', ') }}.
-          </p>
-        </template>
-        <template v-if="tips.length">
-          <h4>The game's recommended Pokémon <small class="muted">(species only)</small></h4>
-          <div class="tips">
+      <WorldBossPanel v-if="isWb" @open="openUid" />
+      <template v-else>
+        <div v-if="tiers.length" class="opts">
+          <span class="seg tiers">
             <button
-              v-for="t in tips"
-              :key="t.id"
-              type="button"
-              class="tipmon"
-              :class="{ off: !t.owned }"
-              :title="t.owned ? 'You own one: open its details' : 'Not in your box: open its details'"
-              @click="openSpecies(t.id)"
+              v-for="t in tiers"
+              :key="t.t"
+              class="btn"
+              :class="[{ on: tier === t.t }, t.state]"
+              :title="t.title"
+              @click="tierPick = t.t"
             >
-              <img :src="spriteUrl(t.id)" alt="" loading="lazy" />{{ t.name }}
+              {{ t.label }}<span v-if="t.state === 'done'" class="tick">✓</span>
             </button>
+          </span>
+        </div>
+
+        <div v-if="zone && bossSp" class="hero" :style="{ '--c': regionColor }">
+          <img
+            :src="artUrl(foe, tier === CHROMA_TIER)"
+            alt=""
+            class="art"
+            @error="($event.target as HTMLImageElement).src = spriteUrl(foe, tier === CHROMA_TIER)"
+          />
+          <div class="info">
+            <small class="muted">{{ zone.name }} · {{ tierName(tier) }}</small>
+            <b class="nm"><span v-if="tier === CHROMA_TIER" class="gold">✦</span>{{ bossSp.name }}</b>
+            <span class="chips"><TypeChip v-for="t in bossSp.types" :key="t" :type="t" /></span>
+            <small class="muted"
+              >Lv{{ tier ? 100 : zone.level }}{{ tier ? ` · rank ${Math.min(tier, 5)}` : '' }} · HP ×{{ knobs?.hp.toFixed(2) }} · damage ×{{
+                knobs?.power.toFixed(2)
+              }}<template v-if="!tier"> (× your team's aura)</template></small
+            >
+            <small class="muted"
+              >Rage move: {{ zone.burst ? moveName(zone.burst) : 'its best move on the whole team'
+              }}<template v-if="zone.counter"> · counter {{ moveName(zone.counter) }}</template></small
+            >
           </div>
+          <div class="env">
+            <span v-if="fixed !== undefined" class="muted">Weather: {{ fixed ? cap(fixed) : 'none' }} (fixed)</span>
+            <span v-else class="opt">Weather <PixelSelect v-model="weatherPick" :options="weatherOptions" /></span>
+            <span v-if="nightFixed !== null" class="muted"
+              >{{ nightFixed ? 'Night only' : 'Day only' }}{{ zone.moon ? ` (${zone.moon} moon)` : '' }}</span
+            >
+            <span v-else class="seg"
+              ><button
+                v-for="o in ['auto', 'day', 'night'] as const"
+                :key="o"
+                class="btn"
+                :class="{ on: timePick === o }"
+                @click="timePick = o"
+              >
+                {{ o === 'auto' ? `Now (${nowNight() ? 'night' : 'day'})` : cap(o) }}
+              </button></span
+            >
+            <span v-if="reward" class="reward"><img v-if="reward.icon" :src="reward.icon" alt="" />{{ reward.text }}</span>
+          </div>
+        </div>
+
+        <p class="muted note">
+          The game's fight, ported: your 6 on the field at once against the boss, by Speed. Each of your hits fills its rage gauge; it
+          counters one Pokémon at ×{{ L?.LEGEND_ZONE.COUNTER }} and, at {{ L?.LEGEND_ZONE.RAGE }}, hits everyone with its rage move. In
+          Elite, ranks above the tier count ×{{ L?.ELITE.OVER }} and only {{ L?.ELITE.LEGENDS }} legendary may join. In Base fights the boss
+          grows with your team's level and ranks (shinies don't count). Simulated with our own random numbers; the suggestion starts from
+          the game's own Optimize pick and keeps swaps that win more often. Pokémon in the Underground, Day Care or a trade can't join.
+        </p>
+
+        <p v-if="!save" class="muted">Load your save to get a team.</p>
+        <p v-else-if="busy && !res" class="muted">Simulating…</p>
+        <p v-if="error" class="bad">{{ error }}</p>
+
+        <template v-if="res">
+          <div class="tiles">
+            <div class="tile">
+              <small class="muted">Suggested team</small>
+              <b :class="res.estimate.win >= 0.5 ? 'good' : res.estimate.win > 0 ? '' : 'bad'">{{ pct(res.estimate.win) }} wins</b>
+              <small class="muted"
+                >boss left with {{ pct(res.estimate.bossLeft) }} HP on average · {{ res.estimate.rounds.toFixed(0) }} rounds</small
+              >
+              <small v-if="sameAsCurrent" class="good">Your current team: nothing we tried beats it</small>
+            </div>
+            <div class="tile">
+              <small class="muted">Your current team</small>
+              <b v-if="res.current">{{ pct(res.current.win) }} wins</b>
+              <b v-else class="muted">none set</b>
+              <small v-if="res.current" class="muted"
+                >boss left with {{ pct(res.current.bossLeft) }} HP · {{ res.estimate.win - res.current.win >= 0 ? '+' : ''
+                }}{{ Math.round((res.estimate.win - res.current.win) * 100) }} pts with the suggestion</small
+              >
+            </div>
+            <div class="tile">
+              <small class="muted">The game's Optimize pick{{ tier ? ' (hidden in Elite)' : '' }}</small>
+              <b>{{ pct(res.gameEstimate.win) }} wins</b>
+              <small class="muted">{{
+                sameAsGame ? 'Same team as the suggestion' : `boss left with ${pct(res.gameEstimate.bossLeft)} HP`
+              }}</small>
+            </div>
+          </div>
+          <p v-if="res.estimate.win === 0" class="muted note">
+            No team from your box wins this in our model. Ranks above the tier barely help in Elite: levels, type matchups and status moves
+            matter more.
+          </p>
+          <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
+          <p class="muted note">
+            {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
+            took the slot, <b>Swappable</b> means a rival does about as well.
+          </p>
+          <TeamGrid :members="suggested" clickable @open="openUid" />
+          <template v-if="current.team.length || current.dropped.length">
+            <h4>Your current team <small class="muted">(set in the game)</small></h4>
+            <TeamGrid :members="currentCards" clickable @open="openUid" />
+            <p v-if="current.dropped.length" class="muted note">
+              Left out in Elite (one per species, {{ L?.ELITE.LEGENDS }} legendary): {{ current.dropped.map((x) => x.sp.name).join(', ') }}.
+            </p>
+          </template>
+          <template v-if="tips.length">
+            <h4>The game's recommended Pokémon <small class="muted">(species only)</small></h4>
+            <div class="tips">
+              <button
+                v-for="t in tips"
+                :key="t.id"
+                type="button"
+                class="tipmon"
+                :class="{ off: !t.owned }"
+                :title="t.owned ? 'You own one: open its details' : 'Not in your box: open its details'"
+                @click="openSpecies(t.id)"
+              >
+                <img :src="spriteUrl(t.id)" alt="" loading="lazy" />{{ t.name }}
+              </button>
+            </div>
+          </template>
         </template>
       </template>
     </div>
