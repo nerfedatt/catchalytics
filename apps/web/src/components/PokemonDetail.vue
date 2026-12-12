@@ -40,7 +40,13 @@ const tier = computed(() => d.value.tiers[props.species.tier]);
 const region = computed(() => REGIONS.find((r) => r.key === props.species.region)!);
 // The tier chip already says "Legendary" for legends; this one only shows when it adds something (e.g. Mythical).
 const legendTag = computed(() => (props.species.mythical ? 'Mythical' : props.species.legendary ? 'Legendary' : null));
-const shinyBonus = computed(() => (props.shiny ? (props.bonus?.[props.species.region] ?? GENERIC_SHINY_BONUS) : 0));
+/** Normal or shiny view: starts on the opener's mode, toggled from the header; the whole family follows. */
+const shiny = ref(props.shiny);
+watch(
+  () => props.shiny,
+  (v) => (shiny.value = v),
+);
+const shinyBonus = computed(() => (shiny.value ? (props.bonus?.[props.species.region] ?? GENERIC_SHINY_BONUS) : 0));
 const ctx = computed<StatContext>(() => ({ level: 100, rank: 0, shinyBonus: shinyBonus.value }));
 const mineCtx = computed(() => (props.mine && props.bonus ? statContextOf(props.mine, props.bonus) : null));
 
@@ -163,7 +169,7 @@ const FX_NAMES: Record<string, string> = { tri: 'burn, paralysis or freeze' };
 const spName = (id: number) => d.value.species.find((s) => s.id === id)?.name ?? String(id);
 const artFailed = ref(false);
 watch(
-  () => [props.species.id, props.shiny],
+  () => [props.species.id, shiny.value],
   () => (artFailed.value = false),
 );
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -278,7 +284,7 @@ const fitName = async () => {
   if (el && el.scrollWidth > el.clientWidth)
     nameSize.value = Math.max(NAME_MIN_PX, Math.floor((NAME_PX * el.clientWidth) / el.scrollWidth));
 };
-watch(() => [props.species.id, props.shiny, props.mine?.rank], fitName);
+watch(() => [props.species.id, shiny.value, props.mine?.rank], fitName);
 
 const onKey = (e: KeyboardEvent) => e.key === 'Escape' && emit('close');
 onMounted(() => {
@@ -293,6 +299,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   <div class="backdrop" @click.self="emit('close')">
     <section class="modal panel" role="dialog" :aria-label="species.name">
       <header class="head" :style="{ background: `${glow}, var(--panel-2)` }">
+        <button
+          class="btn shiny-toggle"
+          :class="{ on: shiny }"
+          :aria-pressed="shiny"
+          :title="shiny ? 'Showing shiny: click for normal' : 'Showing normal: click for shiny'"
+          @click="shiny = !shiny"
+        >
+          ✦
+        </button>
         <div class="art" :class="{ missing: !mine }">
           <img
             :key="`${species.id}-${shiny}`"
@@ -603,6 +618,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   background: color-mix(in srgb, var(--c) 25%, var(--panel));
   border: 2px solid var(--c);
   color: #fff;
+}
+.head {
+  position: relative;
+}
+.shiny-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+.shiny-toggle.on {
+  color: var(--yellow);
+  border-color: var(--yellow);
 }
 .close {
   margin-left: auto;
