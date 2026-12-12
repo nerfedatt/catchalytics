@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   REGIONS,
+  allMons,
+  baseSpeciesId,
   megaStoneRows,
   moonIndex,
   MOON_DAYS,
@@ -12,21 +14,24 @@ import {
   slotOf,
   type MegaRaid,
   type StoneKind,
+  type StoneRow,
   type StoneSource,
+  type StoneState,
 } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
-import PixelSelect from '../components/PixelSelect.vue';
-import type { PixelOption } from '../ui.ts';
-import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import TypeChip from '../components/TypeChip.vue';
+import { artUrl, itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { alertsOn, toggleAlerts } from '../composables/alerts.ts';
-import { qEnum, useQueryState } from '../composables/queryState.ts';
+import { qEnum, qStr, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 const TABS = ['raids', 'stones'] as const;
 const tab = ref<(typeof TABS)[number]>('raids');
-useQueryState({ tab: qEnum(tab, 'raids', TABS) });
+/** The selected stone (Mega Stones tab). */
+const stone = ref('');
+useQueryState({ tab: qEnum(tab, 'raids', TABS), stone: qStr(stone, '') });
 
 // The clock ticks each minute: timings and alerts follow it.
 const now = ref(Date.now());
@@ -64,10 +69,6 @@ const moon = computed(() => {
   return f < n ? `🌕 Full moon in ${f} night${f > 1 ? 's' : ''}` : `🌑 New moon in ${n} night${n > 1 ? 's' : ''}`;
 });
 
-const VIEW_STONES: PixelOption<'missing' | 'all'>[] = [
-  { value: 'missing', label: 'Missing a variant' },
-  { value: 'all', label: 'All stones' },
-];
 const condLabel = (k: string) => {
   const w = data.value?.hunt?.weathers[k];
   if (w) return `${w.icon} ${w.name}`;
@@ -107,12 +108,29 @@ const stones = computed(() => {
   void hour.value;
   return data.value?.hunt && save.value ? megaStoneRows(data.value, save.value, now.value) : [];
 });
-const stoneView = ref<'missing' | 'all'>('missing');
-const stoneList = computed(() => stones.value.filter((s) => stoneView.value === 'all' || !s.owned.normal || !s.owned.shiny));
 const TIMED = new Set<StoneKind>(['raid', 'drop', 'spot']);
-/** Timed sources (raids, drops, team spots) that are on now for a stone you still lack. */
-const stonesNow = computed(() =>
-  stoneList.value.flatMap((s) => s.sources.filter((x) => TIMED.has(x.kind) && x.live).map((x) => ({ stone: s, src: x }))),
+/** A raid, drop or team spot is on now for a stone you still lack a variant of. */
+const liveNow = (s: StoneRow) => !(s.owned.normal && s.owned.shiny) && s.sources.some((x) => TIMED.has(x.kind) && x.live);
+const nowCount = computed(() => stones.value.filter(liveNow).length);
+const shinyStone = ref(false);
+const selected = computed(() => stones.value.find((s) => s.key === stone.value) ?? stones.value[0] ?? null);
+const megaSp = computed(() => (selected.value ? byId.value.get(selected.value.mega ?? selected.value.base) : undefined));
+const artFailed = ref(false);
+watch([selected, shinyStone], () => (artFailed.value = false));
+const variantState = computed<StoneState | null>(() => selected.value?.state[shinyStone.value ? 'shiny' : 'normal'] ?? null);
+const stateText = (st: StoneState) =>
+  st.state === 'ready' ? (st.ready > 1 ? `Ready ×${st.ready}` : 'Ready') : st.state === 'used' ? '✓ Used' : 'To find';
+/** Your Pokémon that can use it (the base species, any form): normal and shiny. */
+const baseOwned = computed(() => {
+  const b = selected.value?.base;
+  const mons = save.value && b != null ? allMons(save.value).filter((x) => baseSpeciesId(x.mon.id) === b) : [];
+  return { normal: mons.filter((x) => !x.mon.shiny).length, shiny: mons.filter((x) => x.mon.shiny).length };
+});
+/** Sources for the variant shown: on-now first; ones that can't give it are dimmed. */
+const variantSources = computed(() =>
+  (selected.value?.sources ?? [])
+    .map((x) => ({ x, fits: !x.gives || x.gives === 'both' || x.gives === (shinyStone.value ? 'shiny' : 'normal') }))
+    .sort((a, b) => Number(b.fits) - Number(a.fits) || Number(b.x.live && TIMED.has(b.x.kind)) - Number(a.x.live && TIMED.has(a.x.kind))),
 );
 const STONE_KIND: Record<StoneKind, string> = {
   raid: '⚔️',
@@ -233,71 +251,119 @@ const alerts = alertsOn;
         <p v-if="!sky?.raidsOpen" class="warn">Stone drops, team spots and raids start once you've won the Kalos League.</p>
         <div class="strip">
           <b>{{ stones.filter((s) => s.owned.normal).length }}</b><span class="muted">/ {{ stones.length }} normal</span>
-          <b>{{ stones.filter((s) => s.owned.shiny).length }}</b><span class="muted">/ {{ stones.length }} shiny</span>
+          <b class="gold">✨ {{ stones.filter((s) => s.owned.shiny).length }}</b
+          ><span class="muted">/ {{ stones.length }} shiny</span>
+          <span v-if="nowCount" class="chip live-chip">{{ nowCount }} on now</span>
           <span class="grow" />
-          <label class="muted small"
-            >Show
-            <PixelSelect v-model="stoneView" :options="VIEW_STONES" />
-          </label>
           <button class="btn" title="Raids, and stone drops that need a weather or time of day" @click="toggleAlerts">
             {{ alerts ? '🔔 Alerts on' : '🔕 Alert me' }}
           </button>
         </div>
-        <p class="muted small">
-          A drop, team spot, raid or geode gives the variant you lack; with neither owned it's shiny
-          {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time. Rates are per KO (drops), per roll (team spots: one roll when a lap enters
-          the place, at most once per {{ data.hunt.mega?.spotGap }} battles anywhere) or per win (raids). The rolls themselves are never
-          predicted.
-        </p>
-        <section v-if="stonesNow.length" class="group">
-          <h3>
-            On now <span class="muted">({{ stonesNow.length }})</span>
-          </h3>
-          <div class="rows">
-            <div v-for="(x, i) in stonesNow" :key="i" class="src now">
-              <img class="item" :src="itemUrl(x.stone.key)" alt="" /><b>{{ x.stone.name }}</b>
-              <span class="kind"> {{ STONE_KIND[x.src.kind] }}</span> {{ x.src.text }}
-              <template v-for="g in placeGroups(x.src)" :key="g.region">
-                · <span class="region-chip tight" :style="{ '--c': g.color }">{{ g.region }}</span><span class="muted">
-                  {{ g.text }}</span
-                ></template
+        <div class="gm">
+          <div class="gm-grid">
+            <button
+              v-for="s in stones"
+              :key="s.key"
+              class="cell"
+              :class="{ owned: s.owned.normal || s.owned.shiny, live: liveNow(s), sel: selected?.key === s.key }"
+              :title="liveNow(s) ? `${s.name}: a source is on now` : s.name"
+              @click="stone = s.key"
+            >
+              <img :src="itemUrl(s.key)" alt="" />
+              <small>{{ s.name }}</small>
+              <span
+                v-if="s.owned.normal"
+                class="mark ok"
+                :class="{ ready: s.state.normal.state === 'ready' }"
+                :title="s.state.normal.state === 'ready' ? 'Ready' : 'Used'"
+                >✔</span
               >
-              <span v-if="x.src.when" class="cond">{{ condLabel(x.src.when) }}</span>
-              <span v-if="x.src.rate" class="pct"> {{ pct(x.src.rate) }}</span>
-              <span class="when live">{{ stoneTiming(x.src) }}</span>
-            </div>
+              <span v-if="s.owned.shiny" class="mark sh">✨</span>
+            </button>
           </div>
-        </section>
-        <div class="rows">
-          <div v-for="s in stoneList" :key="s.key" class="row stone">
-            <img class="sprite" :src="spriteUrl(s.base)" alt="" loading="lazy" />
-            <div class="who">
-              <b><img class="item" :src="itemUrl(s.key)" alt="" />{{ s.name }}</b>
-              <small class="have">
-                <span :class="s.owned.normal ? 'ok' : 'muted'">{{ s.owned.normal ? '✔' : '✘' }} normal</span>
-                <span :class="s.owned.shiny ? 'ok' : 'muted'">{{ s.owned.shiny ? '✔' : '✘' }} shiny</span>
-              </small>
-            </div>
-            <div class="where">
-              <div v-for="(x, i) in s.sources" :key="i" class="src">
-                <span class="kind">{{ STONE_KIND[x.kind] }}</span>
-                {{ x.text }}
-                <template v-for="g in placeGroups(x)" :key="g.region">
-                  · <span class="region-chip tight" :style="{ '--c': g.color }">{{ g.region }}</span><span class="muted">
-                    {{ g.text }}</span
-                  ></template
-                >
-                <span v-if="x.when" class="cond">{{ condLabel(x.when) }}</span>
-                <span v-if="x.rate" class="pct"> {{ pct(x.rate) }}</span>
-                <span v-if="x.gives" class="cond">{{ GIVES[x.gives] }}</span>
-                <span v-for="p in x.progress ?? []" :key="String(p.shiny)" class="cond" :class="{ ok: p.n >= p.need }"
-                  >{{ p.shiny ? '✨' : '' }}{{ p.n }}/{{ p.need }}</span
-                >
-                <span v-if="stoneTiming(x)" class="when" :class="{ live: x.live && TIMED.has(x.kind) }">{{ stoneTiming(x) }}</span>
+          <aside v-if="selected" class="gm-detail">
+            <button
+              class="btn shiny-toggle"
+              :class="{ on: shinyStone }"
+              :aria-pressed="shinyStone"
+              :title="shinyStone ? 'Showing the shiny stone: click for normal' : 'Showing the normal stone: click for shiny'"
+              @click="shinyStone = !shinyStone"
+            >
+              ✦
+            </button>
+            <div class="hero">
+              <div class="art" :class="{ missing: variantState?.state === 'find' }">
+                <img
+                  :key="`${selected.key}-${shinyStone}`"
+                  :src="
+                    artFailed ? spriteUrl(selected.mega ?? selected.base, shinyStone) : artUrl(selected.mega ?? selected.base, shinyStone)
+                  "
+                  :alt="megaSp?.name"
+                  @error="artFailed = true"
+                />
+                <img class="gem" :src="itemUrl(selected.key)" alt="" />
               </div>
-              <div v-if="s.hint" class="notes muted">💬 {{ s.hint }}</div>
+              <div class="info">
+                <small class="muted eyebrow">{{ shinyStone ? '✨ Shiny Mega' : 'Mega Evolution' }}</small>
+                <h3><span v-if="shinyStone" class="gold">✦</span> {{ megaSp?.name ?? `Mega ${nameOf(selected.base)}` }}</h3>
+                <div class="tags"><TypeChip v-for="t in megaSp?.types ?? []" :key="t" :type="t" /></div>
+              </div>
             </div>
-          </div>
+            <div class="facts">
+              <div class="fact">
+                <small class="muted">Mega Stone</small
+                ><span><img class="item" :src="itemUrl(selected.key)" alt="" />{{ selected.name }}</span>
+              </div>
+              <div class="fact">
+                <small class="muted">State</small
+                ><span :class="{ ok: variantState?.state === 'used', gold: variantState?.state === 'ready' }">{{
+                  variantState ? stateText(variantState) : ''
+                }}</span>
+              </div>
+              <div class="fact">
+                <small class="muted">Pokémon</small
+                ><span
+                  ><img class="item" :src="spriteUrl(selected.base, shinyStone)" alt="" />{{ nameOf(selected.base) }}
+                  <small :class="(shinyStone ? baseOwned.shiny : baseOwned.normal) ? 'ok' : 'muted'"
+                    >{{ shinyStone ? `${baseOwned.shiny} ✨` : baseOwned.normal }} owned</small
+                  ></span
+                >
+              </div>
+            </div>
+            <div v-if="selected.hint" class="hint"><b class="pin">Hint</b> {{ selected.hint }}</div>
+            <h4>How to get</h4>
+            <div class="srcs">
+              <div
+                v-for="({ x, fits }, i) in variantSources"
+                :key="i"
+                class="src"
+                :class="{ now: fits && x.live && TIMED.has(x.kind), dim: !fits }"
+              >
+                <div>
+                  <span class="kind">{{ STONE_KIND[x.kind] }}</span> {{ x.text }}
+                  <span v-if="x.rate" class="pct">{{ pct(x.rate) }}</span>
+                  <span v-if="x.gives" class="cond">{{ GIVES[x.gives] }}</span>
+                </div>
+                <div v-if="x.places.length || x.when || x.progress?.length || stoneTiming(x)" class="meta">
+                  <template v-for="g in placeGroups(x)" :key="g.region"
+                    ><span class="region-chip tight" :style="{ '--c': g.color }">{{ g.region }}</span
+                    ><span class="muted">{{ g.text }}</span></template
+                  >
+                  <span v-if="x.when" class="cond">{{ condLabel(x.when) }}</span>
+                  <span v-for="p in x.progress ?? []" :key="String(p.shiny)" class="cond" :class="{ ok: p.n >= p.need }"
+                    >{{ p.shiny ? '✨' : '' }}{{ p.n }}/{{ p.need }}</span
+                  >
+                  <span v-if="stoneTiming(x)" class="when" :class="{ live: x.live && TIMED.has(x.kind) }">{{ stoneTiming(x) }}</span>
+                </div>
+              </div>
+              <p v-if="!variantSources.length" class="muted small">No known source.</p>
+            </div>
+            <p class="muted small">
+              With neither variant owned, a drop, spot, raid or geode is shiny {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time; once
+              you own one, it gives the other. Team spots: one roll when a lap enters the place, at most once per
+              {{ data.hunt.mega?.spotGap }} battles. Rolls are never predicted.
+            </p>
+          </aside>
         </div>
       </template>
     </template>
@@ -305,6 +371,232 @@ const alerts = alertsOn;
 </template>
 
 <style scoped>
+.gm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 16px;
+  align-items: start;
+  margin-top: 12px;
+}
+@media (max-width: 1100px) {
+  .gm {
+    grid-template-columns: 1fr;
+  }
+}
+.gm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cell img {
+  width: 64px;
+  height: 64px;
+  margin: -12px 0 -14px;
+  image-rendering: pixelated;
+  filter: grayscale(1) brightness(0.6);
+  opacity: 0.55;
+}
+.cell small {
+  font-size: var(--fs-micro);
+  line-height: 1.2;
+  text-align: center;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.cell.owned img {
+  filter: none;
+  opacity: 1;
+}
+.cell.owned small {
+  color: inherit;
+}
+.cell:hover {
+  border-color: var(--muted);
+}
+.cell.live {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 35%, transparent);
+}
+.cell.sel {
+  border-color: var(--yellow);
+  background: var(--panel-3);
+}
+.mark {
+  position: absolute;
+  top: 2px;
+  font-size: 11px;
+  line-height: 1;
+}
+.mark.ok {
+  right: 4px;
+  color: var(--green);
+}
+.mark.ok.ready {
+  color: var(--yellow);
+}
+.mark.sh {
+  left: 4px;
+}
+.live-chip {
+  border-color: var(--green);
+  color: var(--green);
+}
+.gold {
+  color: var(--yellow);
+}
+.gm-detail {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.gm-detail .shiny-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+.gm-detail .shiny-toggle.on {
+  background: var(--panel-3);
+  color: var(--yellow);
+  border-color: var(--yellow);
+}
+.hero {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.art {
+  position: relative;
+  flex: none;
+  width: 140px;
+  height: 140px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.art > img:first-child {
+  max-width: 128px;
+  max-height: 128px;
+  image-rendering: pixelated;
+}
+.art.missing > img:first-child {
+  filter: grayscale(1) brightness(0.5);
+  opacity: 0.6;
+}
+.art .gem {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 56px;
+  height: 56px;
+  image-rendering: pixelated;
+}
+.info h3 {
+  margin: 2px 0 6px;
+}
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+.fact:last-child {
+  grid-column: 1 / -1;
+}
+.fact span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fact .item {
+  width: 32px;
+  height: 32px;
+  margin: -6px -4px;
+}
+.hint {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: var(--fs-sm);
+}
+.pin {
+  margin-right: 6px;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.gm-detail h4 {
+  margin: 4px 0 0;
+}
+.srcs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.srcs .src {
+  padding: 6px 8px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  font-size: var(--fs-sm);
+}
+.srcs .src.now {
+  border-color: var(--green);
+}
+.srcs .pct,
+.srcs .cond {
+  margin-left: 6px;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 4px;
+}
+.meta .cond {
+  margin-left: 0;
+}
 .strip {
   display: flex;
   flex-wrap: wrap;
