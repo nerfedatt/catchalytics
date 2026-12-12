@@ -33,14 +33,37 @@ export interface StoneSource {
   progress?: { shiny: boolean; n: number; need: number }[];
 }
 
+/** A stone variant in your bag, as the game's Mega Stones page says it: to find, ready (×n, not yet used) or used. */
+export interface StoneState {
+  state: 'find' | 'ready' | 'used';
+  ready: number;
+}
+
 export interface StoneRow {
   key: string;
   name: string;
   /** Base species it Mega-evolves. */
   base: number;
+  /** The Mega form's id (70000 + base·10 + n), when known. */
+  mega?: number;
   owned: { normal: boolean; shiny: boolean };
+  state: { normal: StoneState; shiny: StoneState };
   hint?: string;
   sources: StoneSource[];
+}
+
+const stateOf = (v: [number, number] | undefined): StoneState => ({
+  state: (v?.[0] ?? 0) > 0 ? 'ready' : (v?.[1] ?? 0) > 0 ? 'used' : 'find',
+  ready: v?.[0] ?? 0,
+});
+
+/** The Mega form a stone gives: the base's only Mega, or the one whose form name ends like the key (X / Y). */
+export function megaFormOf(game: GameData, key: string): number | undefined {
+  const base = game.megaStones?.[key];
+  const megas = (game.forms ?? []).filter((f) => f.mega && f.base === base);
+  if (megas.length <= 1) return megas[0]?.id;
+  const tail = key.split('-').pop()!.toUpperCase();
+  return megas.find((f) => f.form?.toUpperCase().endsWith(` ${tail}`))?.id ?? megas[0].id;
 }
 
 const has = (rec: Record<string, [number, number]> | undefined, key: string) => ((rec?.[key]?.[0] ?? 0) || (rec?.[key]?.[1] ?? 0)) > 0;
@@ -186,7 +209,9 @@ export function megaStoneRows(game: GameData, save: RawSave, now: number): Stone
       key,
       name: game.itemNames[key] ?? key,
       base,
+      ...(megaFormOf(game, key) != null ? { mega: megaFormOf(game, key) } : {}),
       owned: { normal: has(save.mega?.g, key), shiny: has(save.mega?.s, key) },
+      state: { normal: stateOf(save.mega?.g?.[key]), shiny: stateOf(save.mega?.s?.[key]) },
       ...(src.hints[key] ? { hint: src.hints[key] } : {}),
       sources: sources.get(key) ?? [],
     }))
