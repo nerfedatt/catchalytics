@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Web: Mega Stones: a Legendary Megas section (Mega Mewtwo X/Y, Latias, Latios, Primal Kyogre and Groudon, Mega Rayquaza, Diancie) with their items and caught state, from the Legendary Mega raid.
+- CLI: the legendary Megas' items (orbs, Meteorite, Mewtwonite…) from the game's Mega Stones page.
+
+### Fixed
+
+- Web: a stone drop listed over several places said "Now" without saying where: the places where its weather or time holds now are in green (e.g. Route 1 in Boulder Badge, not Earth Badge). Alerts name only those places.
+
 ## [0.4.10] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
