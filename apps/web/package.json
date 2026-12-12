@@ -1,6 +1,6 @@
 {
   "name": "@pokecatch/web",
-  "version": "0.3.20",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -184,6 +184,35 @@ watch(
   },
   { immediate: true },
 );
+// Stone drops and team spots that only happen under a condition (weather, day, night): tell when one starts, for a
+// stone you still lack a variant of.
+watch(
+  [stones, alerts],
+  () => {
+    if (!alerts.value || !sky.value?.raidsOpen) return;
+    for (const st of stones.value) {
+      if (st.owned.normal && st.owned.shiny) continue;
+      for (const x of st.sources) {
+        if (!x.when || !x.live || (x.kind !== 'drop' && x.kind !== 'spot')) continue;
+        const id = `${st.key}:${x.kind}:${x.when}@${x.until ?? hour.value}`;
+        if (told.has(id)) continue;
+        told.add(id);
+        new Notification(`${st.name}: ${condLabel(x.when)} now`, {
+          body: `${x.text}${
+            x.places.length
+              ? ` · ${placeGroups(x)
+                  .map((g) => `${g.region}: ${g.text}`)
+                  .join(' · ')}`
+              : ''
+          }${x.until ? ` until ${timeOf(x.until)}` : ''}${x.rate ? ` · ${pct(x.rate)}` : ''}`,
+          icon: itemUrl(st.key),
+          tag: id,
+        });
+      }
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -222,8 +251,8 @@ watch(
           <button class="btn" @click="toggleAlerts">{{ alerts ? '🔔 Alerts on' : '🔕 Alert me' }}</button>
         </div>
         <p v-if="alerts" class="muted small">
-          You'll get a notification when a raid for a stone you're missing starts, as long as this page stays open (a background tab is
-          fine).
+          You'll get a notification when a raid for a stone you're missing starts, or a stone drop that needs a weather or time of day
+          opens, as long as this page stays open (a background tab is fine).
         </p>
         <div class="rows">
           <div v-for="x in raids" :key="x.raid.key" class="row raid" :class="{ dim: !x.reached || !wanted(x) }">
@@ -236,9 +265,7 @@ watch(
               <div>
                 <b>{{ x.raid.places.join(' / ') }}</b>
                 ·
-                <span class="reg" :style="{ borderColor: regionColor(x.raid.region), color: regionColor(x.raid.region) }">{{
-                  regionName(x.raid.region)
-                }}</span>
+                <span class="region-chip tight" :style="{ '--c': regionColor(x.raid.region) }">{{ regionName(x.raid.region) }}</span>
                 <span class="muted"> {{ x.chapterName }}</span>
                 <span class="cond">{{ weatherOf(x.raid) }}</span>
                 <span v-if="x.raid.trainer" class="cond">vs {{ x.raid.trainer }}</span>
@@ -269,6 +296,9 @@ watch(
             >Show
             <PixelSelect v-model="stoneView" :options="VIEW_STONES" />
           </label>
+          <button class="btn" title="Raids, and stone drops that need a weather or time of day" @click="toggleAlerts">
+            {{ alerts ? '🔔 Alerts on' : '🔕 Alert me' }}
+          </button>
         </div>
         <p class="muted small">
           A drop, team spot, raid or geode gives the variant you lack; with neither owned it's shiny
@@ -284,7 +314,7 @@ watch(
               <img class="item" :src="itemUrl(x.stone.key)" alt="" /><b>{{ x.stone.name }}</b>
               <span class="kind"> {{ STONE_KIND[x.src.kind] }}</span> {{ x.src.text }}
               <template v-for="g in placeGroups(x.src)" :key="g.region">
-                · <span class="reg" :style="{ borderColor: g.color, color: g.color }">{{ g.region }}</span><span class="muted">
+                · <span class="region-chip tight" :style="{ '--c': g.color }">{{ g.region }}</span><span class="muted">
                   {{ g.text }}</span
                 ></template
               >
@@ -309,7 +339,7 @@ watch(
                 <span class="kind">{{ STONE_KIND[x.kind] }}</span>
                 {{ x.text }}
                 <template v-for="g in placeGroups(x)" :key="g.region">
-                  · <span class="reg" :style="{ borderColor: g.color, color: g.color }">{{ g.region }}</span><span class="muted">
+                  · <span class="region-chip tight" :style="{ '--c': g.color }">{{ g.region }}</span><span class="muted">
                     {{ g.text }}</span
                   ></template
                 >
@@ -521,12 +551,5 @@ watch(
 .fam-note b,
 .src.rule .key {
   color: #f5c542;
-}
-.reg {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid;
-  border-radius: 99px;
-  font-size: var(--fs-caption);
 }
 </style>

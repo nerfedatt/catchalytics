@@ -25,3 +25,4 @@ export * from './variants.ts';
 export * from './worldboss.ts';
 export * from './moneyfarm.ts';
 export * from './berries.ts';
+export * from './weekly.ts';

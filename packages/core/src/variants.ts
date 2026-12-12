@@ -104,6 +104,8 @@ export function variantFamilies(game: GameData, save: RawSave, now: number): Var
   const noteOf = (id: number): string | undefined => {
     if (id === 493)
       return 'Catch Arceus in the weekly **World Boss**, then give a **Normal Arceus** a plate from its summary. The plate is used up and the change is permanent, so each form needs its own Arceus. Plates come only from the **Underground** (×4 more likely in a bay of that type).';
+    if (id === 386)
+      return "One form a week in its zone (Birth Island): the first time you open it in a Battle Tower week (from Monday 00:00 UTC), the game picks a form you don't own, the base form first. The pick is kept for the week; it's never predicted here.";
     if (id === 666 && viv)
       return `The pattern is set when a **Spewpa evolves** (or a Vivillon is caught or hatched), from your device's time-zone region: **${ZONE[myZone ?? ''] ?? myZone ?? '?'}** (${viv.odds.map(pct).join(' / ')} by rarity). The game moves you to a new time zone's region only after **${viv.days} days** there, on server time. Other regions' patterns: **trade only**.`;
     if (id === 676 && game.hunt?.furfrou)
