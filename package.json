@@ -34,7 +34,7 @@
   },
   "license": "MIT",
   "pokecatch": {
-    "gameVersion": "0.6.22",
-    "build": "app.221fb9ce33"
+    "gameVersion": "0.6.231",
+    "build": "app.95e43dca13"
   }
 }

@@ -6,6 +6,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- AFK Guide, Mega Stones tab: all 42 stones with every way to get them (raids, wild drops, team spots, rank 5, Battle Tower, Kangaskhan egg, Audino births, Supreme geodes, adventure gifts, Game Corner), their rates, conditions and places, which variants you own, your progress (rank, Tower floor, births) and the game's hint for each. Timed sources show when they're on, and those on right now are listed first.
+- AFK Guide, Shiny farm tab: every chapter loop ranked by new shinies (species with no shiny in your dex) per fight, with Starf and Razz/Golden Razz toggles, the region-dex ×2, catch odds, the current hour's spawns and wild evolutions at the chapter's levels.
+- Extractor: Mega Stone sources and hints, wild and trainer fights per lap, chapter level bands, catch rates.
+
+### Changed
+
+- Extractor: reads the Mega module's lists by their exported names, so a new build's renamed variables don't break it.
+
 ## [0.3.12] - 2026-12-12
 
 **Game:** v0.6.23, build `app.221fb9ce33`
