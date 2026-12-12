@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: Mega Stones: a Legendary Megas section (Mega Mewtwo X/Y, Latias, Latios, Primal Kyogre and Groudon, Mega Rayquaza, Diancie) with their items and caught state, from the Legendary Mega raid.
