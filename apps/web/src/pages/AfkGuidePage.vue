@@ -8,6 +8,7 @@ import {
   MOON_DAYS,
   nightsUntilMoon,
   raidWindows,
+  REGIONS,
   seasonAt,
   shinyFarm,
   skyContext,
@@ -20,6 +21,8 @@ import {
   type StoneSource,
 } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
+import PixelSelect from '../components/PixelSelect.vue';
+import type { PixelOption } from '../ui.ts';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
@@ -97,6 +100,26 @@ const grouped = computed(() => {
   return GROUPS.map((g) => ({ ...g, items: list.filter((t) => groupOf(t) === g.key) })).filter((g) => g.items.length);
 });
 const regions = computed(() => [...new Set(targets.value.map((t) => t.species.region))]);
+const regionOptions = computed<PixelOption<string>[]>(() => [
+  { value: 'all', label: 'All regions' },
+  ...REGIONS.filter((r) => regions.value.includes(r.key)).map((r) => ({
+    value: r.key as string,
+    label: `${r.name} (${targets.value.filter((t) => t.species.region === r.key).length})`,
+  })),
+]);
+const VIEW_FORMS: PixelOption<'missing' | 'all'>[] = [
+  { value: 'missing', label: 'Families with a form missing' },
+  { value: 'all', label: 'All families' },
+];
+const VIEW_STONES: PixelOption<'missing' | 'all'>[] = [
+  { value: 'missing', label: 'Missing a variant' },
+  { value: 'all', label: 'All stones' },
+];
+const RAZZ: PixelOption<string>[] = [
+  { value: 'none', label: 'No berry' },
+  { value: 'razz-berry', label: 'Razz (×1.25)', img: itemUrl('razz-berry') },
+  { value: 'golden-razz-berry', label: 'Golden Razz (×1.5)', img: itemUrl('golden-razz-berry') },
+];
 const open = ref<Set<number>>(new Set());
 const toggle = (id: number) => {
   const s = new Set(open.value);
@@ -288,10 +311,7 @@ watch(
           <span class="grow" />
           <label class="muted small"
             >Region
-            <select v-model="region">
-              <option value="all">All</option>
-              <option v-for="r in regions" :key="r" :value="r">{{ r[0].toUpperCase() + r.slice(1) }}</option>
-            </select>
+            <PixelSelect v-model="region" :options="regionOptions" />
           </label>
         </div>
         <section v-for="g in grouped" :key="g.key" class="group">
@@ -339,10 +359,7 @@ watch(
           <span class="grow" />
           <label class="muted small"
             >Show
-            <select v-model="variantView">
-              <option value="missing">Families with a form missing</option>
-              <option value="all">All</option>
-            </select>
+            <PixelSelect v-model="variantView" :options="VIEW_FORMS" />
           </label>
         </div>
         <p class="muted small">
@@ -398,10 +415,7 @@ watch(
           <span class="grow" />
           <label class="muted small"
             >Show
-            <select v-model="stoneView">
-              <option value="missing">Missing a variant</option>
-              <option value="all">All</option>
-            </select>
+            <PixelSelect v-model="stoneView" :options="VIEW_STONES" />
           </label>
         </div>
         <p class="muted small">
@@ -458,11 +472,7 @@ watch(
           <label class="chip"><input v-model="starf" type="checkbox" /> Starf berry (shiny ×2)</label>
           <label class="muted small"
             >Capture
-            <select v-model="razz">
-              <option value="none">No berry</option>
-              <option value="razz-berry">Razz (×1.25)</option>
-              <option value="golden-razz-berry">Golden Razz (×1.5)</option>
-            </select>
+            <PixelSelect v-model="razz" :options="RAZZ" />
           </label>
           <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
           <span class="grow" />
