@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
+  CAPTURE_BERRIES,
   huntTargets,
+  megaStoneRows,
   moonIndex,
   MOON_DAYS,
   nightsUntilMoon,
   raidWindows,
   seasonAt,
+  shinyFarm,
   skyContext,
   slotOf,
   type HuntSource,
   type HuntTarget,
   type MegaRaid,
+  type StoneKind,
+  type StoneSource,
 } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
@@ -20,8 +25,9 @@ import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
-const tab = ref<'hunt' | 'mega'>('hunt');
-useQueryState({ tab: qEnum(tab, 'hunt', ['hunt', 'mega'] as const) });
+const TABS = ['hunt', 'mega', 'stones', 'shiny'] as const;
+const tab = ref<(typeof TABS)[number]>('hunt');
+useQueryState({ tab: qEnum(tab, 'hunt', TABS) });
 
 // The clock ticks each minute: timings and alerts follow it.
 const now = ref(Date.now());
@@ -146,6 +152,66 @@ const weatherOf = (r: MegaRaid) => (r.when ? condLabel(r.when) : 'Any weather');
 const wanted = (x: (typeof raids.value)[number]) => !x.shiny || (!x.raid.shiny && !x.normal);
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 
+// ---- Mega Stones ----
+const stones = computed(() => {
+  void hour.value;
+  return data.value?.hunt && save.value ? megaStoneRows(data.value, save.value, now.value) : [];
+});
+const stoneView = ref<'missing' | 'all'>('missing');
+const stoneList = computed(() => stones.value.filter((s) => stoneView.value === 'all' || !s.owned.normal || !s.owned.shiny));
+const TIMED = new Set<StoneKind>(['raid', 'drop', 'spot']);
+/** Timed sources (raids, drops, team spots) that are on now for a stone you still lack. */
+const stonesNow = computed(() =>
+  stoneList.value.flatMap((s) => s.sources.filter((x) => TIMED.has(x.kind) && x.live).map((x) => ({ stone: s, src: x }))),
+);
+const STONE_KIND: Record<StoneKind, string> = {
+  raid: '⚔️',
+  drop: '🎯',
+  spot: '👥',
+  rank: '⭐',
+  tower: '🗼',
+  egg: '🥚',
+  nurse: '🍼',
+  geode: '💎',
+  gift: '🎁',
+  casino: '🎰',
+};
+const GIVES = { both: 'normal or ✨', shiny: '✨ only', normal: 'normal only' } as const;
+const stoneTiming = (x: StoneSource) => {
+  if (!sky.value?.raidsOpen && x.kind !== 'gift') return 'After the Kalos League';
+  if (!TIMED.has(x.kind)) return '';
+  if (x.live) return x.until ? `Now · until ${dayTimeOf(x.until)}` : 'Now';
+  return x.next ? `${dayTimeOf(x.next)} · in ${inHours(x.next)}` : 'Not in the next 24 h';
+};
+const placeText = (x: StoneSource) =>
+  [...new Set(x.places.map((p) => (p.chapterName ? `${p.name} (${p.chapterName})` : p.name)))].join(' / ');
+
+// ---- Shiny farm ----
+const buffs = computed(() => save.value?.buffs ?? {});
+const starfOn = computed(() => (buffs.value.shiny?.until ?? 0) > now.value);
+const starf = ref(true);
+const razz = ref<string>('golden-razz-berry');
+watch(
+  save,
+  () => {
+    const cap = buffs.value.capture;
+    if (cap && cap.until > Date.now()) razz.value = cap.key;
+  },
+  { immediate: true },
+);
+const showLocked = ref(false);
+const farm = computed(() => {
+  void hour.value;
+  if (!data.value?.hunt || !save.value || !sky.value) return [];
+  return shinyFarm(data.value, save.value, sky.value, {
+    starf: starf.value,
+    capture: CAPTURE_BERRIES[razz.value] ?? 1,
+    now: now.value,
+  }).filter((r) => showLocked.value || !r.locked);
+});
+const starfStock = computed(() => save.value?.items?.['starf-berry'] ?? 0);
+const lapsFor = (p: number) => (p > 0 ? Math.round(1 / p) : Infinity);
+
 // ---- Alerts: a browser notification when a raid you still want starts, while this page is open somewhere. ----
 const ALERT_KEY = 'afk.megaAlerts';
 const alerts = ref(localStorage.getItem(ALERT_KEY) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted');
@@ -188,6 +254,8 @@ watch(
     :tabs="[
       { key: 'hunt', label: 'Dex hunt' },
       { key: 'mega', label: 'Mega raids' },
+      { key: 'stones', label: 'Mega Stones' },
+      { key: 'shiny', label: 'Shiny farm' },
     ]"
   >
     <p v-if="!data?.hunt" class="muted">Game data has no spawn tables: run <code>npm run extract</code>.</p>
@@ -249,6 +317,119 @@ watch(
             </div>
           </div>
         </section>
+      </template>
+
+      <template v-else-if="tab === 'stones'">
+        <p v-if="!sky?.raidsOpen" class="warn">Stone drops, team spots and raids start once you've won the Kalos League.</p>
+        <div class="strip">
+          <b>{{ stones.filter((s) => s.owned.normal).length }}</b><span class="muted">/ {{ stones.length }} normal</span>
+          <b>{{ stones.filter((s) => s.owned.shiny).length }}</b><span class="muted">/ {{ stones.length }} shiny</span>
+          <span class="grow" />
+          <label class="muted small"
+            >Show
+            <select v-model="stoneView">
+              <option value="missing">Missing a variant</option>
+              <option value="all">All</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted small">
+          A drop, team spot, raid or geode gives the variant you lack; with neither owned it's shiny
+          {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time. Rates are per KO (drops), per roll (team spots, one per
+          {{ data.hunt.mega?.spotGap }} battles there) or per win (raids). The rolls themselves are never predicted.
+        </p>
+        <section v-if="stonesNow.length" class="group">
+          <h3>
+            On now <span class="muted">({{ stonesNow.length }})</span>
+          </h3>
+          <div class="rows">
+            <div v-for="(x, i) in stonesNow" :key="i" class="src now">
+              <img class="item" :src="itemUrl(x.stone.key)" alt="" /><b>{{ x.stone.name }}</b>
+              <span class="kind"> {{ STONE_KIND[x.src.kind] }}</span> {{ x.src.text }}
+              <span v-if="x.src.places.length" class="muted"> · {{ placeText(x.src) }}</span>
+              <span v-if="x.src.when" class="cond">{{ condLabel(x.src.when) }}</span>
+              <span v-if="x.src.rate" class="pct"> {{ pct(x.src.rate) }}</span>
+              <span class="when live">{{ stoneTiming(x.src) }}</span>
+            </div>
+          </div>
+        </section>
+        <div class="rows">
+          <div v-for="s in stoneList" :key="s.key" class="row stone">
+            <img class="sprite" :src="spriteUrl(s.base)" alt="" loading="lazy" />
+            <div class="who">
+              <b><img class="item" :src="itemUrl(s.key)" alt="" />{{ s.name }}</b>
+              <small class="have">
+                <span :class="s.owned.normal ? 'ok' : 'muted'">{{ s.owned.normal ? '✔' : '✘' }} normal</span>
+                <span :class="s.owned.shiny ? 'ok' : 'muted'">{{ s.owned.shiny ? '✔' : '✘' }} shiny</span>
+              </small>
+            </div>
+            <div class="where">
+              <div v-for="(x, i) in s.sources" :key="i" class="src">
+                <span class="kind">{{ STONE_KIND[x.kind] }}</span>
+                {{ x.text }}
+                <span v-if="x.places.length" class="muted"> · {{ placeText(x) }}</span>
+                <span v-if="x.when" class="cond">{{ condLabel(x.when) }}</span>
+                <span v-if="x.rate" class="pct"> {{ pct(x.rate) }}</span>
+                <span v-if="x.gives" class="cond">{{ GIVES[x.gives] }}</span>
+                <span v-for="p in x.progress ?? []" :key="String(p.shiny)" class="cond" :class="{ ok: p.n >= p.need }"
+                  >{{ p.shiny ? '✨' : '' }}{{ p.n }}/{{ p.need }}</span
+                >
+                <span v-if="stoneTiming(x)" class="when" :class="{ live: x.live && TIMED.has(x.kind) }">{{ stoneTiming(x) }}</span>
+              </div>
+              <div v-if="s.hint" class="notes muted">💬 {{ s.hint }}</div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="tab === 'shiny'">
+        <div class="strip">
+          <label class="chip"><input v-model="starf" type="checkbox" /> Starf berry (shiny ×2)</label>
+          <label class="muted small"
+            >Capture
+            <select v-model="razz">
+              <option value="none">No berry</option>
+              <option value="razz-berry">Razz (×1.25)</option>
+              <option value="golden-razz-berry">Golden Razz (×1.5)</option>
+            </select>
+          </label>
+          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <span class="grow" />
+          <span class="muted small"
+            >Starf in bag: <b>{{ starfStock }}</b>{{ starfOn ? ' · active now' : '' }}</span
+          >
+        </div>
+        <p class="muted small">
+          Every wild fight rolls once for a shiny: 1 in {{ Math.round(1 / (data.hunt.shiny?.rate ?? 1)) }}, doubled once that region's dex
+          is complete and again with Starf. A shiny is caught with the species' usual odds (one Ball per KO). Loops are ranked by new
+          shinies (species without a shiny in your dex) per fight, wild and trainer, since laps differ in length. Spawns follow the current
+          hour (time, season, weather); wild Pokémon also show up evolved at the chapter's levels.
+        </p>
+        <div class="rows">
+          <div v-for="r in farm.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
+            <div class="rank">#{{ farm.indexOf(r) + 1 }}</div>
+            <div class="who">
+              <b>{{ r.name }}</b>
+              <small class="muted"
+                >{{ r.region }}{{ r.dexBonus ? ' · dex ×2' : '' }} · 1 in {{ Math.round(1 / r.rate) }} a wild fight</small
+              >
+            </div>
+            <div class="where">
+              <div class="small">
+                <b>{{ r.wild }}</b> wild + {{ r.trainers }} trainer fights a lap ·
+                <b class="pct">{{ (r.newPerLap * 100).toFixed(2) }}%</b> new shiny a lap (≈ 1 per {{ lapsFor(r.newPerLap) }} laps) ·
+                {{ r.newSpecies }} new species here
+              </div>
+              <div class="chips">
+                <span v-for="sp in r.species.filter((x) => x.isNew).slice(0, 10)" :key="sp.id" class="mini"
+                  ><img :src="spriteUrl(sp.id)" alt="" loading="lazy" />{{ nameOf(sp.id) }}
+                  <span class="muted">{{ (sp.share * 100).toFixed(1) }}%</span></span
+                >
+              </div>
+            </div>
+            <div class="score">{{ (r.newPerFight * 1000).toFixed(2) }}<small class="muted"> ‰/fight</small></div>
+          </div>
+        </div>
       </template>
 
       <template v-else>
@@ -451,6 +632,25 @@ watch(
 }
 .gold {
   color: #f5c542;
+}
+.stone {
+  grid-template-columns: 48px 220px 1fr;
+}
+.src.now {
+  padding: 4px 10px;
+  border: 2px solid var(--green);
+  border-radius: 8px;
+}
+.farm {
+  grid-template-columns: 40px 220px 1fr 90px;
+}
+.rank {
+  font-weight: bold;
+  color: var(--muted);
+}
+.score {
+  text-align: right;
+  font-weight: bold;
 }
 .slots {
   display: flex;
