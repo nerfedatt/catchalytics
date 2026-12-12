@@ -192,6 +192,8 @@ export interface GameData {
   itemNames: Record<string, string>;
   /** Mega Stone key → the species it mega-evolves (MEGA_GEMS; mega form ids are 70000 + species·10 + n). */
   megaStones?: Record<string, number>;
+  /** Legendary Megas' items (Mega form id → item key): Mewtwonite X/Y, orbs, Meteorite… */
+  legendMegaStones?: Record<string, string>;
   /** Where Pokémon live, chapter by chapter (AFK Farming hunt list). */
   hunt?: HuntData;
   rules: {
