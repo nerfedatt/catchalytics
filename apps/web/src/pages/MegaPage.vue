@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
+  REGIONS,
   megaStoneRows,
   moonIndex,
   MOON_DAYS,
@@ -131,8 +132,26 @@ const stoneTiming = (x: StoneSource) => {
   if (x.live) return x.until ? `Now · until ${dayTimeOf(x.until)}` : 'Now';
   return x.next ? `${dayTimeOf(x.next)} · in ${inHours(x.next)}` : 'Not in the next 24 h';
 };
-const placeText = (x: StoneSource) =>
-  [...new Set(x.places.map((p) => (p.chapterName ? `${p.name} (${p.chapterName})` : p.name)))].join(' / ');
+const regionName = (k: string) => REGIONS.find((r) => r.key === k)?.name ?? k;
+const regionColor = (k: string) => REGIONS.find((r) => r.key === k)?.color ?? 'var(--line)';
+/** Places grouped by region: each region's tag, then its places with the chapters (badges) they're on. */
+const placeGroups = (x: StoneSource) => {
+  const by = new Map<string, Map<string, Set<string>>>();
+  for (const p of x.places) {
+    const reg = p.region ?? (p.chapter != null ? data.value?.hunt?.chapters[p.chapter]?.region : undefined) ?? '';
+    const names = by.get(reg) ?? by.set(reg, new Map()).get(reg)!;
+    const chs = names.get(p.name) ?? names.set(p.name, new Set()).get(p.name)!;
+    if (p.chapterName) chs.add(p.chapterName);
+  }
+  return [...by].map(([reg, names]) => {
+    const R = REGIONS.find((r) => r.key === reg);
+    return {
+      region: R?.name ?? reg,
+      color: R?.color ?? 'var(--line)',
+      text: [...names].map(([n, chs]) => (chs.size ? `${n} (${[...chs].join(', ')})` : n)).join(' / '),
+    };
+  });
+};
 
 // ---- Alerts: a browser notification when a raid you still want starts, while this page is open somewhere. ----
 const ALERT_KEY = 'afk.megaAlerts';
@@ -216,7 +235,11 @@ watch(
             <div class="where">
               <div>
                 <b>{{ x.raid.places.join(' / ') }}</b>
-                <span class="muted"> · {{ x.chapterName }} ({{ x.raid.region }})</span>
+                ·
+                <span class="reg" :style="{ borderColor: regionColor(x.raid.region), color: regionColor(x.raid.region) }">{{
+                  regionName(x.raid.region)
+                }}</span>
+                <span class="muted"> {{ x.chapterName }}</span>
                 <span class="cond">{{ weatherOf(x.raid) }}</span>
                 <span v-if="x.raid.trainer" class="cond">vs {{ x.raid.trainer }}</span>
                 <span v-if="x.raid.shiny" class="cond gold">✨ always shiny: shiny stone only · {{ pct(x.raid.gem ?? 0) }}</span>
@@ -260,7 +283,11 @@ watch(
             <div v-for="(x, i) in stonesNow" :key="i" class="src now">
               <img class="item" :src="itemUrl(x.stone.key)" alt="" /><b>{{ x.stone.name }}</b>
               <span class="kind"> {{ STONE_KIND[x.src.kind] }}</span> {{ x.src.text }}
-              <span v-if="x.src.places.length" class="muted"> · {{ placeText(x.src) }}</span>
+              <template v-for="g in placeGroups(x.src)" :key="g.region">
+                · <span class="reg" :style="{ borderColor: g.color, color: g.color }">{{ g.region }}</span><span class="muted">
+                  {{ g.text }}</span
+                ></template
+              >
               <span v-if="x.src.when" class="cond">{{ condLabel(x.src.when) }}</span>
               <span v-if="x.src.rate" class="pct"> {{ pct(x.src.rate) }}</span>
               <span class="when live">{{ stoneTiming(x.src) }}</span>
@@ -281,7 +308,11 @@ watch(
               <div v-for="(x, i) in s.sources" :key="i" class="src">
                 <span class="kind">{{ STONE_KIND[x.kind] }}</span>
                 {{ x.text }}
-                <span v-if="x.places.length" class="muted"> · {{ placeText(x) }}</span>
+                <template v-for="g in placeGroups(x)" :key="g.region">
+                  · <span class="reg" :style="{ borderColor: g.color, color: g.color }">{{ g.region }}</span><span class="muted">
+                    {{ g.text }}</span
+                  ></template
+                >
                 <span v-if="x.when" class="cond">{{ condLabel(x.when) }}</span>
                 <span v-if="x.rate" class="pct"> {{ pct(x.rate) }}</span>
                 <span v-if="x.gives" class="cond">{{ GIVES[x.gives] }}</span>
@@ -490,5 +521,12 @@ watch(
 .fam-note b,
 .src.rule .key {
   color: #f5c542;
+}
+.reg {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: 99px;
+  font-size: var(--fs-caption);
 }
 </style>
