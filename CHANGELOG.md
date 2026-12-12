@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.20] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Changed
+
+- Mega Evolution: every stone source and raid names its region with a coloured tag, places grouped by region with the chapters (badges) they're on.
+
 ## [0.3.19] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
