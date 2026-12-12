@@ -6,6 +6,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- AFK Guide → Money (the new first tab): every chapter loop ranked by ₽ per fight, per lap or per hour. Pay follows the game's battle payout: trainers (30 × the foe's top level, levels as the game draws them), leaders (full first time, 10% on replay), League trainers ×1.8 and Elite replays 50% until that League is won, regions behind ×0.75 / 0.6 / 0.5, and the Lansat toggle. Per hour uses your own time and laps in a chapter from the save.
+
+### Changed
+
+- AFK Guide → Variants: what a family's forms share (Arceus plates, Vivillon regions, Furfrou tastes) is said once under its name; each form's row keeps only its key detail, highlighted (which plate and whether it's in your bag, your region's odds or "trade only", which tastes).
+
+### Fixed
+
+- Power-Ups: the fold-out headers sit centred vertically.
+
 ## [0.3.17] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
