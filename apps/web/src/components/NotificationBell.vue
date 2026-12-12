@@ -56,10 +56,10 @@ const ago = (t: number) => {
       </p>
       <ul v-else>
         <li v-for="n in notices" :key="n.id" :class="{ new: !n.read, link: !!n.link }" @click="go(n)">
-          <img v-if="n.icon" :src="n.icon" alt="" />
+          <span v-if="n.icon" class="pic"><img :src="n.icon" alt="" /><img v-if="n.badge" class="badge" :src="n.badge" alt="" /></span>
           <div class="txt">
             <b>{{ n.title }}</b>
-            <span class="muted">{{ n.body }}</span>
+            <span class="muted body">{{ n.body }}</span>
           </div>
           <small class="muted when">{{ ago(n.at) }}</small>
         </li>
@@ -144,11 +144,23 @@ li.link:hover {
 li.new {
   box-shadow: inset 3px 0 0 var(--yellow);
 }
-li img {
-  width: 32px;
-  height: 32px;
-  image-rendering: pixelated;
+.pic {
+  position: relative;
   flex: none;
+  width: 40px;
+  height: 40px;
+}
+.pic img {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+}
+.pic .badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
 }
 .txt {
   display: flex;
@@ -156,6 +168,9 @@ li img {
   gap: 2px;
   min-width: 0;
   font-size: var(--fs-sm);
+}
+.body {
+  white-space: pre-line;
 }
 .when {
   flex: none;
