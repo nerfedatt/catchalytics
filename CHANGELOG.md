@@ -6,6 +6,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- AFK Farming → Berries: which berry to eat for each goal (money, XP, shinies, dex, catching, roamers, hordes), with what it does, how many you have and whether its buff is running; and where each berry is found, chapters ranked by finds per fight (route item finds, gated by your badges in the region), with town events and other sources.
+- Mega Evolution page: the Mega raids and Mega Stones tabs, moved out of the AFK page.
+
+### Changed
+
+- The AFK Guide page is now **AFK Farming** (Money first, then Berries, Dex hunt, Variants and Shiny farm).
+
+### Fixed
+
+- Dex hunt: legend zones check every unlock condition against your save, shown with your progress (Xerneas: hatch 50 eggs after the League; Yveltal: 30,000 KOs; Zygarde: 100 Zygarde Cells). A zone you haven't opened is listed under Later, not Catch now.
+
 ## [0.3.18] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
