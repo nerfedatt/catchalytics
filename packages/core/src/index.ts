@@ -26,5 +26,7 @@ export * from './worldboss.ts';
 export * from './moneyfarm.ts';
 export * from './xpfarm.ts';
 export * from './candyxp.ts';
+export * from './lapsim.ts';
 export * from './berries.ts';
 export * from './weekly.ts';
+export * from './where.ts';
