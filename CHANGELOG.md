@@ -6,6 +6,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+The Mega Evolution page (0.3.19) and the AFK Farming page make this a minor release.
+
+### Added
+
+- Dashboard: a **Weekly** list next to Daily (was Today): World Boss (attacks left, catch window, caught), this week's Deoxys form, your Battle Tower floor this week, and when the Legendary Mega Raid opens (Tuesdays). Arceus and Deoxys get a gold tick for good once every form is caught.
+- Dashboard: click a Pokémon in "Your strongest" to open its detail card.
+- Mega Evolution: alerts also fire when a stone drop or team spot that needs a weather or time of day opens, for a stone you still lack; the Alert button is on the Mega Stones tab too.
+- Dex hunt and Variants: Deoxys shows which form is this week's (once the game has picked it); the other forms wait for another week.
+
+### Changed
+
+- Dashboard: your trainer name, money and counters sit in the Dashboard panel with the save buttons on the right, and Daily, Weekly and Pokédex share one row, so the page fits a large screen.
+- Region tags use the Pokédex's region chip everywhere, with room around them.
+
 ## [0.3.20] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
