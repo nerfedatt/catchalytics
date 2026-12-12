@@ -21,6 +21,11 @@ interface Live {
   raid?: { day: string; id: number; canReroll: boolean };
   /** The Underground screen's expeditions as it shows them: floor reached so far and the bag (`at`: when read). */
   under?: { at: number; bays: UnderBay[] };
+  /**
+   * The World Boss tile as shown: its phase (`tease`, `live` shield up, `cap` fallen, `gone`), the end of its countdown,
+   * the shield's HP left (%), the damage boost chip, and whether it says caught. `at`: when read.
+   */
+  wb?: { at: number; kind: string; until: number | null; pct: number | null; caught: boolean; boost: number | null };
 }
 
 interface UnderBay {
@@ -62,6 +67,27 @@ function readUnder(): UnderBay[] | null {
     });
   }
   return out;
+}
+
+/** The World Boss tile (`.rh-hb.wb`): what it shows, nothing more. */
+function readWorldBoss(): Live['wb'] | null {
+  const el = document.querySelector<HTMLElement>('.rh-hb.wb');
+  const kind = el && ['tease', 'live', 'cap', 'gone'].find((k) => el.classList.contains(k));
+  if (!el || !kind) return null;
+  const until = Number(el.querySelector<HTMLElement>('[data-wb-cd]')?.dataset.wbCd) || null;
+  const pct = Number.parseFloat(el.querySelector<HTMLElement>('.wb-mbars')?.dataset.pct ?? '');
+  const boost =
+    kind === 'live'
+      ? Number.parseFloat((/×\s*([\d.,]+)/.exec(el.querySelector('.chip-gold')?.textContent ?? '')?.[1] ?? '').replace(',', '.'))
+      : NaN;
+  return {
+    at: 0,
+    kind,
+    until,
+    pct: Number.isFinite(pct) ? pct : null,
+    caught: !!el.querySelector('.chip-ok'),
+    boost: Number.isFinite(boost) ? boost : null,
+  };
 }
 
 /** Copies the current save into the extension's storage. Returns whether there was one. */
@@ -109,18 +135,21 @@ function readLive(): Live {
   if (id > 0 && id < 10000) live.raid = { day, id, canReroll: !!document.querySelector('[data-raid-reroll]') };
   const bays = readUnder();
   if (bays) live.under = { at: 0, bays };
+  const wb = readWorldBoss();
+  if (wb) live.wb = wb;
   return live;
 }
 
 let lastLive = '';
 async function copyLive(): Promise<void> {
   const live = readLive();
-  if (!live.candy && !live.raid && !live.bloc && !live.under) return;
+  if (!live.candy && !live.raid && !live.bloc && !live.under && !live.wb) return;
   // Compare without the read time, so an unchanged screen isn't written again.
   const json = JSON.stringify(live);
   if (json === lastLive) return;
   lastLive = json;
   if (live.under) live.under.at = Date.now();
+  if (live.wb) live.wb.at = Date.now();
   const prev = ((await chrome.storage.local.get('live')) as { live?: Live }).live ?? {};
   await chrome.storage.local.set({ live: { ...prev, ...live } });
 }

@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { BLOC_TASTES, type GameData } from '@pokecatch/core';
+import { BLOC_TASTES, type GameData, type WorldBossTile } from '@pokecatch/core';
 
 // Talks to the Catchalytics browser extension, when it's installed. Its content script on this page answers
 // window messages from this origin only. The save stays in this browser.
@@ -16,6 +16,8 @@ export interface LiveData {
   raid?: { day: string; id: number; canReroll: boolean };
   /** The Underground screen's expeditions as last shown in the game: floor so far and bag. `at`: when read (ms). */
   under?: { at: number; bays: LiveUnderBay[] };
+  /** The World Boss tile as last shown in the game. */
+  wb?: WorldBossTile;
 }
 
 export interface LiveUnderBay {
