@@ -25,6 +25,7 @@ import type {
   Move,
   RawSpecies,
   RegionKey,
+  UnlockCond,
 } from '../../../packages/core/src/types.ts';
 import { accuracyOf, buildLearnsets, evalLiteral, evalLoose, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
 
@@ -266,6 +267,23 @@ function formRule(id: number): FormRule | undefined {
   return Object.keys(r).length ? r : undefined;
 }
 
+/** A legend zone's unlock condition as data, each part with its words, for checking against a save. */
+function condOf(c: Loose | undefined): UnlockCond | undefined {
+  if (!c || typeof c.kind !== 'string') return undefined;
+  if (c.kind === 'all') {
+    const list = (c.list as Loose[]).map(condOf).filter((x): x is UnlockCond => !!x);
+    return list.length ? { kind: 'all', text: list.map((x) => x.text).join(' · '), list } : undefined;
+  }
+  const text = unlockOf(c);
+  if (!text) return undefined;
+  const keep = ['need', 'field', 'key', 'badge', 'region', 'ids', 'item', 'type', 'types', 'dex', 'zone', 'tier'];
+  return {
+    kind: c.kind,
+    text,
+    ...Object.fromEntries(keep.filter((k) => c[k] != null && typeof c[k] !== 'function').map((k) => [k, c[k]])),
+  } as UnlockCond;
+}
+
 /** A legend zone's unlock condition in words, from the game's own texts; kinds we can't word are left out. */
 function unlockOf(c: Loose | undefined): string | undefined {
   // Conditions bound to the module's locals come back as stubs (functions): skip them.
@@ -283,11 +301,21 @@ function unlockOf(c: Loose | undefined): string | undefined {
           ]
         : c.kind === 'league'
           ? [`Win the ${cap(c.region)} League`]
-          : c.kind === 'types'
-            ? [`Catch every ${typeNames(c.types)} Pokémon (No. ${c.dex[0]}–${c.dex[1]})`]
-            : c.kind === 'type'
-              ? [`Catch every ${cap(c.type)} Pokémon`]
-              : [];
+          : c.kind === 'eggs'
+            ? [`Hatch ${c.need} Eggs after the League`]
+            : c.kind === 'count'
+              ? [`Catch ${c.need} species of the region's dex`]
+              : c.kind === 'dex'
+                ? ["Complete the region's dex"]
+                : c.kind === 'door'
+                  ? ['Open the sealed door']
+                  : c.kind === 'elite'
+                    ? [`Beat ${POKEDEX.find((p) => p.id === c.zone)?.name ?? c.zone} at Elite ${['', 'I', 'II', 'III', 'IV', 'V'][c.tier]}`]
+                    : c.kind === 'types'
+                      ? [`Catch every ${typeNames(c.types)} Pokémon (No. ${c.dex[0]}–${c.dex[1]})`]
+                      : c.kind === 'type'
+                        ? [`Catch every ${cap(c.type)} Pokémon`]
+                        : [];
   const out = parts.filter(Boolean).join(' · ');
   return out || undefined;
 }
@@ -304,7 +332,22 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
     let last = -1;
     for (let m; (m = re.exec(src)) && m.index < at;) last = m.index + m[0].length;
     if (last < 0 || at - last > 200_000) return undefined;
-    return evalLoose(literalAfter(src, '', last));
+    // Conditions the list names by a local (`cond:{kind:"all",list:[…,ae]}`): put their literal in place.
+    const binds = new Map<string, string>();
+    const bre = /[,;]([\w$]+)=(\{kind:"[^"]+"[^{}]*\})/g;
+    const before = src.slice(Math.max(0, last - 200_000), last);
+    for (let m; (m = bre.exec(before));) binds.set(m[1], m[2]);
+    const text = literalAfter(src, '', last)
+      .replace(/(?<=[[,:])([\w$]+)(?=[,\]}])/g, (x: string) => binds.get(x) ?? x)
+      // Values read from the config (`need:a.CONFIG.CELLS.need`): put them in too.
+      .replace(/\ba\.CONFIG((?:\.\w+)+)/g, (x: string, path: string) => {
+        const v = path
+          .slice(1)
+          .split('.')
+          .reduce((o: Loose, k: string) => o?.[k], CONFIG);
+        return v === undefined || typeof v === 'function' ? x : JSON.stringify(v);
+      });
+    return evalLoose(text);
   };
   const zones = (bound('ZONES') as Loose[] | undefined) ?? [];
   const roam = (bound('ROAM_ZONES') as Loose[] | undefined) ?? [];
@@ -332,6 +375,9 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       ...(z.moon ? { moon: z.moon } : {}),
       ...(z.at ? { at: UI[z.at] ?? z.at } : {}),
       ...(unlockOf(z.cond) ? { unlock: unlockOf(z.cond) } : {}),
+      ...(condOf(z.cond) ? { cond: condOf(z.cond) } : {}),
+      ...(Array.isArray(z.dex) ? { dex: z.dex as [number, number] } : {}),
+      ...(z.badge ? { badge: z.badge as string } : {}),
       ...(z.roam ? { roam: true } : {}),
       ...(z.noElite ? { noElite: true } : {}),
       ...(z.elite ? { elite: z.elite } : {}),
@@ -495,7 +541,7 @@ function raidRules() {
   };
 }
 /**
- * Where each Pokémon lives, for the AFK Guide's hunt list: every chapter's wild routes (HABITATS, keyed like the game's
+ * Where each Pokémon lives, for the AFK Farming hunt list: every chapter's wild routes (HABITATS, keyed like the game's
  * `J`: "name|area+area"), as a % per weather or time condition (the game's `Qa`: a condition overrides base weights),
  * plus statics, gifts and eggs. Daily spots are listed with every zone they can pick: which one is today's is a draw we
  * never compute.
@@ -752,6 +798,27 @@ function huntData(): HuntData {
       captureBonus: CONFIG.CAPTURE_BONUS,
       captureMax: CONFIG.CAPTURE_MAX,
       stageOdds: CONFIG.STAGE_ODDS,
+    },
+    berries: {
+      table: (STORY.ITEM_TABLE as [number, Loose][]).map(
+        ([w, x]) => [w, x.money ? 'money' : x.stone ? 'stone' : x.item] as [number, string],
+      ),
+      badges: CONFIG.BERRY_BADGES,
+      find: CONFIG.ITEM_EVENT_CHANCE,
+      town: {
+        everyMs: CONFIG.TOWN_EVENT.pickedMs,
+        item:
+          CONFIG.TOWN_EVENT.weights.item / Object.values(CONFIG.TOWN_EVENT.weights as Record<string, number>).reduce((a, b) => a + b, 0),
+        weights: CONFIG.TOWN_EVENT.itemWeights,
+      },
+      buffs: Object.fromEntries(
+        Object.entries(CONFIG.BUFF_BERRIES as Record<string, Loose>).map(([k, v]) => [
+          k,
+          { family: v.family, mult: v.mult, ...(v.only ? { only: v.only } : {}), ...(v.tier ? { tier: v.tier } : {}) },
+        ]),
+      ),
+      buffMin: CONFIG.BUFF_MIN,
+      buffStack: CONFIG.BUFF_STACK,
     },
     money: {
       gain: CONFIG.MONEY_GAIN,

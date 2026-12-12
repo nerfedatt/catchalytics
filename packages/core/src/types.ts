@@ -192,7 +192,7 @@ export interface GameData {
   itemNames: Record<string, string>;
   /** Mega Stone key → the species it mega-evolves (MEGA_GEMS; mega form ids are 70000 + species·10 + n). */
   megaStones?: Record<string, number>;
-  /** Where Pokémon live, chapter by chapter (AFK Guide hunt list). */
+  /** Where Pokémon live, chapter by chapter (AFK Farming hunt list). */
   hunt?: HuntData;
   rules: {
     worldBoss?: WorldBossRules;
@@ -322,6 +322,22 @@ export interface HuntData {
   /** Wild shiny odds (CONFIG.SHINY_RATE, doubled once the region's dex is complete) and catching (CAPTURE_BONUS, CAPTURE_MAX). */
   shiny?: { rate: number; captureBonus: number; captureMax: number; stageOdds: number[] };
   money?: MoneyRules;
+  berries?: BerryRules;
+}
+
+/** Where berries come from and what they do (CONFIG.BUFF_BERRIES, STORY.ITEM_TABLE, CONFIG.TOWN_EVENT). */
+export interface BerryRules {
+  /** A route item find: weighted pick among these (`money`, `stone` or an item); berries need `badges` in the region. */
+  table: [number, string][];
+  badges: Record<string, number>;
+  /** Chance a route with an item has its find on a pass. */
+  find: number;
+  /** Town events: one at most every `everyMs`; `item` of them are items, drawn by `weights`. */
+  town: { everyMs: number; item: number; weights: Record<string, number> };
+  buffs: Record<string, { family: string; mult: number; only?: string; tier?: string }>;
+  /** Minutes per berry, and how many can stack. */
+  buffMin: number;
+  buffStack: number;
 }
 
 /** A chapter lap's pay before your save's multipliers (see the extractor's `chapterMoney`). */
@@ -484,6 +500,10 @@ export interface LegendZone {
   /** Chapter where the zone opens, and what it takes to open it, in words. */
   at?: string;
   unlock?: string;
+  /** The same condition as data (the game's LegendZones check), and the zone's dex range and badge it refers to. */
+  cond?: UnlockCond;
+  dex?: [number, number];
+  badge?: string;
   /** Fixed arena weather (null = none). Absent: the live weather, unless the arena is indoors. */
   weather?: string | null;
   bg: string;
@@ -598,4 +618,23 @@ export interface RaidRules {
   weather: Record<string, string>;
   weatherDamage: Record<string, Record<string, number>>;
   pools: Record<string, number[]>;
+}
+
+/** One part of a legend zone's unlock condition (the game's LegendZones kinds), with its words. */
+export interface UnlockCond {
+  kind: 'all' | 'league' | 'eggs' | 'owns' | 'item' | 'items' | 'type' | 'types' | 'dex' | 'count' | 'tally' | 'stat' | 'door' | 'elite';
+  text: string;
+  list?: UnlockCond[];
+  need?: number;
+  field?: string;
+  key?: string;
+  badge?: string;
+  region?: RegionKey;
+  ids?: number[];
+  item?: string;
+  type?: string;
+  types?: string[];
+  dex?: [number, number];
+  zone?: number;
+  tier?: number;
 }

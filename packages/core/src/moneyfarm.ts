@@ -1,4 +1,4 @@
-// AFK Guide money farm: which chapter loop pays the most. The game's battle-end payout (trainers 30 × the foe's top
+// AFK Farming money: which chapter loop pays the most. The game's battle-end payout (trainers 30 × the foe's top
 // level, leaders' rewards, League ×1.8 until the region's League is won, replays 10% / 50%, regions behind ×0.75…,
 // MONEY_GAIN, Lansat) applied to each chapter's extracted pay. Lap times come from your save: time spent in the
 // chapter (`adv.chTime`) over the laps won there (`adv.gyms[chapter][leader]`). Wild fights pay nothing.
@@ -34,6 +34,15 @@ interface SaveAdv {
   paidLeaders?: Record<string, 1>;
   chTime?: Record<string, number>;
   gyms?: Record<string, Record<string, { w?: number; l?: number }>>;
+}
+
+/** Your laps in a chapter (fights against its leader, won or lost) and their average length (all your time there / laps; 3+ laps). */
+export function lapRecord(save: RawSave, chapter: number): { laps: number; lapMs: number | null } {
+  const adv = (save.adv ?? {}) as SaveAdv;
+  const rec = adv.gyms?.[chapter];
+  const laps = rec ? Math.max(0, ...Object.values(rec).map((x) => (x.w ?? 0) + (x.l ?? 0))) : 0;
+  const t = adv.chTime?.[chapter] ?? 0;
+  return { laps, lapMs: laps >= 3 && t > 0 ? t / laps : null };
 }
 
 /** Your current region: the furthest one open (the game's `currentRegion`; a linked save's `from` side aside). */
@@ -88,11 +97,7 @@ export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean
       const wild = (c.wildOther ?? 0) + c.routes.reduce((a, r) => a + (r.wild ?? 0), 0);
       const fights = (c.trainers ?? 0) + m.gymTrainers;
       const perLap = fromTrainers + fromLeaders;
-      // Your laps: wins against the chapter's last leader; time: all your time in the chapter.
-      const rec = adv.gyms?.[i];
-      const laps = rec ? Math.max(0, ...Object.values(rec).map((x) => (x.w ?? 0) + (x.l ?? 0))) : 0;
-      const t = adv.chTime?.[i] ?? 0;
-      const lapMs = laps >= 3 && t > 0 ? t / laps : null;
+      const { laps, lapMs } = lapRecord(save, i);
       return {
         chapter: i,
         name: c.name,

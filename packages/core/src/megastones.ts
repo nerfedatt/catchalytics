@@ -1,4 +1,4 @@
-// AFK Guide Mega Stones: every stone, every way to get it, what you own, and which sources are on right now.
+// Mega Evolution page, Mega Stones: every stone, every way to get it, what you own, and which sources are on right now.
 // Odds only: each drop is a save-seeded roll (`fixedRoll`) that is never computed.
 import { leagueDone, skyContext, timing, type Spot } from './hunt.ts';
 import { allMons, type RawSave } from './save.ts';

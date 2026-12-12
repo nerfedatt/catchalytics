@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CAPTURE_BERRIES,
+  berryFarm,
+  berryGoals,
+  townBerry,
   moneyFarm,
   huntTargets,
-  megaStoneRows,
   moonIndex,
   MOON_DAYS,
   nightsUntilMoon,
-  raidWindows,
   REGIONS,
   seasonAt,
   shinyFarm,
@@ -17,9 +18,6 @@ import {
   variantFamilies,
   type HuntSource,
   type HuntTarget,
-  type MegaRaid,
-  type StoneKind,
-  type StoneSource,
 } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
 import PixelSelect from '../components/PixelSelect.vue';
@@ -30,7 +28,7 @@ import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
-const TABS = ['money', 'hunt', 'variants', 'mega', 'stones', 'shiny'] as const;
+const TABS = ['money', 'berries', 'hunt', 'variants', 'shiny'] as const;
 const tab = ref<(typeof TABS)[number]>('money');
 useQueryState({ tab: qEnum(tab, 'money', TABS) });
 
@@ -114,10 +112,6 @@ const VIEW_FORMS: PixelOption<'missing' | 'all'>[] = [
   { value: 'missing', label: 'Families with a form missing' },
   { value: 'all', label: 'All families' },
 ];
-const VIEW_STONES: PixelOption<'missing' | 'all'>[] = [
-  { value: 'missing', label: 'Missing a variant' },
-  { value: 'all', label: 'All stones' },
-];
 const RAZZ: PixelOption<string>[] = [
   { value: 'none', label: 'No berry' },
   { value: 'razz-berry', label: 'Razz (×1.25)', img: itemUrl('razz-berry') },
@@ -153,32 +147,6 @@ const timingOf = (s: HuntSource) => {
   return s.next ? `${dayTimeOf(s.next)} · in ${inHours(s.next)}` : 'Not in the next 24 h';
 };
 
-// ---- Mega raids ----
-const mega = computed(() => save.value?.mega ?? {});
-const hasStone = (key: string, shiny: boolean) => {
-  const v = (shiny ? mega.value.s : mega.value.g)?.[key];
-  return !!v && v[0] + v[1] > 0;
-};
-const raids = computed(() => {
-  void hour.value;
-  const hunt = data.value?.hunt;
-  if (!hunt) return [];
-  const wins = raidWindows(hunt, now.value);
-  return hunt.megaRaids.map((r) => ({
-    raid: r,
-    chapterName: hunt.chapters[r.chapter]?.name ?? '',
-    reached: r.chapter <= (save.value?.adv?.unlocked ?? -1),
-    normal: hasStone(r.key, false),
-    shiny: hasStone(r.key, true),
-    windows: wins.filter((w) => w.raid.key === r.key),
-  }));
-});
-const stoneName = (key: string) => data.value?.itemNames[key] ?? key;
-const weatherOf = (r: MegaRaid) => (r.when ? condLabel(r.when) : 'Any weather');
-/** Still worth fighting: a stone you don't have yet (the shiny one only from a shiny raid, ~0.3% a win). */
-const wanted = (x: (typeof raids.value)[number]) => !x.shiny || (!x.raid.shiny && !x.normal);
-const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
-
 // ---- Variants ----
 const families = computed(() => {
   void hour.value;
@@ -190,40 +158,6 @@ const variantCount = computed(() => ({
   owned: families.value.reduce((a, f) => a + f.owned, 0),
   all: families.value.reduce((a, f) => a + f.forms.length, 0),
 }));
-
-// ---- Mega Stones ----
-const stones = computed(() => {
-  void hour.value;
-  return data.value?.hunt && save.value ? megaStoneRows(data.value, save.value, now.value) : [];
-});
-const stoneView = ref<'missing' | 'all'>('missing');
-const stoneList = computed(() => stones.value.filter((s) => stoneView.value === 'all' || !s.owned.normal || !s.owned.shiny));
-const TIMED = new Set<StoneKind>(['raid', 'drop', 'spot']);
-/** Timed sources (raids, drops, team spots) that are on now for a stone you still lack. */
-const stonesNow = computed(() =>
-  stoneList.value.flatMap((s) => s.sources.filter((x) => TIMED.has(x.kind) && x.live).map((x) => ({ stone: s, src: x }))),
-);
-const STONE_KIND: Record<StoneKind, string> = {
-  raid: '⚔️',
-  drop: '🎯',
-  spot: '👥',
-  rank: '⭐',
-  tower: '🗼',
-  egg: '🥚',
-  nurse: '🍼',
-  geode: '💎',
-  gift: '🎁',
-  casino: '🎰',
-};
-const GIVES = { both: 'normal or ✨', shiny: '✨ only', normal: 'normal only' } as const;
-const stoneTiming = (x: StoneSource) => {
-  if (!sky.value?.raidsOpen && x.kind !== 'gift') return 'After the Kalos League';
-  if (!TIMED.has(x.kind)) return '';
-  if (x.live) return x.until ? `Now · until ${dayTimeOf(x.until)}` : 'Now';
-  return x.next ? `${dayTimeOf(x.next)} · in ${inHours(x.next)}` : 'Not in the next 24 h';
-};
-const placeText = (x: StoneSource) =>
-  [...new Set(x.places.map((p) => (p.chapterName ? `${p.name} (${p.chapterName})` : p.name)))].join(' / ');
 
 // ---- Shiny farm ----
 const buffs = computed(() => save.value?.buffs ?? {});
@@ -251,7 +185,24 @@ const farm = computed(() => {
 const starfStock = computed(() => save.value?.items?.['starf-berry'] ?? 0);
 const lapsFor = (p: number) => (p > 0 ? Math.round(1 / p) : Infinity);
 
+// ---- Berries ----
+const goals = computed(() => (data.value && save.value ? berryGoals(data.value, save.value, now.value) : []));
+const itemName = (k: string) => data.value?.itemNames[k] ?? k;
+const findable = computed(() => [
+  ...new Set((data.value?.hunt?.berries?.table ?? []).map(([, k]) => k).filter((k) => k.endsWith('-berry'))),
+]);
+const berryOptions = computed<PixelOption<string>[]>(() =>
+  findable.value.map((k) => ({ value: k, label: `${itemName(k)} (${save.value?.items?.[k] ?? 0} in bag)`, img: itemUrl(k) })),
+);
+const berry = ref('starf-berry');
+const berryRows = computed(() =>
+  data.value && save.value ? berryFarm(data.value, save.value, berry.value).filter((r) => (showLocked.value || !r.locked) && !r.gated) : [],
+);
+const town = computed(() => (data.value ? townBerry(data.value, berry.value) : { perEvent: 0, perHourMax: 0 }));
+const per100 = (n: number) => (n * 100).toFixed(n * 100 >= 10 ? 0 : n * 100 >= 1 ? 1 : 2);
+
 // ---- Money ----
+const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const lansat = ref(true);
 const lansatOn = computed(() => (buffs.value.money?.until ?? 0) > now.value);
 const lansatStock = computed(() => save.value?.items?.['lansat-berry'] ?? 0);
@@ -273,52 +224,19 @@ const money = computed(() => {
 });
 const yen = (n: number) => `₽${Math.round(n).toLocaleString('en')}`;
 const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} h` : `${(ms / 60_000).toFixed(1)} min`);
-
-// ---- Alerts: a browser notification when a raid you still want starts, while this page is open somewhere. ----
-const ALERT_KEY = 'afk.megaAlerts';
-const alerts = ref(localStorage.getItem(ALERT_KEY) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted');
-async function toggleAlerts() {
-  if (alerts.value) {
-    alerts.value = false;
-  } else if (typeof Notification !== 'undefined') {
-    alerts.value = (await Notification.requestPermission()) === 'granted';
-  }
-  localStorage.setItem(ALERT_KEY, alerts.value ? '1' : '0');
-}
-const told = new Set<string>();
-watch(
-  [raids, alerts],
-  () => {
-    if (!alerts.value || !sky.value?.raidsOpen) return;
-    for (const x of raids.value) {
-      const w = x.windows.find((w) => w.now);
-      if (!w || !x.reached || !wanted(x)) continue;
-      const id = `${x.raid.key}@${w.start}`;
-      if (told.has(id)) continue;
-      told.add(id);
-      new Notification(`Mega raid: ${nameOf(x.raid.mega)}`, {
-        body: `${x.raid.places.join(' / ')} (${x.chapterName}) until ${timeOf(w.end)}. ${stoneName(x.raid.key)}: ${pct(x.raid.gem ?? data.value!.hunt!.megaChapter.gem)} a win.`,
-        icon: spriteUrl(x.raid.mega),
-        tag: id,
-      });
-    }
-  },
-  { immediate: true },
-);
 </script>
 
 <template>
   <PageTabs
     v-model="tab"
-    title="AFK Guide"
+    title="AFK Farming"
     icon="🧭"
     color="green"
     :tabs="[
       { key: 'money', label: 'Money' },
+      { key: 'berries', label: 'Berries' },
       { key: 'hunt', label: 'Dex hunt' },
       { key: 'variants', label: 'Variants' },
-      { key: 'mega', label: 'Mega raids' },
-      { key: 'stones', label: 'Mega Stones' },
       { key: 'shiny', label: 'Shiny farm' },
     ]"
   >
@@ -332,7 +250,54 @@ watch(
         <span class="muted small">Weather is the game's own hourly roll, worked out for the next 24 h (what its forecast pill shows).</span>
       </div>
 
-      <template v-if="tab === 'hunt'">
+      <template v-if="tab === 'money'">
+        <div class="strip">
+          <label class="chip"><input v-model="lansat" type="checkbox" /> Lansat berry (money ×{{ data.hunt.money?.lansat }})</label>
+          <label class="muted small"
+            >Rank by
+            <PixelSelect v-model="moneySort" :options="MONEY_SORT" />
+          </label>
+          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <span class="grow" />
+          <span class="muted small"
+            >Lansat in bag: <b>{{ lansatStock }}</b>{{ lansatOn ? ' · active now' : '' }}</span
+          >
+        </div>
+        <p class="muted small">
+          Wild fights pay nothing: money comes from trainers ({{ yen(30) }} × the foe's top level) and leaders, ×
+          {{ data.hunt.money?.gain }}. A leader you've beaten pays {{ pct(data.hunt.money?.replay ?? 0) }} on replay. League trainers pay
+          ×{{ data.hunt.money?.league }} and Elite replays {{ pct(data.hunt.money?.leagueReplay ?? 0) }} until you win that region's League;
+          after it, ×{{ data.hunt.money?.leagueWon }} and {{ pct(data.hunt.money?.replay ?? 0) }}. Regions behind your current one pay ×{{
+            data.hunt.money?.behind.join(' / ×')
+          }}. Trainer levels are averaged, so a lap is ≈. ₽ per fight ranks loops of different lengths; ₽ per hour uses your own time in a
+          chapter over your laps there (from your save), where you have at least 3.
+        </p>
+        <div class="rows">
+          <div v-for="(r, i) in money.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
+            <div class="rank">#{{ i + 1 }}</div>
+            <div class="who">
+              <b>{{ r.name }}</b>
+              <small class="muted">{{ r.region }}{{ r.league ? ' · League' : '' }}</small>
+            </div>
+            <div class="where">
+              <div class="small">
+                <b class="pct">≈ {{ yen(r.perLap) }}</b> a lap ({{ yen(r.fromTrainers) }} trainers + {{ yen(r.fromLeaders) }} leaders) ·
+                <b>{{ r.trainers }}</b> trainer + {{ r.wild }} wild fights
+                <template v-if="r.lapMs">
+                  · your lap ≈ {{ mins(r.lapMs) }} ({{ r.laps }} laps) → <b class="pct">{{ yen(r.perHour ?? 0) }}/h</b></template
+                >
+              </div>
+              <div v-if="r.notes.length" class="notes muted small">{{ r.notes.join(' · ') }}</div>
+            </div>
+            <div class="score">
+              {{ moneySort === 'lap' ? yen(r.perLap) : moneySort === 'hour' ? (r.perHour ? yen(r.perHour) : '–') : yen(r.perFight)
+              }}<small class="muted"> {{ moneySort === 'lap' ? '/lap' : moneySort === 'hour' ? '/h' : '/fight' }}</small>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="tab === 'hunt'">
         <div class="strip">
           <b>{{ targets.length }}</b><span class="muted">species missing from your dex (forms are under Variants)</span>
           <span class="grow" />
@@ -445,114 +410,67 @@ watch(
         </section>
       </template>
 
-      <template v-else-if="tab === 'stones'">
-        <p v-if="!sky?.raidsOpen" class="warn">Stone drops, team spots and raids start once you've won the Kalos League.</p>
-        <div class="strip">
-          <b>{{ stones.filter((s) => s.owned.normal).length }}</b><span class="muted">/ {{ stones.length }} normal</span>
-          <b>{{ stones.filter((s) => s.owned.shiny).length }}</b><span class="muted">/ {{ stones.length }} shiny</span>
-          <span class="grow" />
-          <label class="muted small"
-            >Show
-            <PixelSelect v-model="stoneView" :options="VIEW_STONES" />
-          </label>
-        </div>
+      <template v-else-if="tab === 'berries'">
+        <h3>Eat for your goal</h3>
         <p class="muted small">
-          A drop, team spot, raid or geode gives the variant you lack; with neither owned it's shiny
-          {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time. Rates are per KO (drops), per roll (team spots, one per
-          {{ data.hunt.mega?.spotGap }} battles there) or per win (raids). The rolls themselves are never predicted.
+          Each berry lasts {{ data.hunt.berries?.buffMin }} min; eating the same one again stacks it, up to
+          {{ data.hunt.berries?.buffStack }}. A different berry of the same kind replaces it. Nanab, Enigma and their kind don't work in
+          events, legend zones or the League.
         </p>
-        <section v-if="stonesNow.length" class="group">
-          <h3>
-            On now <span class="muted">({{ stonesNow.length }})</span>
-          </h3>
-          <div class="rows">
-            <div v-for="(x, i) in stonesNow" :key="i" class="src now">
-              <img class="item" :src="itemUrl(x.stone.key)" alt="" /><b>{{ x.stone.name }}</b>
-              <span class="kind"> {{ STONE_KIND[x.src.kind] }}</span> {{ x.src.text }}
-              <span v-if="x.src.places.length" class="muted"> · {{ placeText(x.src) }}</span>
-              <span v-if="x.src.when" class="cond">{{ condLabel(x.src.when) }}</span>
-              <span v-if="x.src.rate" class="pct"> {{ pct(x.src.rate) }}</span>
-              <span class="when live">{{ stoneTiming(x.src) }}</span>
-            </div>
-          </div>
-        </section>
         <div class="rows">
-          <div v-for="s in stoneList" :key="s.key" class="row stone">
-            <img class="sprite" :src="spriteUrl(s.base)" alt="" loading="lazy" />
+          <div v-for="g in goals" :key="g.key" class="row goal">
             <div class="who">
-              <b><img class="item" :src="itemUrl(s.key)" alt="" />{{ s.name }}</b>
-              <small class="have">
-                <span :class="s.owned.normal ? 'ok' : 'muted'">{{ s.owned.normal ? '✔' : '✘' }} normal</span>
-                <span :class="s.owned.shiny ? 'ok' : 'muted'">{{ s.owned.shiny ? '✔' : '✘' }} shiny</span>
-              </small>
+              <b>{{ g.goal }}</b>
             </div>
             <div class="where">
-              <div v-for="(x, i) in s.sources" :key="i" class="src">
-                <span class="kind">{{ STONE_KIND[x.kind] }}</span>
-                {{ x.text }}
-                <span v-if="x.places.length" class="muted"> · {{ placeText(x) }}</span>
-                <span v-if="x.when" class="cond">{{ condLabel(x.when) }}</span>
-                <span v-if="x.rate" class="pct"> {{ pct(x.rate) }}</span>
-                <span v-if="x.gives" class="cond">{{ GIVES[x.gives] }}</span>
-                <span v-for="p in x.progress ?? []" :key="String(p.shiny)" class="cond" :class="{ ok: p.n >= p.need }"
-                  >{{ p.shiny ? '✨' : '' }}{{ p.n }}/{{ p.need }}</span
-                >
-                <span v-if="stoneTiming(x)" class="when" :class="{ live: x.live && TIMED.has(x.kind) }">{{ stoneTiming(x) }}</span>
+              <div v-for="(b, i) in g.berries" :key="b.key" class="src" :class="{ dim: i > 0 && g.key !== 'shiny' }">
+                <img class="item" :src="itemUrl(b.key)" alt="" /><b>{{ itemName(b.key) }}</b> · {{ b.effect }}
+                <span :class="b.stock ? 'muted' : 'warn-text'"> · {{ b.stock }} in bag</span>
+                <span v-if="b.active" class="when live"> active until {{ timeOf(b.active) }}</span>
               </div>
-              <div v-if="s.hint" class="notes muted">💬 {{ s.hint }}</div>
             </div>
           </div>
         </div>
-      </template>
 
-      <template v-else-if="tab === 'money'">
+        <h3>Where to find</h3>
         <div class="strip">
-          <label class="chip"><input v-model="lansat" type="checkbox" /> Lansat berry (money ×{{ data.hunt.money?.lansat }})</label>
           <label class="muted small"
-            >Rank by
-            <PixelSelect v-model="moneySort" :options="MONEY_SORT" />
+            >Berry
+            <PixelSelect v-model="berry" :options="berryOptions" />
           </label>
           <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
-          <span class="grow" />
-          <span class="muted small"
-            >Lansat in bag: <b>{{ lansatStock }}</b>{{ lansatOn ? ' · active now' : '' }}</span
-          >
         </div>
         <p class="muted small">
-          Wild fights pay nothing: money comes from trainers ({{ yen(30) }} × the foe's top level) and leaders, ×
-          {{ data.hunt.money?.gain }}. A leader you've beaten pays {{ pct(data.hunt.money?.replay ?? 0) }} on replay. League trainers pay
-          ×{{ data.hunt.money?.league }} and Elite replays {{ pct(data.hunt.money?.leagueReplay ?? 0) }} until you win that region's League;
-          after it, ×{{ data.hunt.money?.leagueWon }} and {{ pct(data.hunt.money?.replay ?? 0) }}. Regions behind your current one pay ×{{
-            data.hunt.money?.behind.join(' / ×')
-          }}. Trainer levels are averaged, so a lap is ≈. ₽ per fight ranks loops of different lengths; ₽ per hour uses your own time in a
-          chapter over your laps there (from your save), where you have at least 3.
+          A route with an item has a find on {{ pct(data.hunt.berries?.find ?? 0) }} of your passes: a draw among money, a stone and the
+          berries you have enough badges for in that region. Loops are ranked by finds per fight, since laps differ in length; per hour uses
+          your own lap time where the save has it. Town events: at most one every
+          {{ Math.round((data.hunt.berries?.town.everyMs ?? 0) / 60000) }} min, {{ pct(town.perEvent) }} of them this berry (≤
+          {{ town.perHourMax.toFixed(2) }} an hour), on any loop with a town.
+          <template v-if="berry === 'starf-berry'">Starf also comes from the Underground from floor 75.</template>
         </p>
         <div class="rows">
-          <div v-for="(r, i) in money.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
+          <div v-for="(r, i) in berryRows.slice(0, 25)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
             <div class="rank">#{{ i + 1 }}</div>
             <div class="who">
               <b>{{ r.name }}</b>
-              <small class="muted">{{ r.region }}{{ r.league ? ' · League' : '' }}</small>
+              <small class="muted">{{ r.region }}</small>
             </div>
             <div class="where">
               <div class="small">
-                <b class="pct">≈ {{ yen(r.perLap) }}</b> a lap ({{ yen(r.fromTrainers) }} trainers + {{ yen(r.fromLeaders) }} leaders) ·
-                <b>{{ r.trainers }}</b> trainer + {{ r.wild }} wild fights
-                <template v-if="r.lapMs">
-                  · your lap ≈ {{ mins(r.lapMs) }} ({{ r.laps }} laps) → <b class="pct">{{ yen(r.perHour ?? 0) }}/h</b></template
+                <b>{{ r.itemRoutes }}</b> item routes · {{ r.fights }} fights a lap · <b class="pct">{{ r.perLap.toFixed(3) }}</b> a lap (≈
+                1 per {{ r.perLap > 0 ? Math.round(1 / r.perLap) : '∞' }} laps)
+                <template v-if="r.perHour">
+                  · <b class="pct">{{ r.perHour.toFixed(2) }}/h</b> at your lap time</template
                 >
               </div>
-              <div v-if="r.notes.length" class="notes muted small">{{ r.notes.join(' · ') }}</div>
             </div>
-            <div class="score">
-              {{ moneySort === 'lap' ? yen(r.perLap) : moneySort === 'hour' ? (r.perHour ? yen(r.perHour) : '–') : yen(r.perFight)
-              }}<small class="muted"> {{ moneySort === 'lap' ? '/lap' : moneySort === 'hour' ? '/h' : '/fight' }}</small>
-            </div>
+            <div class="score">{{ per100(r.perFight) }}<small class="muted"> per 100 fights</small></div>
           </div>
+          <p v-if="!berryRows.length" class="muted">Not found on any route you've reached.</p>
         </div>
       </template>
 
-      <template v-else-if="tab === 'shiny'">
+      <template v-else>
         <div class="strip">
           <label class="chip"><input v-model="starf" type="checkbox" /> Starf berry (shiny ×2)</label>
           <label class="muted small"
@@ -594,55 +512,6 @@ watch(
               </div>
             </div>
             <div class="score">{{ (r.newPerFight * 1000).toFixed(2) }}<small class="muted"> ‰/fight</small></div>
-          </div>
-        </div>
-      </template>
-
-      <template v-else>
-        <p v-if="!sky?.raidsOpen" class="warn">
-          Mega raids start once you've won the Kalos League. The times below are the schedule they'll follow.
-        </p>
-        <div class="strip">
-          <span class="muted small"
-            >Each raid takes over its route for an hour now and then and brings its weather. Each win:
-            {{ pct(data.hunt.megaChapter.gem) }} stone drop; {{ pct(data.hunt.megaChapter.shiny) }} of the fights are against a shiny Mega,
-            whose drop is the shiny stone (≈{{ pct(data.hunt.megaChapter.gem * data.hunt.megaChapter.shiny) }} a win). A stone you already
-            have drops nothing.</span
-          >
-          <span class="grow" />
-          <button class="btn" @click="toggleAlerts">{{ alerts ? '🔔 Alerts on' : '🔕 Alert me' }}</button>
-        </div>
-        <p v-if="alerts" class="muted small">
-          You'll get a notification when a raid for a stone you're missing starts, as long as this page stays open (a background tab is
-          fine).
-        </p>
-        <div class="rows">
-          <div v-for="x in raids" :key="x.raid.key" class="row raid" :class="{ dim: !x.reached || !wanted(x) }">
-            <img class="sprite" :src="spriteUrl(x.raid.mega)" alt="" loading="lazy" />
-            <div class="who">
-              <b><img class="item" :src="itemUrl(x.raid.key)" alt="" />{{ stoneName(x.raid.key) }}</b>
-              <small class="muted">{{ nameOf(x.raid.mega) }}</small>
-            </div>
-            <div class="where">
-              <div>
-                <b>{{ x.raid.places.join(' / ') }}</b>
-                <span class="muted"> · {{ x.chapterName }} ({{ x.raid.region }})</span>
-                <span class="cond">{{ weatherOf(x.raid) }}</span>
-                <span v-if="x.raid.trainer" class="cond">vs {{ x.raid.trainer }}</span>
-                <span v-if="x.raid.shiny" class="cond gold">✨ always shiny: shiny stone only · {{ pct(x.raid.gem ?? 0) }}</span>
-              </div>
-              <div class="have">
-                <span :class="x.normal ? 'ok' : 'muted'">{{ x.normal ? '✔' : '✘' }} normal</span>
-                <span :class="x.shiny ? 'ok' : 'muted'">{{ x.shiny ? '✔' : '✘' }} shiny</span>
-                <span v-if="!x.reached" class="muted">· chapter not reached</span>
-              </div>
-            </div>
-            <div class="slots">
-              <span v-for="w in x.windows" :key="w.start" class="when" :class="{ live: w.now }">{{
-                w.now ? `Now · until ${timeOf(w.end)}` : `${dayTimeOf(w.start)}–${timeOf(w.end)}`
-              }}</span>
-              <span v-if="!x.windows.length" class="muted small">None in the next 24 h</span>
-            </div>
           </div>
         </div>
       </template>
@@ -841,5 +710,8 @@ watch(
 .fam-note b,
 .src.rule .key {
   color: #f5c542;
+}
+.warn-text {
+  color: var(--red);
 }
 </style>
