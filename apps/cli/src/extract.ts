@@ -52,6 +52,20 @@ async function getBundles(): Promise<{ build: string; src: string; en: string | 
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/**
+ * The legendary Megas' stones (Mega form id → item), as the game's Mega Stones page draws them: a literal object next to
+ * its "Raid Méga légendaire, une seule fois" text. Megas missing here have no item (the page shows the Pokémon).
+ */
+function legendMegaStones(): Record<string, string> {
+  const at = src.indexOf('Raid Méga légendaire, une seule fois');
+  const m = at > 0 ? /\{(\d{5}:"[a-z-]+",?)+\}/.exec(src.slice(Math.max(0, at - 20000), at)) : null;
+  if (!m) {
+    console.warn('Legendary Mega stones not found (the Mega Stones page changed).');
+    return {};
+  }
+  return Object.fromEntries([...m[0].matchAll(/(\d{5}):"([a-z-]+)"/g)].map((x) => [x[1], x[2]]));
+}
+
 const { build, src, en } = await getBundles();
 const take = (name: string): any => evalLiteral(literalAfter(src, `a.${name}=`));
 const CHANGELOG = take('CHANGELOG');
@@ -1208,6 +1222,7 @@ const slim: GameData = {
   moves,
   itemNames: { ...EN.items },
   megaStones: Object.fromEntries((take('MEGA_GEMS') as Loose[]).map((g) => [g.key, Math.floor((g.mega - 70000) / 10)])),
+  legendMegaStones: legendMegaStones(),
   rules: {
     ...(CONFIG.WORLDBOSS ? { worldBoss: worldBossRules() } : {}),
     rankStat: CONFIG.UNDERGROUND.RANK_STAT,

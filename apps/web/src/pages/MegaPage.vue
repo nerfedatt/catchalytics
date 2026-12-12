@@ -4,6 +4,7 @@ import {
   REGIONS,
   allMons,
   baseSpeciesId,
+  legendMegaRows,
   megaStoneRows,
   moonIndex,
   MOON_DAYS,
@@ -113,16 +114,41 @@ const TIMED = new Set<StoneKind>(['raid', 'drop', 'spot']);
 const liveNow = (s: StoneRow) => !(s.owned.normal && s.owned.shiny) && s.sources.some((x) => TIMED.has(x.kind) && x.live);
 const nowCount = computed(() => stones.value.filter(liveNow).length);
 const shinyStone = ref(false);
-const selected = computed(() => stones.value.find((s) => s.key === stone.value) ?? stones.value[0] ?? null);
-const megaSp = computed(() => (selected.value ? byId.value.get(selected.value.mega ?? selected.value.base) : undefined));
+const legends = computed(() => (data.value && save.value ? legendMegaRows(data.value, save.value) : []));
+/** Legendary Megas are selected as "L:<form id>". */
+const selLeg = computed(() => (stone.value.startsWith('L:') ? (legends.value.find((l) => `L:${l.id}` === stone.value) ?? null) : null));
+const selected = computed(() => (selLeg.value ? null : (stones.value.find((s) => s.key === stone.value) ?? stones.value[0] ?? null)));
+/** The item's name: the stone list's, else its key title-cased (the orbs and legendary stones have no English name in the data). */
+const itemLabel = (k: string) =>
+  data.value?.itemNames[k] ??
+  k
+    .split('-')
+    .map((w) => (w.length > 1 ? w[0].toUpperCase() + w.slice(1) : w.toUpperCase()))
+    .join(' ');
+/** What the detail panel shows: a stone's Mega, or a legendary Mega. */
+const card = computed(() => {
+  const l = selLeg.value;
+  if (l) return { key: `L:${l.id}`, form: l.id, base: l.base, item: l.stone, itemName: l.stone ? itemLabel(l.stone) : '', legend: true };
+  const st = selected.value;
+  return st ? { key: st.key, form: st.mega ?? st.base, base: st.base, item: st.key, itemName: st.name, legend: false } : null;
+});
+const megaSp = computed(() => (card.value ? byId.value.get(card.value.form) : undefined));
 const artFailed = ref(false);
-watch([selected, shinyStone], () => (artFailed.value = false));
-const variantState = computed<StoneState | null>(() => selected.value?.state[shinyStone.value ? 'shiny' : 'normal'] ?? null);
+watch([card, shinyStone], () => (artFailed.value = false));
+const variantState = computed<StoneState | null>(() => {
+  const l = selLeg.value;
+  if (l) {
+    const got = shinyStone.value ? l.shiny : l.caught;
+    return { state: got ? 'used' : 'find', ready: 0 };
+  }
+  return selected.value?.state[shinyStone.value ? 'shiny' : 'normal'] ?? null;
+});
+const legendCaught = computed(() => legends.value.filter((l) => l.caught).length);
 const stateText = (st: StoneState) =>
   st.state === 'ready' ? (st.ready > 1 ? `Ready ×${st.ready}` : 'Ready') : st.state === 'used' ? '✓ Used' : 'To find';
 /** Your Pokémon that can use it (the base species, any form): normal and shiny. */
 const baseOwned = computed(() => {
-  const b = selected.value?.base;
+  const b = card.value?.base;
   const mons = save.value && b != null ? allMons(save.value).filter((x) => baseSpeciesId(x.mon.id) === b) : [];
   return { normal: mons.filter((x) => !x.mon.shiny).length, shiny: mons.filter((x) => x.mon.shiny).length };
 });
@@ -155,19 +181,25 @@ const regionName = (k: string) => REGIONS.find((r) => r.key === k)?.name ?? k;
 const regionColor = (k: string) => REGIONS.find((r) => r.key === k)?.color ?? 'var(--line)';
 /** Places grouped by region: each region's tag, then its places with the chapters (badges) they're on. */
 const placeGroups = (x: StoneSource) => {
-  const by = new Map<string, Map<string, Set<string>>>();
+  // region → place → chapter → live now there
+  const by = new Map<string, Map<string, Map<string, boolean>>>();
   for (const p of x.places) {
     const reg = p.region ?? (p.chapter != null ? data.value?.hunt?.chapters[p.chapter]?.region : undefined) ?? '';
     const names = by.get(reg) ?? by.set(reg, new Map()).get(reg)!;
-    const chs = names.get(p.name) ?? names.set(p.name, new Set()).get(p.name)!;
-    if (p.chapterName) chs.add(p.chapterName);
+    const chs = names.get(p.name) ?? names.set(p.name, new Map()).get(p.name)!;
+    if (p.chapterName) chs.set(p.chapterName, !!p.live || !!chs.get(p.chapterName));
+    else if (p.live) chs.set('', true);
   }
   return [...by].map(([reg, names]) => {
     const R = REGIONS.find((r) => r.key === reg);
     return {
       region: R?.name ?? reg,
       color: R?.color ?? 'var(--line)',
-      text: [...names].map(([n, chs]) => (chs.size ? `${n} (${[...chs].join(', ')})` : n)).join(' / '),
+      places: [...names].map(([name, chs]) => ({
+        name,
+        live: [...chs.values()].some(Boolean),
+        chs: [...chs].filter(([c]) => c).map(([c, live]) => ({ name: c, live })),
+      })),
     };
   });
 };
@@ -265,7 +297,7 @@ const alerts = alertsOn;
               v-for="s in stones"
               :key="s.key"
               class="cell"
-              :class="{ owned: s.owned.normal || s.owned.shiny, live: liveNow(s), sel: selected?.key === s.key }"
+              :class="{ owned: s.owned.normal || s.owned.shiny, live: liveNow(s), sel: card?.key === s.key }"
               :title="liveNow(s) ? `${s.name}: a source is on now` : s.name"
               @click="stone = s.key"
             >
@@ -280,8 +312,24 @@ const alerts = alertsOn;
               >
               <span v-if="s.owned.shiny" class="mark sh">✨</span>
             </button>
+            <h4 v-if="legends.length" class="leg-head">
+              Legendary Megas <small class="muted">{{ legendCaught }} / {{ legends.length }}</small>
+            </h4>
+            <button
+              v-for="l in legends"
+              :key="l.id"
+              class="cell"
+              :class="{ owned: l.caught, sel: card?.key === `L:${l.id}`, pokemon: !l.stone }"
+              :title="l.name"
+              @click="stone = `L:${l.id}`"
+            >
+              <img :src="l.stone ? itemUrl(l.stone) : spriteUrl(l.id)" alt="" />
+              <small>{{ l.name }}</small>
+              <span v-if="l.caught" class="mark ok">✔</span>
+              <span v-if="l.shiny" class="mark sh">✨</span>
+            </button>
           </div>
-          <aside v-if="selected" class="gm-detail">
+          <aside v-if="card" class="gm-detail">
             <button
               class="btn shiny-toggle"
               :class="{ on: shinyStone }"
@@ -294,45 +342,55 @@ const alerts = alertsOn;
             <div class="hero">
               <div class="art" :class="{ missing: variantState?.state === 'find' }">
                 <img
-                  :key="`${selected.key}-${shinyStone}`"
-                  :src="
-                    artFailed ? spriteUrl(selected.mega ?? selected.base, shinyStone) : artUrl(selected.mega ?? selected.base, shinyStone)
-                  "
+                  :key="`${card.key}-${shinyStone}`"
+                  :src="artFailed ? spriteUrl(card.form, shinyStone) : artUrl(card.form, shinyStone)"
                   :alt="megaSp?.name"
                   @error="artFailed = true"
                 />
-                <img class="gem" :src="itemUrl(selected.key)" alt="" />
+                <img v-if="card.item" class="gem" :src="itemUrl(card.item)" alt="" />
               </div>
               <div class="info">
-                <small class="muted eyebrow">{{ shinyStone ? '✨ Shiny Mega' : 'Mega Evolution' }}</small>
-                <h3><span v-if="shinyStone" class="gold">✦</span> {{ megaSp?.name ?? `Mega ${nameOf(selected.base)}` }}</h3>
+                <small class="muted eyebrow">{{
+                  card.legend
+                    ? shinyStone
+                      ? '✨ Shiny legendary Mega'
+                      : 'Legendary Mega'
+                    : shinyStone
+                      ? '✨ Shiny Mega'
+                      : 'Mega Evolution'
+                }}</small>
+                <h3><span v-if="shinyStone" class="gold">✦</span> {{ megaSp?.name ?? `Mega ${nameOf(card.base)}` }}</h3>
                 <div class="tags"><TypeChip v-for="t in megaSp?.types ?? []" :key="t" :type="t" /></div>
               </div>
             </div>
             <div class="facts">
-              <div class="fact">
-                <small class="muted">Mega Stone</small
-                ><span><img class="item" :src="itemUrl(selected.key)" alt="" />{{ selected.name }}</span>
+              <div v-if="card.item" class="fact">
+                <small class="muted">{{ card.legend ? 'Item' : 'Mega Stone' }}</small><span
+                  ><img class="item" :src="itemUrl(card.item)" alt="" />{{ card.itemName }}</span
+                >
               </div>
               <div class="fact">
                 <small class="muted">State</small
                 ><span :class="{ ok: variantState?.state === 'used', gold: variantState?.state === 'ready' }">{{
-                  variantState ? stateText(variantState) : ''
+                  variantState ? (card.legend ? (variantState.state === 'used' ? '✓ Caught' : 'To catch') : stateText(variantState)) : ''
                 }}</span>
               </div>
               <div class="fact">
                 <small class="muted">Pokémon</small
                 ><span
-                  ><img class="item" :src="spriteUrl(selected.base, shinyStone)" alt="" />{{ nameOf(selected.base) }}
+                  ><img class="item" :src="spriteUrl(card.base, shinyStone)" alt="" />{{ nameOf(card.base) }}
                   <small :class="(shinyStone ? baseOwned.shiny : baseOwned.normal) ? 'ok' : 'muted'"
                     >{{ shinyStone ? `${baseOwned.shiny} ✨` : baseOwned.normal }} owned</small
                   ></span
                 >
               </div>
             </div>
-            <div v-if="selected.hint" class="hint"><b class="pin">Hint</b> {{ selected.hint }}</div>
+            <div v-if="selected?.hint" class="hint"><b class="pin">Hint</b> {{ selected.hint }}</div>
             <h4>How to get</h4>
-            <div class="srcs">
+            <div v-if="card.legend" class="srcs">
+              <div class="src"><span class="kind">⚔️</span> The Legendary Mega raid (Tuesdays, see the Dashboard's Weekly): once</div>
+            </div>
+            <div v-else class="srcs">
               <div
                 v-for="({ x, fits }, i) in variantSources"
                 :key="i"
@@ -347,7 +405,19 @@ const alerts = alertsOn;
                 <div v-if="x.places.length || x.when || x.progress?.length || stoneTiming(x)" class="meta">
                   <template v-for="g in placeGroups(x)" :key="g.region"
                     ><span class="region-chip tight" :style="{ '--c': g.color }">{{ g.region }}</span
-                    ><span class="muted">{{ g.text }}</span></template
+                    ><span class="muted places"
+                      ><template v-for="(p, j) in g.places" :key="j"
+                        ><template v-if="j">&nbsp;/ </template><span :class="{ 'live-place': p.live }">{{ p.name }}</span
+                        ><template v-if="p.chs.length"
+                          >&nbsp;(<template v-for="(c, k) in p.chs" :key="k"
+                            ><template v-if="k">, </template
+                            ><span :class="{ 'live-place': c.live }" :title="c.live ? 'On now here' : undefined">{{
+                              c.name
+                            }}</span></template
+                          >)</template
+                        ></template
+                      ></span
+                    ></template
                   >
                   <span v-if="x.when" class="cond">{{ condLabel(x.when) }}</span>
                   <span v-for="p in x.progress ?? []" :key="String(p.shiny)" class="cond" :class="{ ok: p.n >= p.need }"
@@ -358,7 +428,7 @@ const alerts = alertsOn;
               </div>
               <p v-if="!variantSources.length" class="muted small">No known source.</p>
             </div>
-            <p class="muted small">
+            <p v-if="!card.legend" class="muted small">
               With neither variant owned, a drop, spot, raid or geode is shiny {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time; once
               you own one, it gives the other. Team spots: one roll when a lap enters the place, at most once per
               {{ data.hunt.mega?.spotGap }} battles. Rolls are never predicted.
@@ -450,6 +520,16 @@ const alerts = alertsOn;
 }
 .mark.sh {
   left: 4px;
+}
+.live-place {
+  color: var(--green);
+}
+.leg-head {
+  grid-column: 1 / -1;
+  margin: 10px 0 0;
+}
+.cell.pokemon img {
+  margin: -8px 0 -6px;
 }
 .live-chip {
   border-color: var(--green);

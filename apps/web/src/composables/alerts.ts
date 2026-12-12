@@ -125,7 +125,9 @@ export function startMegaWatch() {
     if (!x.places.length) return '📍 Anywhere';
     const seen = new Set<string>();
     const lines: string[] = [];
-    for (const p of x.places) {
+    // Only the places where the condition holds now, when we know them.
+    const ps = x.places.some((p) => p.live) ? x.places.filter((p) => p.live) : x.places;
+    for (const p of ps) {
       const reg = p.region ?? (p.chapter != null ? data.value?.hunt?.chapters[p.chapter]?.region : undefined);
       const line = `${regionName(reg)} · ${p.name}${p.chapterName && p.chapterName !== p.name ? ` (loop ${p.chapterName})` : ''}`;
       if (seen.has(line)) continue;

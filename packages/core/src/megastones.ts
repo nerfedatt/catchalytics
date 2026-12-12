@@ -9,6 +9,8 @@ export type StoneKind = 'raid' | 'drop' | 'spot' | 'rank' | 'tower' | 'egg' | 'n
 
 export interface StonePlace {
   name: string;
+  /** Its condition holds here now (a timed source with places). */
+  live?: boolean;
   region?: RegionKey;
   chapter?: number;
   chapterName?: string;
@@ -66,6 +68,8 @@ export function megaFormOf(game: GameData, key: string): number | undefined {
   return megas.find((f) => f.form?.toUpperCase().endsWith(` ${tail}`))?.id ?? megas[0].id;
 }
 
+const withoutAt = <T extends { at: Set<string> }>({ at, ...rest }: T): Omit<T, 'at'> => (void at, rest);
+
 const has = (rec: Record<string, [number, number]> | undefined, key: string) => ((rec?.[key]?.[0] ?? 0) || (rec?.[key]?.[1] ?? 0)) > 0;
 
 /** All Mega Stones with their sources, for this save, at `now`. */
@@ -82,8 +86,9 @@ export function megaStoneRows(game: GameData, save: RawSave, now: number): Stone
   const chName = (i: number) => hunt.chapters[i]?.name;
 
   /** Live/next over every chapter crossing these places (any place: time only). */
+  /** Timing, plus each place (in its chapter) where the condition holds now: "Route 1|0". */
   const when = (places: MegaPlace[] | undefined, cond: string | undefined) => {
-    if (!cond) return { live: true };
+    if (!cond) return { live: true, at: new Set<string>() };
     const spots: Spot[] = [];
     for (const p of places ?? []) {
       for (const c of p.chapters) {
@@ -97,8 +102,12 @@ export function megaStoneRows(game: GameData, save: RawSave, now: number): Stone
     const live = ts.some((t) => t.live);
     const next = live ? undefined : Math.min(...ts.map((t) => t.next ?? Infinity));
     const until = live ? Math.max(...ts.filter((t) => t.live).map((t) => t.until ?? now + 86_400_000)) : undefined;
-    return { live, ...(next != null && Number.isFinite(next) ? { next } : {}), ...(until ? { until } : {}) };
+    const at = new Set(spots.flatMap((sp, i) => (ts[i].live && sp.route ? [`${sp.route.name}|${sp.chapter}`] : [])));
+    return { live, ...(next != null && Number.isFinite(next) ? { next } : {}), ...(until ? { until } : {}), at };
   };
+  /** Places with the ones live now marked (only when the source has a condition). */
+  const timedPlaces = (ps: MegaPlace[] | undefined, w: { at: Set<string> }, cond: string | undefined): StonePlace[] =>
+    placesOf(ps).map((p) => (cond && w.at.has(`${p.name}|${p.chapter}`) ? { ...p, live: true } : p));
   const placesOf = (ps: MegaPlace[] | undefined): StonePlace[] =>
     (ps ?? []).flatMap((p) =>
       p.chapters.length
@@ -125,26 +134,30 @@ export function megaStoneRows(game: GameData, save: RawSave, now: number): Stone
     });
   }
   for (const d of src.drops)
-    for (const key of d.stones)
+    for (const key of d.stones) {
+      const w = open ? when(d.at, d.when) : { live: false, at: new Set<string>() };
       add(key, {
         kind: 'drop',
         text: `KO a ${listNames(d.fam)}${d.at ? '' : ' anywhere'}`,
-        places: placesOf(d.at),
+        places: timedPlaces(d.at, w, d.when),
         ...(d.when ? { when: d.when } : {}),
         rate: d.rate / d.stones.length,
         gives: 'both',
-        ...(open ? when(d.at, d.when) : { live: false }),
+        ...withoutAt(w),
       });
-  for (const s of src.spots)
+    }
+  for (const s of src.spots) {
+    const w = open ? when([s.at], s.when) : { live: false, at: new Set<string>() };
     add(s.stone, {
       kind: 'spot',
       text: `Have ${listNames(s.team)} in your team (one roll each lap that enters it, at most once per ${src.spotGap} battles)`,
-      places: placesOf([s.at]),
+      places: timedPlaces([s.at], w, s.when),
       ...(s.when ? { when: s.when } : {}),
       rate: s.rate,
       gives: 'both',
-      ...(open ? when([s.at], s.when) : { live: false }),
+      ...withoutAt(w),
     });
+  }
   for (const r of src.rank) {
     const best = (shiny: boolean) => Math.max(0, ...mons.filter((m) => m.id === r.species && !!m.shiny === shiny).map((m) => m.rank ?? 0));
     add(r.stone, {
@@ -216,4 +229,32 @@ export function megaStoneRows(game: GameData, save: RawSave, now: number): Stone
       sources: sources.get(key) ?? [],
     }))
     .sort((a, b) => a.base - b.base || a.key.localeCompare(b.key));
+}
+
+export interface LegendMegaRow {
+  /** Mega form id. */
+  id: number;
+  name: string;
+  base: number;
+  /** Its item (Mewtwonite X, an orb, Meteorite…), if the game draws one. */
+  stone?: string;
+  caught: boolean;
+  shiny: boolean;
+}
+
+/** The legendary Megas (Megas with no Mega Stone in the shop list): caught once from the Legendary Mega raid. */
+export function legendMegaRows(game: GameData, save: RawSave): LegendMegaRow[] {
+  const stoneBases = new Set(Object.values(game.megaStones ?? {}));
+  const dex = (save as { dex?: Record<string, { caught?: number; shiny?: number }> }).dex ?? {};
+  const mons = allMons(save).map((x) => x.mon);
+  return (game.forms ?? [])
+    .filter((f) => f.mega && f.base != null && !stoneBases.has(f.base))
+    .map((f) => ({
+      id: f.id,
+      name: f.name,
+      base: f.base!,
+      ...(game.legendMegaStones?.[f.id] ? { stone: game.legendMegaStones[f.id] } : {}),
+      caught: (dex[f.id]?.caught ?? 0) > 0 || mons.some((m) => m.id === f.id),
+      shiny: (dex[f.id]?.shiny ?? 0) > 0 || mons.some((m) => m.id === f.id && m.shiny),
+    }));
 }
