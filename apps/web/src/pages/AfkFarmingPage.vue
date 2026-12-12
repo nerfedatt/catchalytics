@@ -21,15 +21,16 @@ import RegionChip from '../components/RegionChip.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import type { PixelOption } from '../ui.ts';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { usePace } from '../composables/pace.ts';
+import { useTeamPace } from '../composables/pace.ts';
 import { qEnum, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 const TABS = ['money', 'xp', 'candy', 'berries', 'shiny'] as const;
-const pace = usePace();
-const msPerKo = computed(() => pace.value.msPerKo);
+const { pace, teamPace, simulating } = useTeamPace(data);
+/** Per chapter from your team's lap sim; your measured pace everywhere until the sim is done. */
+const msPerKo = computed(() => teamPace.value?.msPerKo ?? pace.value.msPerKo);
 const tab = ref<(typeof TABS)[number]>('money');
 useQueryState({ tab: qEnum(tab, 'money', TABS) });
 
@@ -89,11 +90,22 @@ const berryOptions = computed<PixelOption<string>[]>(() =>
   findable.value.map((k) => ({ value: k, label: `${itemName(k)} (${save.value?.items?.[k] ?? 0} in bag)`, img: itemUrl(k) })),
 );
 const berry = ref('starf-berry');
-const berryRows = computed(() =>
-  data.value && save.value
-    ? berryFarm(data.value, save.value, berry.value, msPerKo.value).filter((r) => (showLocked.value || !r.locked) && !r.gated)
-    : [],
-);
+const BERRY_SORT: PixelOption<'fight' | 'lap' | 'hour'>[] = [
+  { value: 'hour', label: 'Per hour (your team)' },
+  { value: 'fight', label: 'Per fight' },
+  { value: 'lap', label: 'Per lap' },
+];
+const berrySort = ref<'fight' | 'lap' | 'hour'>('hour');
+const berryRows = computed(() => {
+  if (!data.value || !save.value) return [];
+  const rows = berryFarm(data.value, save.value, berry.value, msPerKo.value).filter((r) => (showLocked.value || !r.locked) && !r.gated);
+  const key = {
+    fight: (r: (typeof rows)[number]) => r.perFight,
+    lap: (r: (typeof rows)[number]) => r.perLap,
+    hour: (r: (typeof rows)[number]) => r.perHour ?? -1,
+  }[berrySort.value];
+  return rows.sort((a, b) => key(b) - key(a));
+});
 const town = computed(() => (data.value ? townBerry(data.value, berry.value) : { perEvent: 0, perHourMax: 0 }));
 const per100 = (n: number) => (n * 100).toFixed(n * 100 >= 10 ? 0 : n * 100 >= 1 ? 1 : 2);
 
@@ -217,8 +229,19 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
               ? 'Measured between two of your saves at this speed: time played and away over foes knocked out (heals, item finds and catches included).'
               : 'Not measured yet: load your save again after an hour or more of looping at the same speed. Until then, a pace measured on a ×4 save.'
           "
-          >⏱ {{ (pace.msPerKo / 1000).toFixed(1) }} s a KO (×{{ pace.speed
+          >⏱ {{ (pace.msPerKo / 1000).toFixed(1) }} s a KO in {{ data.hunt.chapters[pace.chapter]?.name ?? '?' }} (×{{ pace.speed
           }}{{ pace.measured ? `, from your saves: ${num(pace.kos ?? 0)} KOs in ${(pace.hours ?? 0).toFixed(1)} h` : ', default' }})</span
+        >
+        <span
+          class="chip"
+          title="Your team simulated against each chapter's foes (our own random numbers): the actions a KO takes there. Other steps (battle starts, catches, heals, finds, travel) come from your measured pace."
+          >{{
+            teamPace
+              ? `⚔ Lap sim for your team: ${teamPace.overhead.toFixed(1)} steps + its attacks a KO, ${(teamPace.step / 1000).toFixed(2)} s a step`
+              : simulating
+                ? '⚔ Simulating your team…'
+                : '⚔ No team in your save: one pace for every chapter'
+          }}</span
         >
       </ClockStrip>
 
@@ -354,10 +377,16 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
                 r.last ? 'your last run' : r.best ? 'your best' : `best +${r.floor - (candyRun?.best ?? 0)}`
               }}</small>
             </div>
-            <div class="where small">
-              <img class="item" :src="itemUrl('rare-candy')" alt="" />{{ r.rare }} ·
-              <img class="item" :src="itemUrl('exp-candy-xl')" alt="" />{{ r.xl }} ·
-              <img class="item" :src="itemUrl('exp-candy-big')" alt="" />{{ r.big }}
+            <div class="where candies small">
+              <span
+                ><img class="item" :src="itemUrl('rare-candy')" alt="" /><b>{{ r.rare }}</b> Rare</span
+              >
+              <span
+                ><img class="item" :src="itemUrl('exp-candy-xl')" alt="" /><b>{{ r.xl }}</b> XL</span
+              >
+              <span
+                ><img class="item" :src="itemUrl('exp-candy-big')" alt="" /><b>{{ r.big }}</b> Big</span
+              >
             </div>
             <div class="score">
               {{ big(r.bigEq) }}<small class="muted"> Big + {{ r.rare }} Rare</small>
@@ -493,13 +522,17 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
             >Berry
             <PixelSelect v-model="berry" :options="berryOptions" />
           </label>
+          <label class="muted small"
+            >Rank by
+            <PixelSelect v-model="berrySort" :options="BERRY_SORT" />
+          </label>
           <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
         </div>
         <p class="muted small">
           A route with an item has a find on {{ pct(data.hunt.berries?.find ?? 0) }} of your passes: a draw among money, a stone and the
-          berries you have enough badges for in that region. Loops are ranked by finds per fight, since laps differ in length; per hour uses
-          your pace. Town events: at most one every {{ Math.round((data.hunt.berries?.town.everyMs ?? 0) / 60000) }} min,
-          {{ pct(town.perEvent) }} of them this berry (≤ {{ town.perHourMax.toFixed(2) }} an hour), on any loop with a town.
+          berries you have enough badges for in that region. Per hour uses your team's lap sim (above): how fast it clears each loop's foes.
+          Town events: at most one every {{ Math.round((data.hunt.berries?.town.everyMs ?? 0) / 60000) }} min, {{ pct(town.perEvent) }} of
+          them this berry (≤ {{ town.perHourMax.toFixed(2) }} an hour), on any loop with a town.
           <template v-if="berry === 'starf-berry'">Starf also comes from the Underground from floor 75.</template>
         </p>
         <div class="rows">
@@ -513,12 +546,16 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
               <div class="small">
                 <b>{{ r.itemRoutes }}</b> item routes · {{ r.fights }} fights a lap · <b class="pct">{{ r.perLap.toFixed(3) }}</b> a lap (≈
                 1 per {{ r.perLap > 0 ? Math.round(1 / r.perLap) : '∞' }} laps)
-                <template v-if="r.perHour">
-                  · <b class="pct">{{ r.perHour.toFixed(2) }}/h</b> at your pace</template
+                <template v-if="r.lapMs">
+                  · lap ≈ {{ mins(r.lapMs) }} → <b class="pct">{{ (r.perHour ?? 0).toFixed(2) }}/h</b></template
                 >
               </div>
             </div>
-            <div class="score">{{ per100(r.perFight) }}<small class="muted"> per 100 fights</small></div>
+            <div v-if="berrySort === 'hour'" class="score">
+              {{ r.perHour ? r.perHour.toFixed(2) : '–' }}<small class="muted"> an hour</small>
+            </div>
+            <div v-else-if="berrySort === 'lap'" class="score">{{ r.perLap.toFixed(3) }}<small class="muted"> a lap</small></div>
+            <div v-else class="score">{{ per100(r.perFight) }}<small class="muted"> per 100 fights</small></div>
           </div>
           <p v-if="!berryRows.length" class="muted">Not found on any route you've reached.</p>
         </div>
@@ -580,6 +617,11 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
   align-items: center;
   gap: 8px;
   margin-top: 12px;
+}
+.strip > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .grow {
   flex: 1;
@@ -662,6 +704,11 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 .row.cf,
 .row.cmp {
   grid-template-columns: 220px 1fr auto;
+}
+.where.candies {
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
 }
 .row.cf.now {
   border-color: var(--green);
