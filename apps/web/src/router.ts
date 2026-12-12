@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import AfkGuidePage from './pages/AfkGuidePage.vue';
+import AfkFarmingPage from './pages/AfkFarmingPage.vue';
+import MegaPage from './pages/MegaPage.vue';
 import CandyPage from './pages/CandyPage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
 import LegendPage from './pages/LegendPage.vue';
@@ -21,7 +22,8 @@ export const router = createRouter({
     { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },
     { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny Raid' } },
     { path: '/legends', name: 'legends', component: LegendPage, meta: { title: 'Legendary Bosses' } },
-    { path: '/afk', name: 'afk', component: AfkGuidePage, meta: { title: 'AFK Guide' } },
+    { path: '/afk', name: 'afk', component: AfkFarmingPage, meta: { title: 'AFK Farming' } },
+    { path: '/mega', name: 'mega', component: MegaPage, meta: { title: 'Mega Evolution' } },
     { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },
   ],
