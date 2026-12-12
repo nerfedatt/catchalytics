@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: a Pokédex page (sidebar) with the Dex hunt and Variants tabs, moved out of AFK Farming. Old `/afk?tab=hunt` and `?tab=variants` links still land on them.
