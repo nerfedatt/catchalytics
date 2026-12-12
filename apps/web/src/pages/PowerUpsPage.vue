@@ -511,6 +511,8 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
 .fold {
   width: 100%;
   border: 0;
+  /* A button keeps line-height: normal, which sits the pixel font low; match the other headers. */
+  line-height: inherit;
   cursor: pointer;
   text-align: left;
 }
