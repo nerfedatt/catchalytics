@@ -6,6 +6,8 @@ import {
   berryGoals,
   townBerry,
   moneyFarm,
+  xpFarm,
+  xpForNext,
   huntTargets,
   moonIndex,
   MOON_DAYS,
@@ -28,7 +30,7 @@ import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
-const TABS = ['money', 'berries', 'hunt', 'variants', 'shiny'] as const;
+const TABS = ['money', 'xp', 'berries', 'hunt', 'variants', 'shiny'] as const;
 const tab = ref<(typeof TABS)[number]>('money');
 useQueryState({ tab: qEnum(tab, 'money', TABS) });
 
@@ -222,6 +224,45 @@ const money = computed(() => {
   }[moneySort.value];
   return rows.sort((a, b) => key(b) - key(a));
 });
+// ---- XP ----
+const pinap = ref(true);
+const pinapOn = computed(() => (buffs.value.xp?.until ?? 0) > now.value);
+const pinapStock = computed(() => save.value?.items?.['pinap-berry'] ?? 0);
+const XP_SORT: PixelOption<'ko' | 'lap' | 'hour'>[] = [
+  { value: 'ko', label: 'XP per KO' },
+  { value: 'lap', label: 'XP per lap' },
+  { value: 'hour', label: 'XP per hour (your laps)' },
+];
+const xpSort = ref<'ko' | 'lap' | 'hour'>('ko');
+const xpf = computed(() => (data.value?.hunt && save.value ? xpFarm(data.value, save.value, { pinap: pinap.value }) : null));
+const xpRows = computed(() => {
+  const rows = (xpf.value?.rows ?? []).filter((r) => showLocked.value || !r.locked);
+  const key = {
+    ko: (r: (typeof rows)[number]) => r.perKo,
+    lap: (r: (typeof rows)[number]) => r.perLap,
+    hour: (r: (typeof rows)[number]) => r.perHour ?? -1,
+  }[xpSort.value];
+  return [...rows].sort((a, b) => key(b) - key(a));
+});
+const num = (n: number) => Math.round(n).toLocaleString('en');
+const big = (n: number) => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2));
+/** Your team against the top reached loop: laps to each member's next level (Lv100 gets nothing). */
+const xpTeam = computed(() => {
+  const sv = save.value,
+    f = xpf.value;
+  if (!sv || !f || !data.value) return { best: null, mons: [] };
+  const best = f.rows.filter((r) => !r.locked).sort((a, b) => b.perKo - a.perKo)[0] ?? null;
+  const mons = (sv.team ?? []).map((uid) => sv.mons.find((m) => m.uid === uid)).filter((m) => !!m);
+  return {
+    best,
+    mons: mons.map((m) => {
+      const buddy = sv.buddy?.uid === m.uid;
+      const need = m.level >= 100 ? 0 : xpForNext(data.value!, m.level, m.rank ?? 0) * f.regionXp - (m.xp ?? 0);
+      const perLap = (best?.perLap ?? 0) * (buddy ? (data.value!.rules.xp?.buddy ?? 1.3) : 1);
+      return { ...m, buddy, laps: m.level >= 100 || !perLap ? null : need / perLap };
+    }),
+  };
+});
 const yen = (n: number) => `₽${Math.round(n).toLocaleString('en')}`;
 const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} h` : `${(ms / 60_000).toFixed(1)} min`);
 </script>
@@ -234,6 +275,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
     color="green"
     :tabs="[
       { key: 'money', label: 'Money' },
+      { key: 'xp', label: 'XP' },
       { key: 'berries', label: 'Berries' },
       { key: 'hunt', label: 'Dex hunt' },
       { key: 'variants', label: 'Variants' },
@@ -295,6 +337,72 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
             </div>
           </div>
         </div>
+      </template>
+
+      <template v-else-if="tab === 'xp'">
+        <div class="strip">
+          <label class="chip"
+            ><input v-model="pinap" type="checkbox" /> Pinap berry (XP ×{{ data.hunt.berries?.buffs['pinap-berry']?.mult }})</label
+          >
+          <label class="muted small"
+            >Rank by
+            <PixelSelect v-model="xpSort" :options="XP_SORT" />
+          </label>
+          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <span class="grow" />
+          <span class="muted small"
+            >Pinap in bag: <b>{{ pinapStock }}</b>{{ pinapOn ? ' · active now' : '' }}</span
+          >
+        </div>
+        <p class="muted small">
+          Every team member gets the <b>full</b> XP of each KO (it isn't split), ×{{ data.rules.xp?.active }} if it fought, ×{{
+            data.rules.xp?.buddy
+          }}
+          for your buddy. A KO's XP depends only on the foe: its level (about L<sup>2.4</sup>), its species, ×1.5 for a trainer's Pokémon,
+          and ×2–2.4 for League trainers. Your level and region don't change it, so high-level foes win; but a level costs more in later
+          regions (×{{ xpf?.regionXp }} in {{ xpf?.region }}), so laps are also shown in Big Exp. Candies ({{ num(xpf?.bigXp ?? 0) }} XP
+          each there). A Pokémon at Lv100 gains nothing: put the ones you want to level in the team. Levels and species are averaged, so a
+          lap is ≈. Events, the Tower and Elite fights give no XP.
+        </p>
+        <div v-if="xpTeam.best" class="team-xp">
+          <span class="muted small"
+            >Your team on <b>{{ xpTeam.best.name }}</b> (best reached loop per KO):</span
+          >
+          <span v-for="m in xpTeam.mons" :key="m.uid" class="chip mon-chip" :class="{ dim: m.laps == null }">
+            <img :src="spriteUrl(m.id)" alt="" loading="lazy" />{{ nameOf(m.id) }}{{ m.shiny ? ' ✨' : '' }} · Lv{{ m.level
+            }}{{ m.buddy ? ' · buddy' : '' }}
+            <b v-if="m.laps != null" class="pct"> · next level in {{ m.laps < 1 ? '<1' : big(m.laps) }} lap{{ m.laps > 1 ? 's' : '' }}</b>
+            <span v-else class="muted"> · maxed</span>
+          </span>
+        </div>
+        <div class="rows">
+          <div v-for="(r, i) in xpRows.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
+            <div class="rank">#{{ i + 1 }}</div>
+            <div class="who">
+              <b>{{ r.name }}</b>
+              <small class="muted">{{ r.region }}{{ r.league ? ' · League' : '' }}</small>
+            </div>
+            <div class="where">
+              <div class="small">
+                <b class="pct">≈ {{ num(r.perLap) }} XP</b> a lap each ({{ num(r.fromTrainers) }} trainers + {{ num(r.fromWild) }} wild) ·
+                <b>{{ big(r.bigPerLap) }}</b> Big candies · {{ r.kos }} KOs
+                <template v-if="r.lapMs">
+                  · your lap ≈ {{ mins(r.lapMs) }} ({{ r.laps }} laps) → <b class="pct">{{ num(r.perHour ?? 0) }} XP/h</b></template
+                >
+              </div>
+            </div>
+            <div class="score">
+              {{ xpSort === 'lap' ? num(r.perLap) : xpSort === 'hour' ? (r.perHour ? num(r.perHour) : '–') : num(r.perKo)
+              }}<small class="muted"> {{ xpSort === 'lap' ? '/lap' : xpSort === 'hour' ? '/h' : '/KO' }}</small>
+            </div>
+          </div>
+        </div>
+        <h3>Candy XP</h3>
+        <p class="muted small">
+          Battle XP isn't the only way. Big Exp. Candies from the Poké Mart cost ₽96,000 for {{ num(xpf?.bigXp ?? 0) }} XP here, the
+          cheapest XP for money (sell S candies, buy Big). The Day Care's boarders give their family 1 candy every 5 min (×10 if shiny),
+          split among the family members below Lv100. Rare Candies are worth most on the top levels: one level whatever it costs.
+        </p>
       </template>
 
       <template v-else-if="tab === 'hunt'">
@@ -422,11 +530,17 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
             <div class="who">
               <b>{{ g.goal }}</b>
             </div>
-            <div class="where">
-              <div v-for="(b, i) in g.berries" :key="b.key" class="src" :class="{ dim: i > 0 && g.key !== 'shiny' }">
-                <img class="item" :src="itemUrl(b.key)" alt="" /><b>{{ itemName(b.key) }}</b> · {{ b.effect }}
-                <span :class="b.stock ? 'muted' : 'warn-text'"> · {{ b.stock }} in bag</span>
-                <span v-if="b.active" class="when live"> active until {{ timeOf(b.active) }}</span>
+            <div class="berry-cards">
+              <div v-for="(b, i) in g.berries" :key="b.key" class="berry-card" :class="{ dim: i > 0 && g.key !== 'shiny', on: !!b.active }">
+                <img class="berry-img" :src="itemUrl(b.key)" alt="" />
+                <div class="berry-txt">
+                  <b>{{ itemName(b.key) }}</b>
+                  <span>{{ b.effect }}</span>
+                  <span class="small">
+                    <span :class="b.stock ? 'muted' : 'warn-text'">{{ b.stock }} in bag</span>
+                    <span v-if="b.active" class="when live"> · active until {{ timeOf(b.active) }}</span>
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -587,6 +701,64 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
   vertical-align: -4px;
   margin-right: 4px;
   image-rendering: pixelated;
+}
+.team-xp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 10px;
+}
+.mon-chip img {
+  width: 32px;
+  height: 32px;
+  margin: -6px 2px -6px -4px;
+  vertical-align: middle;
+  image-rendering: pixelated;
+}
+.mon-chip.dim {
+  opacity: 0.55;
+}
+.row.goal {
+  grid-template-columns: 170px 1fr;
+  align-items: start;
+  padding: 10px 12px;
+}
+.row.goal .who {
+  padding-top: 8px;
+}
+.berry-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 8px;
+}
+.berry-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.berry-card.on {
+  border-color: var(--green);
+}
+.berry-card.dim {
+  opacity: 0.55;
+}
+.berry-img {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  image-rendering: pixelated;
+}
+.berry-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.3;
 }
 .where {
   display: flex;
