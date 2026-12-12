@@ -7,7 +7,8 @@ let loading: Promise<void> | null = null;
 
 /** Game data extracted by `npm run extract` (data/web/game.json, served as /game.json). Loaded once. */
 export function useGameData() {
-  loading ??= fetch(`${import.meta.env.BASE_URL}game.json`)
+  // Revalidate each load: the app's code is versioned by file name, the data isn't, so a cached copy could lag behind it.
+  loading ??= fetch(`${import.meta.env.BASE_URL}game.json`, { cache: 'no-cache' })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`game.json: HTTP ${r.status}. Run \`npm run extract\` first.`))))
     .then((d: GameData) => {
       data.value = d;
