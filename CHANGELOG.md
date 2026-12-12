@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: AFK Farming has an XP tab: chapter loops ranked by battle XP per KO, per lap or per hour, with Pinap, the lap in Big Exp. Candies of your region, and laps to each team member's next level on the best loop.
