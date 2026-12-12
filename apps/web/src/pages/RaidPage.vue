@@ -19,7 +19,7 @@ import RankingsPage from './RankingsPage.vue';
 const { data } = useGameData();
 const { save } = useSave();
 const { free } = useCandidates(data, 50);
-const { valueOf, easeOf, todayBoss, advice, lane, paste, laneValues, familyOf } = useRaidPlan(data, save, free);
+const { valueOf, easeOf, todayBoss, advice, lane, paste, laneValues, familyOf, ownedCut } = useRaidPlan(data, save, free);
 
 const tab = ref<'ranking' | 'team'>('team');
 const boss = ref(0);
@@ -148,8 +148,16 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
       <div class="pool-head">
         <span class="lbl">Today's lane</span>
         <small class="muted grow"
-          >One boss per region, the same for everyone. Ranked by value: best grade in its line (it can evolve once caught), ×3 for a shiny
-          you don't have yet, plus the grade of its line's Mega when you don't have that one as a shiny.</small
+          >One boss per region, the same for everyone. Ranked by value: best shiny grade in its line (it can evolve once caught)<template
+            v-if="ownedCut && save"
+            >, ×3 for a shiny you don't have yet, plus its line's Mega when you don't have that one as a shiny</template
+          ><template v-else>, plus its line's Mega</template>. Grades as on the Rankings page in shiny mode.</small
+        >
+        <label
+          v-if="save"
+          class="chip cut"
+          title="On: a shiny you own counts about a third, and a shiny Mega you own adds nothing. Off: every boss is valued as if you owned nothing."
+          ><input v-model="ownedCut" type="checkbox" /> Count what I own</label
         >
         <button class="btn sm" @click="editing = !editing">{{ editing ? 'Done' : '✎ Edit lane' }}</button>
       </div>
@@ -194,7 +202,7 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
             <small
               v-if="slot.v.mega"
               :style="{ color: gradeColor(letter(slot.v.mega.grade)) }"
-              :class="{ faded: slot.v.mega.owned }"
+              :class="{ faded: ownedCut && slot.v.mega.owned }"
               :title="
                 slot.v.mega.owned ? 'You already have this shiny Mega' : 'A shiny Mega you don\'t have yet: adds its grade to the value'
               "
@@ -470,6 +478,10 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
 }
 .bcard small.faded {
   opacity: 0.5;
+}
+.cut {
+  white-space: nowrap;
+  cursor: pointer;
 }
 .types {
   display: flex;

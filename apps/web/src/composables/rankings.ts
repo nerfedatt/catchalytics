@@ -41,7 +41,8 @@ export function scaleFor(data: GameData, mu: Matchup): (raw: number) => number {
 }
 
 const gradeCache = new Map<string, Map<number, { grade: number; bestMove: string | null }>>();
-function speciesGrades(data: GameData, mu: Matchup, shinyBonus: number) {
+/** Every listed species' grade in a matchup at Lv100, rank 0, with this shiny bonus (the Rankings page's grades). */
+export function speciesGrades(data: GameData, mu: Matchup, shinyBonus: number) {
   const key = `${data.build}|${matchupId(mu)}|${shinyBonus}`;
   let out = gradeCache.get(key);
   if (!out) {
