@@ -6,6 +6,9 @@ import {
   berryGoals,
   townBerry,
   moneyFarm,
+  candyFactoryPay,
+  dayCareCandy,
+  xpForNext as xpNext,
   xpFarm,
   xpForNext,
   huntTargets,
@@ -25,12 +28,15 @@ import PageTabs from '../components/PageTabs.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import type { PixelOption } from '../ui.ts';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { usePace } from '../composables/pace.ts';
 import { qEnum, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
-const TABS = ['money', 'xp', 'berries', 'hunt', 'variants', 'shiny'] as const;
+const TABS = ['money', 'xp', 'candy', 'berries', 'hunt', 'variants', 'shiny'] as const;
+const pace = usePace();
+const msPerKo = computed(() => pace.value.msPerKo);
 const tab = ref<(typeof TABS)[number]>('money');
 useQueryState({ tab: qEnum(tab, 'money', TABS) });
 
@@ -198,7 +204,9 @@ const berryOptions = computed<PixelOption<string>[]>(() =>
 );
 const berry = ref('starf-berry');
 const berryRows = computed(() =>
-  data.value && save.value ? berryFarm(data.value, save.value, berry.value).filter((r) => (showLocked.value || !r.locked) && !r.gated) : [],
+  data.value && save.value
+    ? berryFarm(data.value, save.value, berry.value, msPerKo.value).filter((r) => (showLocked.value || !r.locked) && !r.gated)
+    : [],
 );
 const town = computed(() => (data.value ? townBerry(data.value, berry.value) : { perEvent: 0, perHourMax: 0 }));
 const per100 = (n: number) => (n * 100).toFixed(n * 100 >= 10 ? 0 : n * 100 >= 1 ? 1 : 2);
@@ -211,12 +219,14 @@ const lansatStock = computed(() => save.value?.items?.['lansat-berry'] ?? 0);
 const MONEY_SORT: PixelOption<'fight' | 'lap' | 'hour'>[] = [
   { value: 'fight', label: '₽ per fight' },
   { value: 'lap', label: '₽ per lap' },
-  { value: 'hour', label: '₽ per hour (your laps)' },
+  { value: 'hour', label: '₽ per hour (your pace)' },
 ];
 const moneySort = ref<'fight' | 'lap' | 'hour'>('fight');
 const money = computed(() => {
   if (!data.value?.hunt || !save.value) return [];
-  const rows = moneyFarm(data.value, save.value, { lansat: lansat.value }).filter((r) => showLocked.value || !r.locked);
+  const rows = moneyFarm(data.value, save.value, { lansat: lansat.value, msPerKo: msPerKo.value }).filter(
+    (r) => showLocked.value || !r.locked,
+  );
   const key = {
     fight: (r: (typeof rows)[number]) => r.perFight,
     lap: (r: (typeof rows)[number]) => r.perLap,
@@ -231,10 +241,12 @@ const pinapStock = computed(() => save.value?.items?.['pinap-berry'] ?? 0);
 const XP_SORT: PixelOption<'ko' | 'lap' | 'hour'>[] = [
   { value: 'ko', label: 'XP per KO' },
   { value: 'lap', label: 'XP per lap' },
-  { value: 'hour', label: 'XP per hour (your laps)' },
+  { value: 'hour', label: 'XP per hour (your pace)' },
 ];
 const xpSort = ref<'ko' | 'lap' | 'hour'>('ko');
-const xpf = computed(() => (data.value?.hunt && save.value ? xpFarm(data.value, save.value, { pinap: pinap.value }) : null));
+const xpf = computed(() =>
+  data.value?.hunt && save.value ? xpFarm(data.value, save.value, { pinap: pinap.value, msPerKo: msPerKo.value }) : null,
+);
 const xpRows = computed(() => {
   const rows = (xpf.value?.rows ?? []).filter((r) => showLocked.value || !r.locked);
   const key = {
@@ -263,6 +275,33 @@ const xpTeam = computed(() => {
     }),
   };
 });
+// ---- Candy XP ----
+const candyRun = computed(
+  () => (save.value as { candy?: { best?: number; last?: { floor?: number; day?: string; got?: Record<string, number> } } } | null)?.candy,
+);
+const cfRows = computed(() => {
+  if (!data.value) return [];
+  const best = candyRun.value?.best ?? 0,
+    last = candyRun.value?.last?.floor ?? 0;
+  const floors = [...new Set([last, best, best + 5, best + 10].filter((f) => f > 0))].sort((a, b) => a - b);
+  return floors.map((f) => ({ ...candyFactoryPay(data.value!, f), last: f === last, best: f === best }));
+});
+const dayCare = computed(() => (data.value && save.value ? dayCareCandy(data.value, save.value) : null));
+const bigPrice = computed(() => data.value?.rules.xp?.prices?.['exp-candy-big'] ?? 96000);
+/** Best reached money loop (with your Lansat choice) and best XP loop, per hour at your pace. */
+const bestMoney = computed(
+  () => money.value.filter((r) => !r.locked && r.perHour).sort((a, b) => (b.perHour ?? 0) - (a.perHour ?? 0))[0] ?? null,
+);
+const bestXp = computed(
+  () => (xpf.value?.rows ?? []).filter((r) => !r.locked && r.perHour).sort((a, b) => (b.perHour ?? 0) - (a.perHour ?? 0))[0] ?? null,
+);
+const bigOf = (xp: number) => xp / (xpf.value?.bigXp ?? 810000);
+/** Rare Candy vs Big candies: one level at (level, rank) in Big candies (the region cancels out). */
+const RC_LEVELS = [80, 90, 95, 99];
+const rcValue = (L: number, r: number) =>
+  data.value
+    ? xpNext(data.value, L, r) / ((data.value.rules.xp?.candies['exp-candy-big'] ?? 1e6) * (data.value.rules.xp?.candyMult ?? 0.6))
+    : 0;
 const yen = (n: number) => `₽${Math.round(n).toLocaleString('en')}`;
 const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} h` : `${(ms / 60_000).toFixed(1)} min`);
 </script>
@@ -276,6 +315,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
     :tabs="[
       { key: 'money', label: 'Money' },
       { key: 'xp', label: 'XP' },
+      { key: 'candy', label: 'Candy XP' },
       { key: 'berries', label: 'Berries' },
       { key: 'hunt', label: 'Dex hunt' },
       { key: 'variants', label: 'Variants' },
@@ -289,6 +329,16 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
         <span class="chip">{{ night ? '🌙 Night' : '☀️ Day' }} · {{ timeOf(now) }}</span>
         <span v-if="season" class="chip">{{ season.icon }} {{ season.name }}</span>
         <span class="chip">{{ moon }}</span>
+        <span
+          class="chip"
+          :title="
+            pace.measured
+              ? 'Measured between two of your saves at this speed: time played and away over foes knocked out (heals, item finds and catches included).'
+              : 'Not measured yet: load your save again after an hour or more of looping at the same speed. Until then, a pace measured on a ×4 save.'
+          "
+          >⏱ {{ (pace.msPerKo / 1000).toFixed(1) }} s a fight (×{{ pace.speed
+          }}{{ pace.measured ? `, from your saves: ${num(pace.kos ?? 0)} KOs in ${(pace.hours ?? 0).toFixed(1)} h` : ', default' }})</span
+        >
         <span class="muted small">Weather is the game's own hourly roll, worked out for the next 24 h (what its forecast pill shows).</span>
       </div>
 
@@ -311,8 +361,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
           ×{{ data.hunt.money?.league }} and Elite replays {{ pct(data.hunt.money?.leagueReplay ?? 0) }} until you win that region's League;
           after it, ×{{ data.hunt.money?.leagueWon }} and {{ pct(data.hunt.money?.replay ?? 0) }}. Regions behind your current one pay ×{{
             data.hunt.money?.behind.join(' / ×')
-          }}. Trainer levels are averaged, so a lap is ≈. ₽ per fight ranks loops of different lengths; ₽ per hour uses your own time in a
-          chapter over your laps there (from your save), where you have at least 3.
+          }}. Trainer levels are averaged, so a lap is ≈. ₽ per fight ranks loops of different lengths; ₽ per hour uses your pace (above).
         </p>
         <div class="rows">
           <div v-for="(r, i) in money.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
@@ -326,7 +375,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
                 <b class="pct">≈ {{ yen(r.perLap) }}</b> a lap ({{ yen(r.fromTrainers) }} trainers + {{ yen(r.fromLeaders) }} leaders) ·
                 <b>{{ r.trainers }}</b> trainer + {{ r.wild }} wild fights
                 <template v-if="r.lapMs">
-                  · your lap ≈ {{ mins(r.lapMs) }} ({{ r.laps }} laps) → <b class="pct">{{ yen(r.perHour ?? 0) }}/h</b></template
+                  · lap ≈ {{ mins(r.lapMs) }} → <b class="pct">{{ yen(r.perHour ?? 0) }}/h</b></template
                 >
               </div>
               <div v-if="r.notes.length" class="notes muted small">{{ r.notes.join(' · ') }}</div>
@@ -387,7 +436,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
                 <b class="pct">≈ {{ num(r.perLap) }} XP</b> a lap each ({{ num(r.fromTrainers) }} trainers + {{ num(r.fromWild) }} wild) ·
                 <b>{{ big(r.bigPerLap) }}</b> Big candies · {{ r.kos }} KOs
                 <template v-if="r.lapMs">
-                  · your lap ≈ {{ mins(r.lapMs) }} ({{ r.laps }} laps) → <b class="pct">{{ num(r.perHour ?? 0) }} XP/h</b></template
+                  · lap ≈ {{ mins(r.lapMs) }} → <b class="pct">{{ num(r.perHour ?? 0) }} XP/h</b></template
                 >
               </div>
             </div>
@@ -402,6 +451,129 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
           Battle XP isn't the only way. Big Exp. Candies from the Poké Mart cost ₽96,000 for {{ num(xpf?.bigXp ?? 0) }} XP here, the
           cheapest XP for money (sell S candies, buy Big). The Day Care's boarders give their family 1 candy every 5 min (×10 if shiny),
           split among the family members below Lv100. Rare Candies are worth most on the top levels: one level whatever it costs.
+        </p>
+      </template>
+
+      <template v-else-if="tab === 'candy'">
+        <h3>Candy Factory (once a day)</h3>
+        <p class="muted small">
+          Every 5th floor is a candy stop: candies worth the XP of one level at that floor's foe level (Lv80 → 99), XL below Lv90 and Big
+          from there, then ×{{ 1 + (data.rules.candy?.OVER_PAY ?? 0) }} every 5 floors past floor {{ data.rules.candy?.CURVE.at(-1)?.[0] }}.
+          {{ data.rules.candy?.SB_N }} Rare Candies at floor {{ data.rules.candy?.SB_AT }} and every {{ data.rules.candy?.SB_EVERY }} after,
+          {{ data.rules.candy?.SB_DAY }} a day at most (then that stop pays its candies twice). So the deep floors are where it pays: each 5
+          floors past {{ data.rules.candy?.CURVE.at(-1)?.[0] }} pays {{ Math.round((data.rules.candy?.OVER_PAY ?? 0) * 100) }}% more than
+          the last. The team and floor you can reach: see <RouterLink to="/candy">Candy Factory</RouterLink>.
+        </p>
+        <div class="rows">
+          <div v-for="r in cfRows" :key="r.floor" class="row cf" :class="{ now: r.last }">
+            <div class="who">
+              <b>Floor {{ r.floor }}</b>
+              <small class="muted">{{
+                r.last ? 'your last run' : r.best ? 'your best' : `best +${r.floor - (candyRun?.best ?? 0)}`
+              }}</small>
+            </div>
+            <div class="where small">
+              <img class="item" :src="itemUrl('rare-candy')" alt="" />{{ r.rare }} ·
+              <img class="item" :src="itemUrl('exp-candy-xl')" alt="" />{{ r.xl }} ·
+              <img class="item" :src="itemUrl('exp-candy-big')" alt="" />{{ r.big }}
+            </div>
+            <div class="score">
+              {{ big(r.bigEq) }}<small class="muted"> Big + {{ r.rare }} Rare</small>
+            </div>
+          </div>
+        </div>
+
+        <h3>Day Care family candy (always on, offline too)</h3>
+        <p class="muted small">
+          Each boarder but Ditto gives its family 1 candy every 5 min, ×10 if shiny (120 an hour). They're split evenly between the family
+          members below Lv100 you own (team, PC and Day Care), and a candy is worth more to a higher-level member (3 × its level's base XP),
+          so a shiny boarder takes a whole family from Lv50 to 100 in a day or less. Once they're all Lv100 the candies are wasted: swap in
+          a shiny of a family you're levelling.
+        </p>
+        <div class="rows">
+          <div v-for="f in dayCare?.families ?? []" :key="f.ids[0]" class="row dc" :class="{ dim: !f.members.length }">
+            <div class="who">
+              <span v-for="b in f.boarders" :key="b.uid"
+                ><img class="sprite-sm" :src="spriteUrl(b.id)" alt="" />{{ nameOf(b.id) }}{{ b.shiny ? ' ✨' : '' }}</span
+              >
+              <small class="muted">{{ f.candiesPerHour }} candies/h</small>
+            </div>
+            <div class="where small">
+              <span v-if="!f.members.length" class="warn-text">Every member is Lv100: these candies go nowhere. Board another family.</span>
+              <span v-for="m in f.members" :key="m.uid" class="chip mon-chip"
+                ><img :src="spriteUrl(m.id)" alt="" loading="lazy" />{{ nameOf(m.id) }}{{ m.shiny ? ' ✨' : '' }} Lv{{ m.level
+                }}{{ m.rank ? ` R${m.rank}` : '' }} ({{ m.where }}) ·
+                <b class="pct">{{ m.hoursTo100 != null ? `Lv100 in ${m.hoursTo100} h` : `+${m.levelsPerDay.toFixed(1)} Lv/day` }}</b></span
+              >
+            </div>
+          </div>
+          <p v-if="!dayCare?.families.length" class="muted small">No boarders: the Day Care gives no family candy right now.</p>
+        </div>
+        <template v-if="dayCare?.hints.length">
+          <p class="muted small">Shinies you could board next (their family has the most members still below Lv100):</p>
+          <div class="team-xp">
+            <span v-for="h in dayCare.hints" :key="h.uid" class="chip mon-chip"
+              ><img :src="spriteUrl(h.id)" alt="" loading="lazy" />{{ nameOf(h.id) }} ✨ · {{ h.members }} below Lv100 (lowest Lv{{
+                h.lowest
+              }})</span
+            >
+          </div>
+        </template>
+
+        <h3>Money into Big candies, or battle XP?</h3>
+        <p class="muted small">
+          Big Exp. Candies cost {{ yen(bigPrice) }} at the Poké Mart for {{ num(xpf?.bigXp ?? 0) }} XP here: the cheapest XP money buys
+          (sell S candies, buy Big). Candy XP goes to one Pokémon of your choice; battle XP goes in full to each of your 6 team members
+          below Lv100.
+        </p>
+        <div class="rows">
+          <div v-if="bestMoney" class="row cmp">
+            <div class="who">
+              <b>Farm money, buy Big</b><small class="muted">{{ bestMoney.name }}</small>
+            </div>
+            <div class="where small">
+              {{ yen(bestMoney.perHour ?? 0) }}/h at your pace{{ lansat ? ' (Lansat)' : '' }} → Big candies for one Pokémon
+            </div>
+            <div class="score">{{ big((bestMoney.perHour ?? 0) / bigPrice) }}<small class="muted"> Big/h</small></div>
+          </div>
+          <div v-if="bestXp" class="row cmp">
+            <div class="who">
+              <b>Farm battle XP</b><small class="muted">{{ bestXp.name }}</small>
+            </div>
+            <div class="where small">
+              {{ num(bestXp.perHour ?? 0) }} XP/h at your pace{{ pinap ? ' (Pinap)' : '' }}, for each team member
+            </div>
+            <div class="score">{{ big(bigOf(bestXp.perHour ?? 0)) }}<small class="muted"> Big/h each</small></div>
+          </div>
+          <div class="row cmp">
+            <div class="who"><b>Your money now</b></div>
+            <div class="where small">{{ yen(save.money ?? 0) }} buys</div>
+            <div class="score">{{ num((save.money ?? 0) / bigPrice) }}<small class="muted"> Big</small></div>
+          </div>
+        </div>
+
+        <h3>Rare Candy or Big candies?</h3>
+        <p class="muted small">
+          A Rare Candy is one level, whatever it costs; a level costs ×1.5 per rank. In Big candies, one level is worth (the region cancels
+          out):
+        </p>
+        <table class="rc">
+          <thead>
+            <tr>
+              <th>Level</th>
+              <th v-for="r in 6" :key="r">R{{ r - 1 }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="L in RC_LEVELS" :key="L">
+              <td>Lv{{ L }} → {{ L + 1 }}</td>
+              <td v-for="r in 6" :key="r">{{ big(rcValue(L, r - 1)) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="muted small">
+          In the Battle Tower shop a Rare Candy costs 100 BP and a Big 50 BP: the Rare Candy is the better buy wherever one level is worth
+          over 2 Big candies. Save Rare Candies for the last levels of ranked Pokémon, and use Big candies below.
         </p>
       </template>
 
@@ -557,9 +729,8 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
         <p class="muted small">
           A route with an item has a find on {{ pct(data.hunt.berries?.find ?? 0) }} of your passes: a draw among money, a stone and the
           berries you have enough badges for in that region. Loops are ranked by finds per fight, since laps differ in length; per hour uses
-          your own lap time where the save has it. Town events: at most one every
-          {{ Math.round((data.hunt.berries?.town.everyMs ?? 0) / 60000) }} min, {{ pct(town.perEvent) }} of them this berry (≤
-          {{ town.perHourMax.toFixed(2) }} an hour), on any loop with a town.
+          your pace. Town events: at most one every {{ Math.round((data.hunt.berries?.town.everyMs ?? 0) / 60000) }} min,
+          {{ pct(town.perEvent) }} of them this berry (≤ {{ town.perHourMax.toFixed(2) }} an hour), on any loop with a town.
           <template v-if="berry === 'starf-berry'">Starf also comes from the Underground from floor 75.</template>
         </p>
         <div class="rows">
@@ -574,7 +745,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
                 <b>{{ r.itemRoutes }}</b> item routes · {{ r.fights }} fights a lap · <b class="pct">{{ r.perLap.toFixed(3) }}</b> a lap (≈
                 1 per {{ r.perLap > 0 ? Math.round(1 / r.perLap) : '∞' }} laps)
                 <template v-if="r.perHour">
-                  · <b class="pct">{{ r.perHour.toFixed(2) }}/h</b> at your lap time</template
+                  · <b class="pct">{{ r.perHour.toFixed(2) }}/h</b> at your pace</template
                 >
               </div>
             </div>
@@ -718,6 +889,42 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 }
 .mon-chip.dim {
   opacity: 0.55;
+}
+.row.cf,
+.row.cmp {
+  grid-template-columns: 220px 1fr auto;
+}
+.row.cf.now {
+  border-color: var(--green);
+}
+.row.dc {
+  grid-template-columns: 240px 1fr;
+  align-items: start;
+}
+.row.dc .where {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sprite-sm {
+  width: 32px;
+  height: 32px;
+  vertical-align: middle;
+  image-rendering: pixelated;
+}
+table.rc {
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+table.rc th,
+table.rc td {
+  padding: 4px 12px;
+  border: 2px solid var(--line);
+  text-align: right;
+}
+table.rc th:first-child,
+table.rc td:first-child {
+  text-align: left;
 }
 .row.goal {
   grid-template-columns: 170px 1fr;

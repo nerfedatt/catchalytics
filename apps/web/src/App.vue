@@ -5,6 +5,7 @@ import pokeball from './assets/pokeball.svg';
 import NotificationBell from './components/NotificationBell.vue';
 import TypeTooltip from './components/TypeTooltip.vue';
 import { startMegaWatch } from './composables/alerts.ts';
+import { usePace } from './composables/pace.ts';
 import { useGameData } from './composables/gameData.ts';
 import { syncFromExtension, useSave } from './composables/save.ts';
 
@@ -14,6 +15,8 @@ const { save } = useSave();
 onMounted(() => void syncFromExtension());
 // Mega raid and stone alerts, on every page.
 startMegaWatch();
+// Keep a snapshot of each save loaded, on any page, to measure your adventure pace.
+usePace();
 const fmt = (n?: number) => (n ?? 0).toLocaleString('en-US');
 const items = computed(() => save.value?.items ?? {});
 const nav = [
