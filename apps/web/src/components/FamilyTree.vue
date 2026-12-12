@@ -20,12 +20,30 @@ const parentOf = computed(() => {
   return m;
 });
 
-/** A form (Mega, Rotom form…) shows its base species' family. */
-const current = computed(() => byId.value.get(props.speciesId)?.base ?? props.speciesId);
+/** Mega forms by base species, each with its stone (`megaStones` lists a species' stones in its forms' order). */
+const megasOf = computed(() => {
+  const stones = new Map<number, string[]>();
+  for (const [key, base] of Object.entries(data.value?.megaStones ?? {})) stones.set(base, [...(stones.get(base) ?? []), key]);
+  const m = new Map<number, { id: number; item?: string }[]>();
+  const forms = (data.value?.forms ?? []).filter((f) => f.mega && f.base).sort((a, b) => a.id - b.id);
+  for (const f of forms) {
+    const list = m.get(f.base!) ?? [];
+    list.push({ id: f.id, item: stones.get(f.base!)?.[list.length] });
+    m.set(f.base!, list);
+  }
+  return m;
+});
+
+/** A form (Rotom form…) shows its base species' family; a Mega is in the tree itself, after its base. */
+const current = computed(() => {
+  const s = byId.value.get(props.speciesId);
+  return s?.mega ? s.id : (s?.base ?? props.speciesId);
+});
+const baseOfCurrent = computed(() => byId.value.get(current.value)?.base ?? current.value);
 
 /** The whole family, from its root. */
 const root = computed<FamilyNode | null>(() => {
-  let id = current.value;
+  let id = baseOfCurrent.value;
   const seen = new Set<number>();
   while (parentOf.value.has(id) && !seen.has(id)) {
     seen.add(id);
@@ -33,7 +51,14 @@ const root = computed<FamilyNode | null>(() => {
   }
   const build = (sid: number, depth: number): FamilyNode => ({
     id: sid,
-    kids: depth > 4 ? [] : (byId.value.get(sid)?.evo ?? []).map((e) => ({ ...build(e.to, depth + 1), how: e })),
+    kids:
+      depth > 4
+        ? []
+        : [
+            ...(byId.value.get(sid)?.evo ?? []).map((e) => ({ ...build(e.to, depth + 1), how: e })),
+            // Like the game's family card: each Mega hangs off its base, its stone on the arrow.
+            ...(megasOf.value.get(sid) ?? []).map((x) => ({ id: x.id, how: { to: x.id, item: x.item }, mega: true, kids: [] })),
+          ],
   });
   const tree = build(id, 0);
   return tree.kids.length ? tree : null;

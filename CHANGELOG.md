@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- Pokémon detail card: the family row shows each Mega after its base, with its stone on the arrow, as the game's family card does.
+- Shiny Raid: clicking a boss card opens its detail card (as a shiny, with yours if you have it).
+
+### Changed
+
+- Shiny Raid: a boss's value adds the grade of its line's best Mega when you don't have that Mega as a shiny, on top of its base value. Each card shows that Mega's grade. With shiny Gardevoir and Gallade owned, Gallade now ranks first (its Mega is much stronger).
+
 ## [0.3.13] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
