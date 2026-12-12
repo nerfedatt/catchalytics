@@ -37,8 +37,7 @@ export function renderIcon(svg: string, spec: IconSpec): Buffer {
   const raw = Buffer.alloc(stride * spec.size);
   if (spec.background) {
     const [r, g, b] = rgb(spec.background);
-    for (let y = 0; y < spec.size; y++)
-      for (let x = 0; x < spec.size; x++) raw.set([r, g, b, 255], y * stride + 1 + x * 4);
+    for (let y = 0; y < spec.size; y++) for (let x = 0; x < spec.size; x++) raw.set([r, g, b, 255], y * stride + 1 + x * 4);
   }
   let rects = 0;
   for (const [, rx, ry, rw, rh, fill] of svg.matchAll(RECT)) {
