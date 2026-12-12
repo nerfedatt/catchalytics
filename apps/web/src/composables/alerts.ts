@@ -12,7 +12,10 @@ export interface Notice {
   at: number;
   title: string;
   body: string;
+  /** The Mega form's sprite. */
   icon?: string;
+  /** The stone, drawn in the icon's corner. */
+  badge?: string;
   /** Route to open from the bell. */
   link?: string;
   read?: boolean;
@@ -54,7 +57,35 @@ export function notify(n: Omit<Notice, 'at' | 'read'>) {
   if (notices.value.some((x) => x.id === n.id)) return;
   notices.value = [{ ...n, at: Date.now() }, ...notices.value].slice(0, MAX);
   store();
-  if (alertsOn.value && canNotify()) new Notification(n.title, { body: n.body, icon: n.icon, tag: n.id });
+  if (alertsOn.value && canNotify())
+    void composeIcon(n.icon, n.badge).then((icon) => new Notification(n.title, { body: n.body, icon, tag: n.id }));
+}
+
+const loadImg = (src: string) =>
+  new Promise<HTMLImageElement>((ok, ko) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => ok(img);
+    img.onerror = ko;
+    img.src = src;
+  });
+/** A desktop notification has one icon: the sprite, scaled up crisp, with the stone in its corner (the game's assets allow CORS). */
+async function composeIcon(icon?: string, badge?: string): Promise<string | undefined> {
+  if (!icon || !badge) return icon ?? badge;
+  try {
+    const [a, b] = await Promise.all([loadImg(icon), loadImg(badge)]);
+    const c = document.createElement('canvas');
+    c.width = c.height = 192;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    const k = Math.floor(176 / Math.max(a.width, a.height)) || 1;
+    g.drawImage(a, (192 - a.width * k) / 2, (176 - a.height * k) / 2, a.width * k, a.height * k);
+    const kb = Math.floor(80 / Math.max(b.width, b.height)) || 1;
+    g.drawImage(b, 192 - b.width * kb, 192 - b.height * kb, b.width * kb, b.height * kb);
+    return c.toDataURL('image/png');
+  } catch {
+    return icon;
+  }
 }
 export function markAllRead() {
   notices.value = notices.value.map((n) => (n.read ? n : { ...n, read: true }));
@@ -88,13 +119,20 @@ export function startMegaWatch() {
     const w = data.value?.hunt?.weathers[k];
     return w ? `${w.icon} ${w.name}` : ({ night: '🌙 Night', day: '☀️ Day', morning: '🌅 Morning' }[k] ?? k);
   };
+  const regionName = (r?: string) => REGIONS.find((x) => x.key === r)?.name ?? r ?? '';
+  /** "📍 Hoenn · Mt. Pyre Summit (loop Mt. Pyre)": the first two places, then how many more. */
   const where = (x: StoneSource) => {
-    const by = new Map<string, Set<string>>();
+    if (!x.places.length) return '📍 Anywhere';
+    const seen = new Set<string>();
+    const lines: string[] = [];
     for (const p of x.places) {
-      const reg = p.region ?? (p.chapter != null ? data.value?.hunt?.chapters[p.chapter]?.region : undefined) ?? '';
-      (by.get(reg) ?? by.set(reg, new Set()).get(reg)!).add(p.chapterName ? `${p.name} (${p.chapterName})` : p.name);
+      const reg = p.region ?? (p.chapter != null ? data.value?.hunt?.chapters[p.chapter]?.region : undefined);
+      const line = `${regionName(reg)} · ${p.name}${p.chapterName && p.chapterName !== p.name ? ` (loop ${p.chapterName})` : ''}`;
+      if (seen.has(line)) continue;
+      seen.add(line);
+      lines.push(line);
     }
-    return [...by].map(([r, s]) => `${REGIONS.find((x) => x.key === r)?.name ?? r}: ${[...s].join(' / ')}`).join(' · ');
+    return `📍 ${lines.slice(0, 2).join(' / ')}${lines.length > 2 ? ` +${lines.length - 2} more` : ''}`;
   };
 
   watch(
@@ -113,9 +151,14 @@ export function startMegaWatch() {
         const stone = data.value!.itemNames[r.key] ?? r.key;
         notify({
           id: `raid:${r.key}@${w.start}`,
-          title: `Mega raid: ${nameOf(r.mega)}`,
-          body: `${r.places.join(' / ')} (${hunt.chapters[r.chapter]?.name ?? ''}) until ${timeOf(w.end)}. ${stone}: ${pct(r.gem ?? hunt.megaChapter.gem)} a win.`,
-          icon: spriteUrl(r.mega),
+          title: `⚔️ Mega raid · ${nameOf(r.mega)}`,
+          body: [
+            `📍 ${regionName(r.region)} · ${r.places[0]}${hunt.chapters[r.chapter] ? ` (loop ${hunt.chapters[r.chapter].name})` : ''}`,
+            `💎 ${stone} · ${pct(r.gem ?? hunt.megaChapter.gem)} a win${r.shiny ? ' (shiny only)' : ''}`,
+            `⏰ until ${timeOf(w.end)}`,
+          ].join('\n'),
+          icon: spriteUrl(r.mega, !!r.shiny),
+          badge: itemUrl(r.key),
           link: '/mega?tab=raids',
         });
       }
@@ -124,13 +167,20 @@ export function startMegaWatch() {
         if (st.owned.normal && st.owned.shiny) continue;
         for (const x of st.sources) {
           if (!x.when || !x.live || (x.kind !== 'drop' && x.kind !== 'spot')) continue;
-          const places = x.places.length ? ` · ${where(x)}` : '';
+          // "Have Medicham in your team (one roll…)" → "👥 Medicham in your team"; "KO a Houndour anywhere" → "🎯 KO a Houndour".
+          const how =
+            x.kind === 'spot' ? `👥 ${x.text.replace(/^Have /, '').replace(/ \(.*$/, '')}` : `🎯 ${x.text.replace(/ anywhere$/, '')}`;
           notify({
             id: `stone:${st.key}:${x.kind}:${x.when}@${x.until ?? hour.value}`,
-            title: `${st.name}: ${condLabel(x.when)} now`,
-            body: `${x.text}${places}${x.until ? ` until ${timeOf(x.until)}` : ''}${x.rate ? ` · ${pct(x.rate)}` : ''}`,
-            icon: itemUrl(st.key),
-            link: '/mega?tab=stones',
+            title: `${st.name} · ${condLabel(x.when)} now`,
+            body: [
+              where(x),
+              `${how}${x.rate ? ` · ${pct(x.rate)} ${x.kind === 'spot' ? 'a lap' : 'a KO'}` : ''}`,
+              ...(x.until ? [`⏰ until ${timeOf(x.until)}`] : []),
+            ].join('\n'),
+            icon: spriteUrl(st.mega ?? st.base),
+            badge: itemUrl(st.key),
+            link: `/mega?tab=stones&stone=${st.key}`,
           });
         }
       }
