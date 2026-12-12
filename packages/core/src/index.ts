@@ -19,3 +19,5 @@ export * from './legend.ts';
 export * from './forms.ts';
 export * from './hunt.ts';
 export * from './sky.ts';
+export * from './megastones.ts';
+export * from './shinyfarm.ts';
