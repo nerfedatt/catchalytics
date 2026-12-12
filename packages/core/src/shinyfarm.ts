@@ -1,4 +1,4 @@
-// AFK Guide shiny farm: which chapter loop gives the most shinies you don't have yet.
+// AFK Farming shiny farm: which chapter loop gives the most shinies you don't have yet.
 // Expected values from the game's rules (one shiny roll per wild fight, CONFIG.SHINY_RATE, ×2 once the region's dex
 // is complete, ×2 with a Starf buff; capture CAPTURE_BONUS / CAPTURE_MAX). Nothing save-seeded is computed.
 import { seasonAt } from './hunt.ts';

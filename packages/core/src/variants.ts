@@ -1,4 +1,4 @@
-// AFK Guide variants: every form of every species (Vivillon patterns, Furfrou trims, Unown letters, Rotom…), owned or not,
+// AFK Farming variants: every form of every species (Vivillon patterns, Furfrou trims, Unown letters, Rotom…), owned or not,
 // and how each comes about. Forms don't count toward dex completion; this is for collectors. Random picks (pattern,
 // gender, tastes) are shown as odds or rules, never predicted.
 import { allSpecies } from './forms.ts';
