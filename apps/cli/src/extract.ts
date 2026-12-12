@@ -552,7 +552,20 @@ function raidRules() {
  * Trainer levels mirror the game: a route's pool levels (step `lv`, else its areas' encounter levels, else the chapter
  * band) plus 0–1, capped at the ace; team size 1 + 0…min(2, ⌊chapters into the region / 2⌋ + 1) unless `tsize`.
  */
-function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number, number, string][]>, ci: number): ChapterMoney {
+const BASE_EXP: Record<string, number> = take('BASE_EXP');
+/**
+ * The game's XP for one KO, before the team member's multipliers: low-level bonus (×3 at Lv2 down to ×1 at Lv10),
+ * `⌊0.8·L^2.4 + 10⌋ / XP_WINS_PER_LEVEL` (levelXp: no region growth segments in this build), √(baseExp / 60), ×1.5 trainer.
+ */
+const koXp = (L: number, sp: number, trainer: boolean) => {
+  const low = CONFIG.XP_LOW;
+  const m = low && L < low.BELOW ? 1 + (low.MAX - 1) * Math.min(1, (low.BELOW - L) / (low.BELOW - 2)) : 1;
+  return ((m * Math.floor(0.8 * L ** 2.4 + 10)) / CONFIG.XP_WINS_PER_LEVEL) * sp * (trainer ? 1.5 : 1);
+};
+/** √(baseExp / ref) of a species (the game's `BASE_EXP`, `XP_BASE_REF` when missing). */
+const spOf = (id: number) => Math.sqrt((BASE_EXP[id] || CONFIG.XP_BASE_REF) / CONFIG.XP_BASE_REF);
+
+function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number, number, string][]>, ci: number) {
   const c = STORY.CHAPTERS[ci];
   const per = CONFIG.TRAINER_MONEY(1) as number;
   const ace: number | null = STORY.aceOf(ci);
@@ -602,7 +615,33 @@ function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number,
   let trainers = 0,
     league = 0,
     gymTrainers = 0,
-    items = 0;
+    items = 0,
+    xp = 0,
+    kos = 0;
+  /** Mean √(baseExp/60) of a step's area species. */
+  const spPool = (s: Loose) => {
+    let w = 0,
+      t = 0;
+    for (const a of s.areas ?? [])
+      for (const e of ENC[a] ?? [])
+        if (!/gift|static|only-one|roam/.test(e[4])) {
+          w += e[3] || 1;
+          t += (e[3] || 1) * spOf(e[0]);
+        }
+    return w ? t / w : 1;
+  };
+  /** Mean XP of one trainer Pokémon drawn from `d` (+level bonus, capped). */
+  const meanKo = (d: Map<number, number>, sp: number) => {
+    const tot = [...d.values()].reduce((a, b) => a + b, 0) || 1;
+    let e = 0;
+    for (const [l, w] of d) for (let b = bLo; b <= bHi; b++) e += ((w / tot) * koXp(Math.min(cap, l + b), sp, true)) / (bHi - bLo + 1);
+    return e;
+  };
+  const sizesDefault = () => {
+    const m = Math.min(2, Math.floor(intoRegion / 2) + 1);
+    return Array.from({ length: m + 1 }, (_, i) => 1 + i);
+  };
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
   const gyms: ChapterMoney['gyms'] = [];
   for (const s of c.steps as Loose[]) {
     if (s.kind === 'route') {
@@ -611,6 +650,12 @@ function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number,
       if (c.league && ace != null) {
         // The route's trainers are the 4 League trainers, at the ace minus 6/5/4/3.
         league += (CONFIG.LEAGUE_TRAINERS.below as number[]).reduce((a: number, b: number) => a + per * (ace - b), 0);
+        const LT = CONFIG.LEAGUE_TRAINERS;
+        (LT.below as number[]).forEach((b, i) => {
+          const n = LT.sizes[i] ?? 3;
+          xp += n * koXp(Math.min(cap, ace - b), 1, true) * (LT.xp?.[region] ?? 1);
+          kos += n;
+        });
         continue;
       }
       const m = Math.min(2, Math.floor(intoRegion / 2) + 1);
@@ -618,13 +663,19 @@ function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number,
         ? Array.from({ length: s.tsize[1] - s.tsize[0] + 1 }, (_, i) => s.tsize[0] + i)
         : Array.from({ length: m + 1 }, (_, i) => 1 + i);
       trainers += s.trainers * per * topLevel(pool(s), sizes);
+      xp += s.trainers * mean(sizes) * meanKo(pool(s), spPool(s));
+      kos += s.trainers * mean(sizes);
     } else if (s.kind === 'trainer') {
       const team: [number, number][] = s.teams?.[0] ?? s.team ?? [];
       if (!team.length) continue;
       const top = Math.max(...team.map((x) => x[1]));
       trainers += per * Math.min(cap, s.scale && ace != null ? ace - (s.below ?? 0) : top);
+      for (const [id, lv] of team) xp += koXp(Math.min(cap, s.scale && ace != null ? ace - (s.below ?? 0) : lv), spOf(id), true);
+      kos += team.length;
     } else if (s.kind === 'gym') {
       gyms.push({ key: `${ci}:${s.leader}`, ...(s.badge ? { badge: s.badge } : {}), reward: s.reward ?? 0 });
+      for (const [id, lv] of (s.team ?? []) as [number, number][]) xp += koXp(lv, spOf(id), true);
+      kos += (s.team ?? []).length;
       const G = CONFIG.GYM_TRAINERS;
       const gAce = s.ace ?? (ace != null ? ace + (s.aceOffset || 0) : null);
       if (!s.badge || s.champion || c.league || gAce == null) continue;
@@ -632,11 +683,20 @@ function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number,
         (x) => x <= ci && STORY.CHAPTERS[x].steps.some((y: Loose) => y.kind === 'gym' && y.badge),
       ).length;
       const n = G.counts[Math.min(nth, G.counts.length) - 1] ?? 0;
-      for (let i = 0; i < n; i++) trainers += per * (gAce - G.below[Math.min(i, G.below.length - 1)]);
+      for (let i = 0; i < n; i++) {
+        const lv = gAce - G.below[Math.min(i, G.below.length - 1)];
+        trainers += per * lv;
+        // Their Pokémon are of the gym's type; team size as a route trainer's.
+        xp += mean(sizesDefault()) * koXp(lv, 1, true);
+        kos += mean(sizesDefault());
+      }
       gymTrainers += n;
     }
   }
-  return { trainers: Math.round(trainers), league, gymTrainers, gyms, items };
+  return [
+    { trainers: Math.round(trainers), league, gymTrainers, gyms, items },
+    { xp, kos },
+  ] as const;
 }
 
 function huntData(): HuntData {
@@ -751,6 +811,28 @@ function huntData(): HuntData {
         });
       }
     }
+    // Wild XP: each route's wild fights, level uniform in its band (`lv` or the game's routeBand), species by spawn share.
+    const [money, tx] = chapterMoney(STORY, ENC, ci);
+    let wildXp = 0,
+      wildKos = 0;
+    const routeSteps = (c.steps as Loose[]).filter((x) => x.kind === 'route');
+    if (!c.league)
+      routeSteps.forEach((st, i) => {
+        if (!st.wild) return;
+        const band = (st.lv ?? STORY.routeBand(ci, i, routeSteps.length)) as [number, number] | null;
+        if (!band) return;
+        const built = routes.find((r) => r.name === en(st.name) && r.wild === st.wild);
+        const sp = built
+          ? (() => {
+              const t = built.spawns.reduce((a, x) => a + x.pct, 0);
+              return t ? built.spawns.reduce((a, x) => a + (x.pct / t) * spOf(x.id), 0) : 1;
+            })()
+          : 1;
+        let e = 0;
+        for (let l = band[0]; l <= band[1]; l++) e += koXp(Math.min(CONFIG.MAX_LEVEL, l), sp, false) / (band[1] - band[0] + 1);
+        wildXp += st.wild * e;
+        wildKos += st.wild;
+      });
     return {
       name: en(c.name)!,
       ...(c.region ? { place: en(c.region) } : {}),
@@ -761,7 +843,8 @@ function huntData(): HuntData {
       ...(Array.isArray(c.lv) ? { lv: c.lv as [number, number] } : {}),
       ...(wildOther ? { wildOther } : {}),
       trainers,
-      money: chapterMoney(STORY, ENC, ci),
+      money,
+      xp: { wild: Math.round(wildXp), trainers: Math.round(tx.xp), kos: Math.round((wildKos + tx.kos) * 10) / 10 },
       routes,
       statics,
     };
@@ -1052,7 +1135,7 @@ const slim: GameData = {
   species,
   forms,
   moves,
-  itemNames: EN.items ?? {},
+  itemNames: { ...EN.items },
   megaStones: Object.fromEntries((take('MEGA_GEMS') as Loose[]).map((g) => [g.key, Math.floor((g.mega - 70000) / 10)])),
   rules: {
     ...(CONFIG.WORLDBOSS ? { worldBoss: worldBossRules() } : {}),
@@ -1128,6 +1211,9 @@ const slim: GameData = {
       rankXp: UG.RANK_XP,
       candyMult: CONFIG.EXP_CANDY_MULT,
       candies: Object.fromEntries(Object.entries(CONFIG.EXP_CANDIES as Record<string, Loose>).map(([k, v]) => [k, v.xp])),
+      active: CONFIG.XP_ACTIVE_BONUS,
+      buddy: CONFIG.BUDDY_XP_MULT,
+      regionXp: { kanto: 1, ...CONFIG.REGION_XP },
     },
     bloc: blocRules(),
     candy: candyRules(),
@@ -1135,6 +1221,17 @@ const slim: GameData = {
     legend,
   },
 };
+// The game's English item list lacks the berries (their names are only in French): name them from their keys.
+{
+  const ber = slim.hunt?.berries;
+  const keys = [...(ber?.table ?? []).map(([, k]) => k), ...Object.keys(ber?.buffs ?? {}), ...Object.keys(ber?.town.weights ?? {})];
+  for (const k of keys)
+    if (k.endsWith('-berry') && !slim.itemNames[k])
+      slim.itemNames[k] = k
+        .split('-')
+        .map((w) => w[0].toUpperCase() + w.slice(1))
+        .join(' ');
+}
 fs.writeFileSync(path.join(dataDir, 'web', 'game.json'), JSON.stringify(slim));
 const count = (t: number) => species.filter((s) => s.tier === t).length;
 console.log(
