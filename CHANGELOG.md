@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Web: a Pokédex page (sidebar) with the Dex hunt and Variants tabs, moved out of AFK Farming. Old `/afk?tab=hunt` and `?tab=variants` links still land on them.
+
+### Changed
+
+- Web: regions show as coloured region chips everywhere on AFK Farming and the Pokédex, and each Dex hunt or Variants source names its region.
+
+### Fixed
+
+- Web: the Candy XP tab and the measured pace listed under 0.4.5 weren't in that release (the commits landed on another branch); they ship now.
+
 ## [0.4.6] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
