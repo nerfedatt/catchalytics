@@ -32,7 +32,8 @@ const props = defineProps<{
   /** Whether you own a species (current normal/shiny mode), for the family section. */
   isOwned?: (id: number) => boolean;
 }>();
-const emit = defineEmits<{ close: []; open: [id: number] }>();
+/** `open`: a family member, in the card's current normal/shiny mode. */
+const emit = defineEmits<{ close: []; open: [id: number, shiny: boolean] }>();
 const { data } = useGameData();
 const d = computed(() => data.value!);
 
@@ -331,7 +332,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
             <span v-if="legendTag && legendTag !== tier?.label" class="tag" style="--c: #f5c518">{{ legendTag }}</span>
           </div>
         </div>
-        <FamilyTree class="fam" :species-id="species.id" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event)" />
+        <FamilyTree class="fam" :species-id="species.id" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event, shiny)" />
         <button class="btn close" aria-label="Close" @click="emit('close')">✕</button>
       </header>
 

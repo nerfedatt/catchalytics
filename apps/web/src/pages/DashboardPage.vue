@@ -52,13 +52,14 @@ const checklist = computed(() => {
 const weekly = computed(() => (save.value && data.value ? weeklyChecklist(data.value, save.value) : []));
 const items = computed(() => save.value?.items ?? {});
 
-const opened = ref<{ species: Species; mon: SaveMon | null } | null>(null);
+const opened = ref<{ species: Species; mon: SaveMon | null; shiny: boolean } | null>(null);
 const byIdAll = computed(() => (data.value ? speciesById(data.value) : new Map<number, Species>()));
 const ownedIds = computed(() => new Set(save.value ? allMons(save.value).map((x) => x.mon.id) : []));
-const openSpecies = (id: number) => {
+/** A family member from the card, in the card's normal/shiny mode: your copy of that variant if you have one. */
+const openSpecies = (id: number, shiny = false) => {
   const sp = byIdAll.value.get(id);
-  const mon = save.value ? allMons(save.value).find((x) => x.mon.id === id)?.mon : undefined;
-  if (sp) opened.value = { species: sp, mon: mon ?? null };
+  const mon = save.value ? allMons(save.value).find((x) => x.mon.id === id && !!x.mon.shiny === shiny)?.mon : undefined;
+  if (sp) opened.value = { species: sp, mon: mon ?? null, shiny };
 };
 
 const strongest = computed(() => {
@@ -178,8 +179,8 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
           :style="{
             background: `radial-gradient(circle at 0 100%, color-mix(in srgb, ${tierColor(x.sp.tier)} 32%, transparent) 0, transparent 60%), var(--panel-2)`,
           }"
-          @click="opened = { species: x.sp, mon: x.mon }"
-          @keydown.enter="opened = { species: x.sp, mon: x.mon }"
+          @click="opened = { species: x.sp, mon: x.mon, shiny: !!x.mon.shiny }"
+          @keydown.enter="opened = { species: x.sp, mon: x.mon, shiny: !!x.mon.shiny }"
         >
           <span v-if="x.mon.rank" class="rank">{{ roman(x.mon.rank) }}</span>
           <img :src="spriteUrl(x.mon.id, !!x.mon.shiny)" :alt="x.sp.name" loading="lazy" />
@@ -195,7 +196,7 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
   <PokemonDetail
     v-if="opened && data"
     :species="opened.species"
-    :shiny="!!opened.mon?.shiny"
+    :shiny="opened.shiny"
     :mine="opened.mon"
     :bonus="bonus"
     matchup-key="overall"

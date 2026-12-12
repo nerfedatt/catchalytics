@@ -81,6 +81,7 @@ const howText = (e: Evolution) =>
         />
       </span>
       <span>{{ nameOf(node.id) }}</span>
+      <i v-if="shiny" class="shiny-mark" title="Shiny">✦</i>
     </button>
     <div v-if="node.kids.length" class="kids" :style="{ gridTemplateColumns: `repeat(${cols}, auto)` }">
       <div v-for="k in node.kids" :key="k.id" class="kid">
@@ -147,6 +148,7 @@ const howText = (e: Evolution) =>
   object-fit: contain;
 }
 .node {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -199,5 +201,14 @@ const howText = (e: Evolution) =>
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-micro);
+}
+.shiny-mark {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--yellow);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
 }
 </style>
