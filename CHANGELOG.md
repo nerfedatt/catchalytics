@@ -10,6 +10,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 **Game:** v0.6.231, build `app.95e43dca13`
 
+### Added
+
+- Web: AFK Farming has a Candy XP tab: the Candy Factory's pay at your last and best floors (and 5 and 10 floors deeper), the Day Care's family candy with hours to Lv100 for each member and shinies worth boarding next, money into Big candies against battle XP per hour, and Rare Candy against Big candies by level and rank.
+- Web: your adventure pace (seconds per KO), measured between saves you load at the same speed, gives per-hour figures on the Money, XP and Berries tabs.
+- Core: `candyFactoryPay` (the game's pay formula, matching real runs) and `dayCareCandy`.
+
+### Fixed
+
+- Core: per-hour figures were always empty: the save no longer keeps laps per chapter (`adv.gyms`).
+
 ## [0.4.4] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
