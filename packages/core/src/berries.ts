@@ -1,7 +1,7 @@
 // AFK Farming berries: which berry to eat for a goal, and where each berry is found. Route item finds (STORY.ITEM_TABLE:
 // a weighted pick on ITEM_EVENT_CHANCE of the passes through a route with an item, berries gated by badges in the region)
 // and town events (one at most every TOWN_EVENT.pickedMs). Expected values only: no roll is predicted.
-import { lapRecord } from './moneyfarm.ts';
+import { lapMsOf } from './moneyfarm.ts';
 import type { RawSave } from './save.ts';
 import type { GameData, RegionKey } from './types.ts';
 
@@ -114,7 +114,7 @@ export interface BerryRow {
 }
 
 /** Chapters ranked by finds of one berry. */
-export function berryFarm(game: GameData, save: RawSave, berry: string): BerryRow[] {
+export function berryFarm(game: GameData, save: RawSave, berry: string, msPerKo?: number | null): BerryRow[] {
   const H = game.hunt;
   if (!H?.berries) return [];
   const unlocked = save.adv?.unlocked ?? -1;
@@ -124,7 +124,7 @@ export function berryFarm(game: GameData, save: RawSave, berry: string): BerryRo
       const p = routeFindOdds(game, i).get(berry) ?? 0;
       const fights = (c.wildOther ?? 0) + c.routes.reduce((a, r) => a + (r.wild ?? 0), 0) + (c.trainers ?? 0) + (c.money?.gymTrainers ?? 0);
       const perLap = items * p;
-      const { lapMs } = lapRecord(save, i);
+      const lapMs = lapMsOf(game, i, msPerKo);
       return {
         chapter: i,
         name: c.name,

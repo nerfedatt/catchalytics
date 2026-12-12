@@ -5,6 +5,7 @@ import CandyPage from './pages/CandyPage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
 import LegendPage from './pages/LegendPage.vue';
 import PokeblockPage from './pages/PokeblockPage.vue';
+import PokedexPage from './pages/PokedexPage.vue';
 import PowerUpsPage from './pages/PowerUpsPage.vue';
 import RaidPage from './pages/RaidPage.vue';
 import RankingsPage from './pages/RankingsPage.vue';
@@ -22,7 +23,15 @@ export const router = createRouter({
     { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },
     { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny Raid' } },
     { path: '/legends', name: 'legends', component: LegendPage, meta: { title: 'Legendary Bosses' } },
-    { path: '/afk', name: 'afk', component: AfkFarmingPage, meta: { title: 'AFK Farming' } },
+    { path: '/pokedex', name: 'pokedex', component: PokedexPage, meta: { title: 'Pokédex' } },
+    {
+      path: '/afk',
+      name: 'afk',
+      component: AfkFarmingPage,
+      meta: { title: 'AFK Farming' },
+      // Dex hunt and Variants moved to the Pokédex page.
+      beforeEnter: (to) => (to.query.tab === 'hunt' || to.query.tab === 'variants' ? { path: '/pokedex', query: to.query } : true),
+    },
     { path: '/mega', name: 'mega', component: MegaPage, meta: { title: 'Mega Evolution' } },
     { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },

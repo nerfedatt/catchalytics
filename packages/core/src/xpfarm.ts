@@ -2,7 +2,7 @@
 // split): the game's per-KO XP (see the extractor's `koXp`: foe level and species, ×1.5 trainers, ×the League's factor)
 // × active ×1.1 (members that fought) × Pinap. It depends on the foes only, never on your level or region; level costs
 // do depend on your region, so we also count it in Big Exp. Candies (whose XP scales with the region like levels).
-import { currentRegionIndex, lapRecord } from './moneyfarm.ts';
+import { currentRegionIndex, lapMsOf } from './moneyfarm.ts';
 import type { RawSave } from './save.ts';
 import type { GameData, RegionKey } from './types.ts';
 
@@ -20,7 +20,7 @@ export interface XpRow {
   perKo: number;
   /** The same per lap in Big Exp. Candies in your current region. */
   bigPerLap: number;
-  laps: number;
+  /** A lap's length (ms) at your pace, when it's known. */
   lapMs: number | null;
   perHour: number | null;
   locked: boolean;
@@ -35,7 +35,7 @@ export interface XpFarm {
   bigXp: number;
 }
 
-export function xpFarm(game: GameData, save: RawSave, opts: { pinap: boolean }): XpFarm {
+export function xpFarm(game: GameData, save: RawSave, opts: { pinap: boolean; msPerKo?: number | null }): XpFarm {
   const H = game.hunt,
     X = game.rules.xp;
   const adv = (save.adv ?? {}) as { unlocked?: number };
@@ -52,7 +52,7 @@ export function xpFarm(game: GameData, save: RawSave, opts: { pinap: boolean }):
       const fromWild = c.xp.wild * k,
         fromTrainers = c.xp.trainers * k,
         perLap = fromWild + fromTrainers;
-      const { laps, lapMs } = lapRecord(save, i);
+      const lapMs = lapMsOf(game, i, opts.msPerKo);
       return {
         chapter: i,
         name: c.name,
@@ -64,7 +64,6 @@ export function xpFarm(game: GameData, save: RawSave, opts: { pinap: boolean }):
         perLap: Math.round(perLap),
         perKo: perLap / c.xp.kos,
         bigPerLap: perLap / bigXp,
-        laps,
         lapMs,
         perHour: lapMs ? (perLap * 3_600_000) / lapMs : null,
         locked: i > unlocked,

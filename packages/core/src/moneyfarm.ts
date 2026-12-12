@@ -1,7 +1,7 @@
 // AFK Farming money: which chapter loop pays the most. The game's battle-end payout (trainers 30 × the foe's top
 // level, leaders' rewards, League ×1.8 until the region's League is won, replays 10% / 50%, regions behind ×0.75…,
-// MONEY_GAIN, Lansat) applied to each chapter's extracted pay. Lap times come from your save: time spent in the
-// chapter (`adv.chTime`) over the laps won there (`adv.gyms[chapter][leader]`). Wild fights pay nothing.
+// MONEY_GAIN, Lansat) applied to each chapter's extracted pay. A lap lasts its KOs × your pace (ms per KO, measured from
+// your saves: the save keeps no laps per chapter). Wild fights pay nothing.
 import { leagueDone } from './hunt.ts';
 import type { RawSave } from './save.ts';
 import type { GameData, RegionKey } from './types.ts';
@@ -19,8 +19,7 @@ export interface MoneyRow {
   fromLeaders: number;
   perLap: number;
   perFight: number;
-  /** Your recorded laps here and their average length (ms), when the save has them. */
-  laps: number;
+  /** A lap's length (ms) at your pace, when it's known. */
   lapMs: number | null;
   perHour: number | null;
   /** Multipliers in play, in words. */
@@ -36,14 +35,18 @@ interface SaveAdv {
   gyms?: Record<string, Record<string, { w?: number; l?: number }>>;
 }
 
-/** Your laps in a chapter (fights against its leader, won or lost) and their average length (all your time there / laps; 3+ laps). */
-export function lapRecord(save: RawSave, chapter: number): { laps: number; lapMs: number | null } {
-  const adv = (save.adv ?? {}) as SaveAdv;
-  const rec = adv.gyms?.[chapter];
-  const laps = rec ? Math.max(0, ...Object.values(rec).map((x) => (x.w ?? 0) + (x.l ?? 0))) : 0;
-  const t = adv.chTime?.[chapter] ?? 0;
-  return { laps, lapMs: laps >= 3 && t > 0 ? t / laps : null };
+/** Fights in a chapter lap: wild, route and gym trainers, trainer and leader steps. */
+export function lapFights(game: GameData, chapter: number): number {
+  const c = game.hunt?.chapters[chapter];
+  if (!c) return 0;
+  return (c.wildOther ?? 0) + c.routes.reduce((a, r) => a + (r.wild ?? 0), 0) + (c.trainers ?? 0) + (c.money?.gymTrainers ?? 0);
 }
+
+/** A lap's length (ms) at `msPerKo` (your pace: time over foes knocked out, heals, item finds and catches included). */
+export const lapMsOf = (game: GameData, chapter: number, msPerKo?: number | null): number | null => {
+  const kos = game.hunt?.chapters[chapter]?.xp?.kos;
+  return msPerKo && kos ? kos * msPerKo : null;
+};
 
 /** Your current region: the furthest one open (the game's `currentRegion`; a linked save's `from` side aside). */
 export function currentRegionIndex(game: GameData, unlocked: number): number {
@@ -53,7 +56,7 @@ export function currentRegionIndex(game: GameData, unlocked: number): number {
   return Math.max(0, order.indexOf(reg ?? 'kanto'));
 }
 
-export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean }): MoneyRow[] {
+export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean; msPerKo?: number | null }): MoneyRow[] {
   const H = game.hunt,
     M = H?.money;
   if (!H || !M) return [];
@@ -97,7 +100,7 @@ export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean
       const wild = (c.wildOther ?? 0) + c.routes.reduce((a, r) => a + (r.wild ?? 0), 0);
       const fights = (c.trainers ?? 0) + m.gymTrainers;
       const perLap = fromTrainers + fromLeaders;
-      const { laps, lapMs } = lapRecord(save, i);
+      const lapMs = lapMsOf(game, i, opts.msPerKo);
       return {
         chapter: i,
         name: c.name,
@@ -109,7 +112,6 @@ export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean
         fromLeaders,
         perLap,
         perFight: perLap / Math.max(1, wild + fights),
-        laps,
         lapMs,
         perHour: lapMs ? (perLap * 3_600_000) / lapMs : null,
         notes: [...new Set(notes)],
