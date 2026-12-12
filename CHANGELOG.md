@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: the Pokémon card has a "Where to find it" section, like the game's dex card: wild chapters and routes by region (best share of encounters, conditions), one-off encounters and gifts, legend zones, the World Boss, evolutions (click the sprite to open it), Mega Evolution and Mega raids, and form rules.
