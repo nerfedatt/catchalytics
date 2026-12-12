@@ -320,7 +320,7 @@ const tips = computed(() => {
 });
 // ---- Detail card ----
 const bonus = useShinyBonus(data);
-const opened = ref<{ species: Species; mon: SaveMon | null } | null>(null);
+const opened = ref<{ species: Species; mon: SaveMon | null; shiny: boolean } | null>(null);
 /** Your best one of a species (shiny, then rank, then level), if any. */
 const bestOwned = (id: number) =>
   [...byUid.value.values()]
@@ -328,12 +328,15 @@ const bestOwned = (id: number) =>
     .sort((a, b) => +!!b.mon.shiny - +!!a.mon.shiny || (b.mon.rank ?? 0) - (a.mon.rank ?? 0) || b.mon.level - a.mon.level)[0];
 function openUid(uid: string) {
   const x = byUid.value.get(uid);
-  if (x) opened.value = { species: x.sp, mon: x.mon };
+  if (x) opened.value = { species: x.sp, mon: x.mon, shiny: !!x.mon.shiny };
 }
-function openSpecies(id: number) {
+/** From the card's family row: same normal/shiny mode (your copy of that variant, when you have one); else your best. */
+function openSpecies(id: number, shiny?: boolean) {
   // Megas (from the family row) aren't legend forms: look them up among every form.
   const sp = data.value && (legendSpecies(data.value, id) ?? allSpecies(data.value).find((s) => s.id === id));
-  if (sp) opened.value = { species: sp, mon: bestOwned(id)?.mon ?? null };
+  if (!sp) return;
+  const mon = shiny == null ? bestOwned(id)?.mon : [...byUid.value.values()].find((x) => x.mon.id === id && !!x.mon.shiny === shiny)?.mon;
+  opened.value = { species: sp, mon: mon ?? null, shiny: shiny ?? !!mon?.shiny };
 }
 const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`);
 </script>
@@ -488,7 +491,7 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
   <PokemonDetail
     v-if="opened && data"
     :species="opened.species"
-    :shiny="!!opened.mon?.shiny"
+    :shiny="opened.shiny"
     :mine="opened.mon"
     :bonus="bonus"
     matchup-key="overall"
