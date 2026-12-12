@@ -20,7 +20,8 @@ export interface WireLegendSetup {
 export type SimRequest =
   | { kind: 'bloc'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string }
   | { kind: 'candy'; pool: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
-  | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup };
+  | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup }
+  | { kind: 'lap'; team: WireCandidate[] };
 
 export interface WirePick {
   after: WireCandidate;
@@ -30,6 +31,7 @@ export interface WirePick {
 }
 
 export type SimResponse =
+  | { kind: 'lap'; actions: (number | null)[] }
   | { kind: 'bloc'; team: WireCandidate[]; estimate: BlocEstimate; current: BlocEstimate | null; picks: WirePick[] }
   | { kind: 'candy'; team: WireCandidate[]; estimate: CandyFloorEstimate; current: CandyFloorEstimate | null; picks: WirePick[] }
   | {

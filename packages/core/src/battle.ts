@@ -202,7 +202,8 @@ const cutsOf = (data: GameData, att: StatusState, def: StatusState): StatusCuts 
  * move 30% of the time when one can land, else the best move with accuracy, crits and the 0.85–1 roll; then burn or
  * poison damage. Foe damage × `foeMult` (CONFIG.ENEMY_DAMAGE). After 8 rounds without damage (or 200 rounds) the
  * fight ends without a KO and the run goes on. Mutates the members' HP and statuses.
- * `survived`: the team still stands (the run goes on); `won`: the foe was KO'd or out-lasted.
+ * `survived`: the team still stands (the run goes on); `won`: the foe was KO'd or out-lasted. `actions`: moves taken by
+ * both sides (the adventure spends one step on each).
  */
 export function simFight(
   data: GameData,
@@ -210,7 +211,7 @@ export function simFight(
   foe: Fighter,
   foeMult: number,
   rand: () => number,
-): { won: boolean; survived: boolean; foeLeft: number } {
+): { won: boolean; survived: boolean; foeLeft: number; actions: number } {
   const r = statusRules(data);
   for (const m of team) {
     m.st ??= cleanStatus();
@@ -227,7 +228,7 @@ export function simFight(
   };
   const pick = () => team.filter((m) => m.hp > 0).sort((x, y) => tnOf(y.f) - tnOf(x.f))[0];
   let cur = pick();
-  if (!cur) return { won: false, survived: false, foeLeft: 1 };
+  if (!cur) return { won: false, survived: false, foeLeft: 1, actions: 0 };
   const moveCache = new Map<string, string | null>();
   const chooseMove = (a: Fighter, d: Fighter, cuts: StatusCuts) => {
     const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
@@ -331,7 +332,8 @@ export function simFight(
     return dealt;
   };
 
-  let calm = 0;
+  let calm = 0,
+    actions = 0;
   for (let round = 1; ; round++) {
     const me = cur!;
     const mst = me.st!;
@@ -366,13 +368,14 @@ export function simFight(
       );
     for (const step of meFirst ? [mine, theirs] : [theirs, mine]) {
       if (foeHp <= 0 || me.hp <= 0) break;
+      actions++;
       dealt += step();
     }
-    if (foeHp <= 0) return { won: true, survived: true, foeLeft: 0 };
+    if (foeHp <= 0) return { won: true, survived: true, foeLeft: 0, actions };
     if (me.hp <= 0) {
       me.hp = 0;
       cur = pick();
-      if (!cur) return { won: false, survived: false, foeLeft: foeHp / foe.hp };
+      if (!cur) return { won: false, survived: false, foeLeft: foeHp / foe.hp, actions };
       cur.st!.confused = 0;
     }
     calm = dealt > 0 ? 0 : calm + 1;
@@ -380,7 +383,7 @@ export function simFight(
       // Stall (`STALL_ROUNDS`): the side with more HP left (share) wins; otherwise the trainer leaves. The run goes on either way.
       const alive = team.filter((m) => m.hp > 0);
       const share = alive.reduce((x, m) => x + m.hp, 0) / alive.reduce((x, m) => x + m.f.hp, 0);
-      return { won: share > foeHp / foe.hp, survived: true, foeLeft: foeHp / foe.hp };
+      return { won: share > foeHp / foe.hp, survived: true, foeLeft: foeHp / foe.hp, actions };
     }
   }
 }

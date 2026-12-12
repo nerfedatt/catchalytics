@@ -2,6 +2,7 @@
 import {
   allSpecies,
   candyScore,
+  chapterActions,
   estimateBloc,
   estimateCandyFloor,
   fighter,
@@ -54,6 +55,14 @@ function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): S
 function run(req: SimRequest): SimResponse {
   const d = data!;
   if (req.kind === 'legend') return runLegend(d, req);
+  if (req.kind === 'lap')
+    return {
+      kind: 'lap',
+      actions: chapterActions(
+        d,
+        hydrate(req.team).map((c) => fighter(d, c.sp, c.ctx)),
+      ),
+    };
   if (req.kind === 'bloc') {
     const pool = hydrate(req.pool);
     const boss = byId().get(req.boss)!;

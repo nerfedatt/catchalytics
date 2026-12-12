@@ -209,7 +209,9 @@ const variantCount = computed(() => ({
           </p>
           <div class="chips">
             <span v-for="x in f.forms" :key="x.species.id" class="mini" :class="{ dim: !x.owned }" :title="x.species.name"
-              ><img :src="spriteUrl(x.species.id)" alt="" loading="lazy" />{{ x.species.form ?? 'Base' }}
+              ><img :src="spriteUrl(x.species.id)" alt="" loading="lazy" />{{
+                x.species.form ?? (x.species.id === f.base.id ? 'Base' : x.species.name)
+              }}
               <span :class="x.owned ? 'ok' : 'muted'">{{ x.owned ? '✔' : '✘' }}</span><span v-if="x.shiny" class="gold">✨</span></span
             >
           </div>
@@ -428,6 +430,9 @@ table.rc td:first-child {
 }
 .pct {
   color: var(--green);
+}
+.src .pct {
+  margin-left: 6px;
 }
 .cond {
   display: inline-block;
