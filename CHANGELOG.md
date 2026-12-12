@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: AFK Farming simulates your team's laps: your team (from the save) is run against each chapter's foe sample in the background worker for the actions a KO takes there; the other steps (battle starts, catches, heals, finds, travel) come from your measured pace. Per hour now works for every loop on Money, XP and Berries.
