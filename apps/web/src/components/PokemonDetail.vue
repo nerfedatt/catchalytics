@@ -10,6 +10,8 @@ import {
   scoreIn,
   statContextOf,
   tasteEffect,
+  whereToFind,
+  type FindSpot,
   type RegionKey,
   type SaveMon,
   type Species,
@@ -31,9 +33,12 @@ const props = defineProps<{
   matchupKey: string;
   /** Whether you own a species (current normal/shiny mode), for the family section. */
   isOwned?: (id: number) => boolean;
+  /** Neighbours in the list the card was opened from: arrows (and ←/→) step through it. */
+  hasPrev?: boolean;
+  hasNext?: boolean;
 }>();
-/** `open`: a family member, in the card's current normal/shiny mode. */
-const emit = defineEmits<{ close: []; open: [id: number, shiny: boolean] }>();
+/** `open`: a family member, in the card's current normal/shiny mode. `step`: the previous or next one in the list. */
+const emit = defineEmits<{ close: []; open: [id: number, shiny: boolean]; step: [dir: -1 | 1] }>();
 const { data } = useGameData();
 const d = computed(() => data.value!);
 
@@ -258,13 +263,8 @@ const planHint = computed(
   () =>
     `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
     `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: the liked stat at a full +20% (the main attack stat when it's within 1 point of the best), then the stat to hate: ` +
-    `Speed if it's already slow (base ${slowCut.value} or less, the slowest quarter), else the cheapest other stat. ` +
-    `Below: grade change for each stat liked at +20% or hated at −20%.`,
-);
-const speHint = computed(
-  () =>
-    `Our score ignores Speed, but it decides who hits first. Hate Speed only if it's already slow: base ${slowCut.value} or less ` +
-    `(the slowest quarter). This one: ${base.value.spe}, ${slow.value ? 'slow' : 'not slow'}.`,
+    `Speed if it's already slow (base ${slowCut.value} or less, the slowest quarter; this one: ${base.value.spe}), ` +
+    `else the cheapest other stat.`,
 );
 
 const glow = computed(() => {
@@ -287,7 +287,40 @@ const fitName = async () => {
 };
 watch(() => [props.species.id, shiny.value, props.mine?.rank], fitName);
 
-const onKey = (e: KeyboardEvent) => e.key === 'Escape' && emit('close');
+// ---- Where to find it: the game's dex card, plus one-off encounters, zones, evolutions and forms.
+const where = computed(() => {
+  const groups = whereToFind(d.value, props.species.id);
+  const wild = groups.flatMap((g) => (g.max != null ? [g.max] : []));
+  // The top share only where it sums up more than one line.
+  return { groups, best: wild.length > 1 ? Math.max(...wild) : null };
+});
+const regionOf = (k: RegionKey) => REGIONS.find((r) => r.key === k)!;
+const KIND_ICONS: Record<FindSpot['kind'], string> = {
+  wild: '🌿',
+  static: '⭐',
+  gift: '🎁',
+  egg: '🥚',
+  trade: '⇄',
+  legend: '👑',
+  evolve: '→',
+  mega: '→',
+  raid: '⚔',
+  form: '✧',
+};
+const foesHint = computed(() =>
+  duels.value
+    ? `${sel.value.mine ? 'Your copy' : 'Lv100, rank 0'} at floor ${sel.value.matchup.floor}: every guard, then the 10 hardest wild foes. ` +
+      `Rounds needed to KO each other from full HP, statuses included (expected value); red when the foe KOs first.`
+    : `${sel.value.mine ? 'Your copy.' : 'Lv100, rank 0.'} Hit: expected damage of the move the game picks against that opponent. ` +
+      `Lasts: how many of its strongest attacks it takes (relative).`,
+);
+
+const onKey = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') return emit('close');
+  if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
+  if (e.key === 'ArrowLeft' && props.hasPrev) emit('step', -1);
+  else if (e.key === 'ArrowRight' && props.hasNext) emit('step', 1);
+};
 onMounted(() => {
   window.addEventListener('keydown', onKey);
   void fitName();
@@ -298,241 +331,271 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
 
 <template>
   <div class="backdrop" @click.self="emit('close')">
-    <section class="modal panel" role="dialog" :aria-label="species.name">
-      <header class="head" :style="{ background: `${glow}, var(--panel-2)` }">
-        <button
-          class="btn shiny-toggle"
-          :class="{ on: shiny }"
-          :aria-pressed="shiny"
-          :title="shiny ? 'Showing shiny: click for normal' : 'Showing normal: click for shiny'"
-          @click="shiny = !shiny"
-        >
-          ✦
-        </button>
-        <div class="art" :class="{ missing: !mine }">
-          <img
-            :key="`${species.id}-${shiny}`"
-            :src="artFailed ? spriteUrl(species.id, shiny) : artUrl(species.id, shiny)"
-            :alt="species.name"
-            @error="artFailed = true"
-          />
-        </div>
-        <div class="id">
-          <small class="muted"
-            >No. {{ species.base ?? species.id }}<template v-if="species.form"> · {{ species.form }}</template></small
+    <div class="frame">
+      <button
+        v-if="hasPrev || hasNext"
+        class="btn nav prev"
+        :disabled="!hasPrev"
+        aria-label="Previous"
+        title="Previous (←)"
+        @click="emit('step', -1)"
+      >
+        ‹
+      </button>
+      <button
+        v-if="hasPrev || hasNext"
+        class="btn nav next"
+        :disabled="!hasNext"
+        aria-label="Next"
+        title="Next (→)"
+        @click="emit('step', 1)"
+      >
+        ›
+      </button>
+      <section class="modal panel" role="dialog" :aria-label="species.name">
+        <header class="head" :style="{ background: `${glow}, var(--panel-2)` }">
+          <button
+            class="btn shiny-toggle"
+            :class="{ on: shiny }"
+            :aria-pressed="shiny"
+            :title="shiny ? 'Showing shiny: click for normal' : 'Showing normal: click for shiny'"
+            @click="shiny = !shiny"
           >
-          <h2 ref="nameEl" :title="species.name" :style="{ fontSize: `${nameSize}px` }">
-            <span v-if="shiny" class="gold">✦</span> {{ species.name }}
-            <span v-if="mine?.rank" class="rank">{{ roman(mine.rank) }}</span>
-          </h2>
-          <div class="tags">
-            <TypeChip v-for="t in species.types" :key="t" :type="t" />
-            <span class="tag" :style="{ '--c': tier?.color }">{{ tier?.label }}</span>
-            <span class="tag" :style="{ '--c': region.color }">{{ region.name }}</span>
-            <span v-if="legendTag && legendTag !== tier?.label" class="tag" style="--c: #f5c518">{{ legendTag }}</span>
+            ✦
+          </button>
+          <div class="art" :class="{ missing: !mine }">
+            <img
+              :key="`${species.id}-${shiny}`"
+              :src="artFailed ? spriteUrl(species.id, shiny) : artUrl(species.id, shiny)"
+              :alt="species.name"
+              @error="artFailed = true"
+            />
           </div>
-        </div>
-        <FamilyTree class="fam" :species-id="species.id" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event, shiny)" />
-        <button class="btn close" aria-label="Close" @click="emit('close')">✕</button>
-      </header>
+          <div class="id">
+            <small class="muted"
+              >No. {{ species.base ?? species.id }}<template v-if="species.form"> · {{ species.form }}</template></small
+            >
+            <h2 ref="nameEl" :title="species.name" :style="{ fontSize: `${nameSize}px` }">
+              <span v-if="shiny" class="gold">✦</span> {{ species.name }}
+              <span v-if="mine?.rank" class="rank">{{ roman(mine.rank) }}</span>
+            </h2>
+            <div class="tags">
+              <TypeChip v-for="t in species.types" :key="t" :type="t" />
+              <span class="tag" :style="{ '--c': tier?.color }">{{ tier?.label }}</span>
+              <span class="tag" :style="{ '--c': region.color }">{{ region.name }}</span>
+              <span v-if="legendTag && legendTag !== tier?.label" class="tag" style="--c: #f5c518">{{ legendTag }}</span>
+            </div>
+          </div>
+          <FamilyTree class="fam" :species-id="species.id" :shiny="shiny" :is-owned="isOwned" @open="emit('open', $event, shiny)" />
+          <button class="btn close" aria-label="Close" @click="emit('close')">✕</button>
+        </header>
 
-      <div class="body">
-        <div class="col">
-          <h3 class="sthead">
-            Stats
-            <span class="seg mini">
-              <button class="btn" :class="{ on: !showMine }" title="Lv100, rank 0" @click="statMode = 'base'">Base</button>
-              <button
-                class="btn"
-                :class="{ on: showMine }"
-                :disabled="!mineCtx"
-                :title="
-                  mineCtx ? 'Your copy: its level, rank, shiny bonus and taste' : `You don't own this one${shiny ? ' as a shiny' : ''}`
-                "
-                @click="statMode = 'mine'"
+        <div class="body">
+          <div class="col">
+            <h3 class="sthead">
+              Stats
+              <span class="seg mini">
+                <button class="btn" :class="{ on: !showMine }" title="Lv100, rank 0" @click="statMode = 'base'">Base</button>
+                <button
+                  class="btn"
+                  :class="{ on: showMine }"
+                  :disabled="!mineCtx"
+                  :title="
+                    mineCtx ? 'Your copy: its level, rank, shiny bonus and taste' : `You don't own this one${shiny ? ' as a shiny' : ''}`
+                  "
+                  @click="statMode = 'mine'"
+                >
+                  Yours
+                </button>
+              </span>
+              <small class="muted">{{ viewLine }}</small>
+            </h3>
+            <div class="statbars" :style="{ '--nw': `${((40 / track) * 100).toFixed(2)}cqw` }">
+              <template v-for="r in statRows" :key="r.k">
+                <span class="lbl">{{ STAT_LABELS[r.k] }}</span>
+                <b class="muted">{{ base[r.k] }}</b>
+                <div class="bar">
+                  <i v-if="viewCtx.rank" class="lim" :style="{ left: `${pct(TRACK)}%` }" />
+                  <i v-for="(s, i) in r.segs" :key="i" :class="s.cls" :style="s.style" />
+                </div>
+                <span class="num" :class="{ 'shiny-up': viewCtx.shinyBonus }"
+                  >{{ r.value
+                  }}<small v-if="r.rankGain" class="rk-gain" :title="`Rank ${roman(viewCtx.rank)}: +${r.rankGain}`">+{{ r.rankGain }}</small
+                  ><small
+                    v-if="r.tasteGain"
+                    class="gt"
+                    :class="r.tasteGain > 0 ? 'up' : 'dn'"
+                    :title="`Taste: ${r.tasteGain > 0 ? '+' : '−'}${Math.abs(r.tasteGain)}`"
+                    >{{ r.tasteGain > 0 ? '+' : '−' }}{{ Math.abs(r.tasteGain) }}</small
+                  ></span
+                >
+              </template>
+            </div>
+            <p class="muted bst">
+              Total {{ species.bst }}
+              <span class="legend"
+                ><template v-if="viewCtx.shinyBonus"><i class="lg shiny" /> shiny</template
+                ><template v-if="viewCtx.rank"><i class="lg rk" /> rank</template
+                ><template v-if="statRows.some((r) => r.tasteGain > 0)"><i class="lg gt-up" /> taste +</template
+                ><template v-if="statRows.some((r) => r.tasteGain < 0)"><i class="lg gt-dn" /> taste −</template></span
               >
-                Yours
-              </button>
-            </span>
-            <small class="muted">{{ viewLine }}</small>
-          </h3>
-          <div class="statbars" :style="{ '--nw': `${((40 / track) * 100).toFixed(2)}cqw` }">
-            <template v-for="r in statRows" :key="r.k">
-              <span class="lbl">{{ STAT_LABELS[r.k] }}</span>
-              <b class="muted">{{ base[r.k] }}</b>
-              <div class="bar">
-                <i v-if="viewCtx.rank" class="lim" :style="{ left: `${pct(TRACK)}%` }" />
-                <i v-for="(s, i) in r.segs" :key="i" :class="s.cls" :style="s.style" />
-              </div>
-              <span class="num" :class="{ 'shiny-up': viewCtx.shinyBonus }"
-                >{{ r.value
-                }}<small v-if="r.rankGain" class="rk-gain" :title="`Rank ${roman(viewCtx.rank)}: +${r.rankGain}`">+{{ r.rankGain }}</small
-                ><small
-                  v-if="r.tasteGain"
-                  class="gt"
-                  :class="r.tasteGain > 0 ? 'up' : 'dn'"
-                  :title="`Taste: ${r.tasteGain > 0 ? '+' : '−'}${Math.abs(r.tasteGain)}`"
-                  >{{ r.tasteGain > 0 ? '+' : '−' }}{{ Math.abs(r.tasteGain) }}</small
+            </p>
+
+            <h3>Taste</h3>
+            <p v-if="!mine" class="muted tline">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
+            <p v-else-if="!myTaste" class="tline">
+              Not set yet (<b>???</b> in the game).
+              <span class="muted">A rainbow block draws one: a stat hated at −20%, one liked at +10%.</span>
+            </p>
+            <template v-else>
+              <p class="tline">
+                Hates <b class="bad">{{ STAT_LABELS[myTaste.h] }}</b> −20%
+                <span class="muted">· {{ myTaste.hFrom }} → {{ myTaste.hTo }}</span>
+              </p>
+              <p v-for="l in myTaste.likes" :key="l.k" class="tline">
+                Likes <b class="good">{{ STAT_LABELS[l.k] }}</b> {{ pctStr(l.eff) }}
+                <span class="muted"
+                  >· {{ l.from }} → {{ l.to }} · <span class="hint" :title="levelHint">Lv {{ l.lv.toFixed(1) }}/{{ TASTE_MAX }}</span
+                  ><template v-if="l.blocks">
+                    · {{ l.blocks
+                    }}<img class="blk" :src="itemUrl(`taste-${FLAVOR[l.k]}`)" :alt="FLAVOR[l.k]" :title="`${FLAVOR[l.k]} blocks`" />to
+                    +20%</template
+                  ><template v-else> · full</template></span
+                >
+              </p>
+            </template>
+            <p class="tline">
+              <span class="hint" :title="planHint">Best</span>: likes <b class="good">{{ STAT_LABELS[tastePlan.like] }}</b>, hates
+              <b class="bad">{{ STAT_LABELS[tastePlan.hate] }}</b>
+              <span class="muted"
+                >· {{ tastePlan.label }} {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b><template
+                  v-if="tastePlan.current != null"
+                >
+                  · now {{ Math.round(tastePlan.current) }}</template
                 ></span
               >
-            </template>
-          </div>
-          <p class="muted bst">
-            Total {{ species.bst }}
-            <span class="legend"
-              ><template v-if="viewCtx.shinyBonus"><i class="lg shiny" /> shiny</template
-              ><template v-if="viewCtx.rank"><i class="lg rk" /> rank</template
-              ><template v-if="statRows.some((r) => r.tasteGain > 0)"><i class="lg gt-up" /> taste +</template
-              ><template v-if="statRows.some((r) => r.tasteGain < 0)"><i class="lg gt-dn" /> taste −</template></span
-            >
-          </p>
-
-          <h3>Taste</h3>
-          <p v-if="!mine" class="muted tline">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
-          <p v-else-if="!myTaste" class="tline">
-            Not set yet (<b>???</b> in the game).
-            <span class="muted">A rainbow block draws one: a stat hated at −20%, one liked at +10%.</span>
-          </p>
-          <template v-else>
-            <p class="tline">
-              Hates <b class="bad">{{ STAT_LABELS[myTaste.h] }}</b> −20%
-              <span class="muted">· {{ myTaste.hFrom }} → {{ myTaste.hTo }}</span>
             </p>
-            <p v-for="l in myTaste.likes" :key="l.k" class="tline">
-              Likes <b class="good">{{ STAT_LABELS[l.k] }}</b> {{ pctStr(l.eff) }}
-              <span class="muted"
-                >· {{ l.from }} → {{ l.to }} · <span class="hint" :title="levelHint">Lv {{ l.lv.toFixed(1) }}/{{ TASTE_MAX }}</span
-                ><template v-if="l.blocks">
-                  · {{ l.blocks
-                  }}<img class="blk" :src="itemUrl(`taste-${FLAVOR[l.k]}`)" :alt="FLAVOR[l.k]" :title="`${FLAVOR[l.k]} blocks`" />to
-                  +20%</template
-                ><template v-else> · full</template></span
-              >
-            </p>
-          </template>
-          <p class="tline">
-            <span class="hint" :title="planHint">Best</span>: likes <b class="good">{{ STAT_LABELS[tastePlan.like] }}</b>, hates
-            <b class="bad">{{ STAT_LABELS[tastePlan.hate] }}</b>
-            <span class="muted"
-              >· {{ tastePlan.label }} {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b><template
-                v-if="tastePlan.current != null"
-              >
-                · now {{ Math.round(tastePlan.current) }}</template
-              ></span
-            >
-          </p>
-          <p class="tline small">
-            <span class="muted">+20%</span>
-            <span v-for="x in tastePlan.likes" :key="x.k" class="opt"
-              >{{ STAT_LABELS[x.k] }} {{ x.delta >= 0 ? '+' : '' }}{{ x.delta.toFixed(1) }}</span
-            >
-            <span class="muted sep">−20%</span>
-            <span
-              v-for="x in tastePlan.hates"
-              :key="x.k"
-              class="opt"
-              :class="{ hint: x.k === 'spe' }"
-              :title="x.k === 'spe' ? speHint : undefined"
-              >{{ STAT_LABELS[x.k] }} {{ x.delta.toFixed(1) }}</span
-            >
-          </p>
 
-          <h3>
-            Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="mine"> · yours</template></small>
-          </h3>
-          <div class="moves scroll">
-            <div class="mvrow mhead muted"><span>Lv</span><span>Move</span><span>Pow</span><span>Acc</span><span>Cat</span></div>
-            <div
-              v-for="x in moves"
-              :key="x.k"
-              class="mvrow"
-              :class="{ main: x.k === mainMove, yours: mine && x.k === myMove, locked: mine && x.lv > mine.level }"
-            >
-              <span class="muted">{{ x.lv || '–' }}</span>
-              <span class="mvname"
-                ><TypeChip :type="x.m.type" /><span>{{ x.m.name }}</span
-                ><span v-if="x.m.fx" class="fx" :title="`${x.m.fx[1]}% ${FX_NAMES[x.m.fx[0]] ?? x.m.fx[0]}`">{{
-                  FX_TAGS[x.m.fx[0]] ?? x.m.fx[0]
-                }}</span
-                ><span v-if="x.k === mainMove" class="mtag">Main</span
-                ><span v-if="mine && x.k === myMove && myMove !== mainMove" class="mtag yours">Yours</span></span
+            <h3>
+              Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="mine"> · yours</template></small>
+            </h3>
+            <div class="moves scroll">
+              <div class="mvrow mhead muted"><span>Lv</span><span>Move</span><span>Pow</span><span>Acc</span><span>Cat</span></div>
+              <div
+                v-for="x in moves"
+                :key="x.k"
+                class="mvrow"
+                :class="{ main: x.k === mainMove, yours: mine && x.k === myMove, locked: mine && x.lv > mine.level }"
               >
-              <span>{{ x.m.power || '–' }}</span>
-              <span>{{ x.m.acc }}%</span>
-              <span class="muted">{{ x.m.cat === 'phys' ? 'Phys' : x.m.cat === 'spec' ? 'Spec' : 'Stat' }}</span>
+                <span class="muted">{{ x.lv || '–' }}</span>
+                <span class="mvname"
+                  ><TypeChip :type="x.m.type" /><span>{{ x.m.name }}</span
+                  ><span v-if="x.m.fx" class="fx" :title="`${x.m.fx[1]}% ${FX_NAMES[x.m.fx[0]] ?? x.m.fx[0]}`">{{
+                    FX_TAGS[x.m.fx[0]] ?? x.m.fx[0]
+                  }}</span
+                  ><span v-if="x.k === mainMove" class="mtag">Main</span
+                  ><span v-if="mine && x.k === myMove && myMove !== mainMove" class="mtag yours">Yours</span></span
+                >
+                <span>{{ x.m.power || '–' }}</span>
+                <span>{{ x.m.acc }}%</span>
+                <span class="muted">{{ x.m.cat === 'phys' ? 'Phys' : x.m.cat === 'spec' ? 'Spec' : 'Stat' }}</span>
+              </div>
+              <p v-if="!moves.length" class="muted">None</p>
             </div>
-            <p v-if="!moves.length" class="muted">None</p>
+          </div>
+
+          <div class="col">
+            <h3>Grades <small class="muted">species · yours · move</small></h3>
+            <div class="scroll">
+              <div v-for="g in groups" :key="g.label" class="grp">
+                <h4>
+                  {{ g.label }}
+                  <button
+                    v-if="g.key !== 'general'"
+                    class="sortbtn"
+                    :class="{ on: g.sorted }"
+                    :title="g.sorted ? 'Sorted by grade, best first. Click for the game order.' : 'Sort by grade, best first'"
+                    @click="toggleSort(g.key)"
+                  >
+                    {{ g.sorted ? 'Grade ↓' : 'Sort' }}
+                  </button>
+                </h4>
+                <div class="rows">
+                  <button
+                    v-for="x in g.rows"
+                    :key="x.matchup.key"
+                    class="mrow"
+                    :class="{ on: x.matchup.key === selected }"
+                    @click="selected = x.matchup.key"
+                  >
+                    <span class="mname">{{ x.matchup.label }}</span>
+                    <span class="g" :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
+                    <span class="g mine">{{ x.mine ? Math.round(x.mine.grade) : '–' }}</span>
+                    <span class="mv muted">{{ move(x.detail.bestMove)?.name ?? '–' }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col">
+            <h3>{{ sel.matchup.label }} <small class="muted hint" :title="foesHint">per opponent</small></h3>
+            <div v-if="duels" class="foes scroll">
+              <div class="drow fhead muted"><span>Opponent</span><span>Your move</span><span>KO in</span><span>Faints in</span></div>
+              <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.die ?? 0) < (f.kill ?? 0) }">
+                <span class="dfoe"
+                  ><img :src="spriteUrl(f.foeId!)" alt="" /><span>{{ spName(f.foeId!) }}</span
+                  ><b v-if="f.guard" class="gbadge">Guard</b></span
+                >
+                <span>{{ move(f.move)?.name ?? '–' }}</span>
+                <span>{{ f.kill! >= 1000 ? '∞' : f.kill!.toFixed(1) }}</span>
+                <span>{{ f.die! >= 1000 ? '∞' : f.die!.toFixed(1) }}</span>
+              </div>
+            </div>
+            <div v-else class="foes scroll">
+              <div class="frow fhead muted"><span>Opponent</span><span>Move</span><span>×</span><span>Hit</span><span>Lasts</span></div>
+              <div v-for="(f, i) in (sel.mine ?? sel).detail.perFoe" :key="i" class="frow">
+                <span class="ftypes"><TypeChip v-for="t in f.foe" :key="t" :type="t" /></span>
+                <span>{{ move(f.move)?.name ?? '–' }}</span>
+                <span>{{ f.move ? effectiveness(d.typeChart, move(f.move)!.type, f.foe) : 0 }}</span>
+                <span>{{ fmt((f.hit ?? 0) / 100) }}</span>
+                <span>{{ (f.bulk ?? 0).toFixed(1) }}</span>
+              </div>
+            </div>
+
+            <h3 class="where-head">
+              Where to find it <small v-if="where.best != null" class="muted">up to {{ where.best }}%</small>
+            </h3>
+            <div class="where scroll">
+              <section v-for="g in where.groups" :key="g.region ?? 'any'" class="wgrp">
+                <div v-if="g.region" class="wreg" :style="{ '--c': regionOf(g.region).color }">
+                  <b>{{ regionOf(g.region).name }}</b>
+                  <small v-if="g.max != null && g.spots.filter((s) => s.kind === 'wild').length > 1" class="muted"
+                    >up to {{ g.max }}%</small
+                  >
+                </div>
+                <div v-for="(s, i) in g.spots" :key="i" class="wspot">
+                  <button v-if="s.from != null" class="wfrom" :title="`Open ${spName(s.from)}`" @click="emit('open', s.from, shiny)">
+                    <img :src="spriteUrl(s.from, shiny)" alt="" />
+                  </button>
+                  <span v-else class="wkind">{{ KIND_ICONS[s.kind] }}</span>
+                  <div class="wtxt">
+                    <b>{{ s.title }}</b>
+                    <small v-if="s.sub || s.notes.length" class="muted">{{ [s.sub, ...s.notes].filter(Boolean).join(' · ') }}</small>
+                  </div>
+                  <small class="wpct"
+                    ><template v-if="s.lv">Lv. {{ Array.isArray(s.lv) ? s.lv.join('–') : s.lv }}</template
+                    ><template v-if="s.lv && s.pct != null"> · </template
+                    ><template v-if="s.pct != null">{{ s.kind === 'wild' ? 'up to ' : '' }}{{ s.pct }}%</template></small
+                  >
+                </div>
+              </section>
+              <p v-if="!where.groups.length" class="muted">No known way to get it.</p>
+            </div>
           </div>
         </div>
-
-        <div class="col">
-          <h3>Grades <small class="muted">species · yours · move</small></h3>
-          <div v-for="g in groups" :key="g.label" class="grp" :class="{ fill: g.key === 'bloc' }">
-            <h4>
-              {{ g.label }}
-              <button
-                v-if="g.key !== 'general'"
-                class="sortbtn"
-                :class="{ on: g.sorted }"
-                :title="g.sorted ? 'Sorted by grade, best first. Click for the game order.' : 'Sort by grade, best first'"
-                @click="toggleSort(g.key)"
-              >
-                {{ g.sorted ? 'Grade ↓' : 'Sort' }}
-              </button>
-            </h4>
-            <div class="rows" :class="{ scroll: g.key === 'bloc' }">
-              <button
-                v-for="x in g.rows"
-                :key="x.matchup.key"
-                class="mrow"
-                :class="{ on: x.matchup.key === selected }"
-                @click="selected = x.matchup.key"
-              >
-                <span class="mname">{{ x.matchup.label }}</span>
-                <span class="g" :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
-                <span class="g mine">{{ x.mine ? Math.round(x.mine.grade) : '–' }}</span>
-                <span class="mv muted">{{ move(x.detail.bestMove)?.name ?? '–' }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="col">
-          <h3>{{ sel.matchup.label }} <small class="muted">per opponent</small></h3>
-          <div v-if="duels" class="foes scroll">
-            <div class="drow fhead muted"><span>Opponent</span><span>Your move</span><span>KO in</span><span>Faints in</span></div>
-            <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.die ?? 0) < (f.kill ?? 0) }">
-              <span class="dfoe"
-                ><img :src="spriteUrl(f.foeId!)" alt="" /><span>{{ spName(f.foeId!) }}</span
-                ><b v-if="f.guard" class="gbadge">Guard</b></span
-              >
-              <span>{{ move(f.move)?.name ?? '–' }}</span>
-              <span>{{ f.kill! >= 1000 ? '∞' : f.kill!.toFixed(1) }}</span>
-              <span>{{ f.die! >= 1000 ? '∞' : f.die!.toFixed(1) }}</span>
-            </div>
-          </div>
-          <div v-else class="foes scroll">
-            <div class="frow fhead muted"><span>Opponent</span><span>Move</span><span>×</span><span>Hit</span><span>Lasts</span></div>
-            <div v-for="(f, i) in (sel.mine ?? sel).detail.perFoe" :key="i" class="frow">
-              <span class="ftypes"><TypeChip v-for="t in f.foe" :key="t" :type="t" /></span>
-              <span>{{ move(f.move)?.name ?? '–' }}</span>
-              <span>{{ f.move ? effectiveness(d.typeChart, move(f.move)!.type, f.foe) : 0 }}</span>
-              <span>{{ fmt((f.hit ?? 0) / 100) }}</span>
-              <span>{{ (f.bulk ?? 0).toFixed(1) }}</span>
-            </div>
-          </div>
-          <p v-if="duels" class="muted note">
-            {{ sel.mine ? 'Your copy' : 'Lv100, rank 0' }} at floor {{ sel.matchup.floor }}: every guard, then the 10 hardest wild foes.
-            Rounds needed to KO each other from full HP, statuses included (both sides' status moves and status effects, expected value);
-            red when the foe KOs first.
-          </p>
-          <p v-else class="muted note">
-            {{ sel.mine ? 'Your copy.' : 'Lv100, rank 0.' }} Hit: expected damage value of the move the game picks against that opponent.
-            Lasts: how many of its strongest attacks it takes (relative).
-          </p>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -546,11 +609,32 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   padding: 24px;
   background: rgba(8, 10, 18, 0.72);
 }
+.frame {
+  position: relative;
+  width: min(1240px, 100% - 112px);
+  height: min(900px, calc(100vh - 48px));
+}
+/* Prev / next in the list, outside the card like the game's dex arrows. */
+.nav {
+  position: absolute;
+  top: calc(50% - 40px);
+  width: 44px;
+  height: 80px;
+  padding: 0;
+  font-size: 34px;
+  line-height: 1;
+}
+.nav.prev {
+  left: -58px;
+}
+.nav.next {
+  right: -58px;
+}
 .modal {
   display: flex;
   flex-direction: column;
-  width: min(1240px, 100%);
-  height: min(900px, calc(100vh - 48px));
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   box-shadow: 0 8px 0 rgba(0, 0, 0, 0.5);
 }
@@ -634,6 +718,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   color: var(--muted);
 }
 .shiny-toggle.on {
+  background: var(--panel-3);
   color: var(--yellow);
   border-color: var(--yellow);
 }
@@ -664,15 +749,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey));
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding-right: 2px;
-}
-.grp {
-  flex: none;
-}
-.grp.fill {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 h4 {
   display: flex;
@@ -718,6 +794,7 @@ h4 {
 }
 .seg.mini .btn {
   padding: 0 8px;
+  height: 24px;
   font-size: var(--fs-micro);
   line-height: 20px;
 }
@@ -726,7 +803,8 @@ h4 {
   --gold: var(--yellow);
   display: grid;
   grid-template-columns: 34px 30px 1fr minmax(84px, auto);
-  gap: 4px 8px;
+  gap: 5px 8px;
+  line-height: 20px;
   align-items: center;
 }
 .statbars .lbl {
@@ -738,7 +816,7 @@ h4 {
 .statbars .bar {
   position: relative;
   container-type: inline-size;
-  height: 12px;
+  height: 10px;
   background: var(--line);
   border-radius: var(--r-xs);
   overflow: hidden;
@@ -1042,9 +1120,63 @@ h4 {
   gap: 3px;
   flex-wrap: wrap;
 }
-.note {
-  font-size: var(--fs-caption);
-  line-height: 1.25;
+/* Where to find it, like the game's dex card: by region, then each chapter or way. */
+.where-head {
+  margin-top: 14px;
+}
+.where {
+  flex: 0 1 auto;
+  max-height: 42%;
+}
+.wgrp + .wgrp {
+  margin-top: 8px;
+}
+.wreg {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 2px 8px;
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) 12%, var(--panel-2));
+  border-radius: var(--r-xs);
+}
+.wspot {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 4px 3px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.wkind {
+  text-align: center;
+}
+.wfrom {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.wfrom img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.wtxt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.wtxt b {
+  font-weight: 400;
+}
+.wpct {
+  text-align: right;
+  white-space: nowrap;
 }
 @media (max-width: 1000px) {
   .modal {
@@ -1062,8 +1194,7 @@ h4 {
     grid-template-columns: 1fr;
     grid-template-rows: none;
   }
-  .scroll,
-  .grp.fill {
+  .scroll {
     flex: none;
     overflow: visible;
   }

@@ -211,6 +211,12 @@ const openSpecies = (id: number) => {
   const r = rowById.value.get(id);
   if (r) opened.value = r;
 };
+/** Where the open card sits in the list as shown (filters and sort), for its prev / next arrows. */
+const openedAt = computed(() => (opened.value ? list.value.findIndex((r) => r.species.id === opened.value!.species.id) : -1));
+const step = (dir: -1 | 1) => {
+  const r = list.value[openedAt.value + dir];
+  if (openedAt.value >= 0 && r) opened.value = r;
+};
 
 // Close the filter panel on outside click.
 const filterBox = ref<HTMLElement | null>(null);
@@ -436,8 +442,11 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
     :bonus="bonus"
     :matchup-key="matchupKey"
     :is-owned="save ? isOwned : undefined"
+    :has-prev="openedAt > 0"
+    :has-next="openedAt >= 0 && openedAt < list.length - 1"
     @open="openSpecies"
     @close="opened = null"
+    @step="step"
   />
 </template>
 
