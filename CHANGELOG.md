@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.23, build `app.221fb9ce33`
+
+### Changed
+
+- Shiny Raid: a shiny you already own keeps its full value when its line has a Mega you don't have as a shiny yet (Gardevoir, Gallade, Alakazam…). Its card shows "Mega ✦".
+
+### Fixed
+
+- Shiny Raid: a game tab left open past midnight no longer passes yesterday's boss off as today's. The extension only reads home tiles drawn today (raid, Candy Factory and Pokéblock alike), and a pasted lane overrides a boss read that contradicts it.
+
 ## [0.3.10] - 2026-12-11
 
 **Game:** v0.6.23, build `app.221fb9ce33`
