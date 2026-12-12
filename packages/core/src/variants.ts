@@ -52,6 +52,7 @@ export function variantFamilies(game: GameData, save: RawSave, now: number): Var
   const viv = game.hunt?.vivillon;
   const myZone = vivillonZone(game, save);
   const pct = (n: number) => `${Math.round(n * 100)}%`;
+  const plates = (save as { under?: { plates?: Record<string, number> } }).under?.plates ?? {};
 
   const rulesOf = (s: Species, base: Species): { rules: string[]; tradeOnly?: boolean } => {
     const rules: string[] = [];
@@ -62,7 +63,18 @@ export function variantFamilies(game: GameData, save: RawSave, now: number): Var
       rules.push(
         `Hatch a ${base.name} egg while the Day Care's weather is ${r.weather.map((w) => game.hunt?.weathers[w]?.name ?? w).join(' or ')}`,
       );
-    if (r?.plate) rules.push(`Own the ${r.plate[0].toUpperCase() + r.plate.slice(1)} Plate (Underground)`);
+    if (s.id === 493 && game.rules.worldBoss)
+      rules.push(
+        `Weekly World Boss: help break its shield, then ${pct(game.rules.worldBoss.catch)} per Ball for ${game.rules.worldBoss.captureH} h (Legendary Bosses → World Boss)`,
+      );
+    if (r?.plate) {
+      const P = `${r.plate[0].toUpperCase() + r.plate.slice(1)} Plate`;
+      const held = (plates[r.plate] ?? 0) > 0;
+      rules.push(
+        `Catch Arceus in the weekly World Boss, then give it the ${P}: only a Normal Arceus takes one, the plate is used up, so each form needs its own Arceus`,
+        held ? `${P}: in your bag` : `${P}: not in your bag. Dig it in the Underground (×4 in a bay of the ${r.plate} theme)`,
+      );
+    }
     if (r?.drive) rules.push(`Needs the ${game.itemNames[r.drive] ?? r.drive}`);
     if (r?.season) rules.push(`Wild ${base.name} take this form in ${r.season}`);
     if (s.unique) rules.push('Event Pokémon handed out by the developer');
@@ -76,10 +88,13 @@ export function variantFamilies(game: GameData, save: RawSave, now: number): Var
       if (z) {
         const tier = z.tiers.findIndex((t) => t.includes(s.id));
         const share = viv.odds[tier] / z.tiers[tier].length;
-        if (z.key === myZone) rules.push(`Your time-zone region (${ZONE[z.key] ?? z.key}): ${pct(share)} of the Vivillon you get`);
+        if (z.key === myZone)
+          rules.push(
+            `Evolve a Spewpa (or catch or hatch Vivillon): your time-zone region (${ZONE[z.key] ?? z.key}) gives this pattern ${pct(share)} of the time`,
+          );
         else {
           rules.push(
-            `Pattern of ${ZONE[z.key] ?? z.key} (time-zone region): trade for it. Your region follows your device's time zone; a move counts after ${viv.days} days`,
+            `Trade only: a pattern of the ${ZONE[z.key] ?? z.key} time-zone region, not yours (your region follows your device's time zone; a move counts after ${viv.days} days)`,
           );
           tradeOnly = true;
         }
@@ -91,7 +106,7 @@ export function variantFamilies(game: GameData, save: RawSave, now: number): Var
           .filter(([, id]) => id === s.id)
           .map(([dis]) => `likes ${STAT[like] ?? like}, dislikes ${STAT[dis] ?? dis}`),
       );
-      if (combos.length) rules.push(`Trim follows its tastes: ${combos.join(' or ')}`);
+      if (combos.length) rules.push(`Taste combination: a Furfrou that ${combos.join(' or one that ')} gets this trim`);
     }
     return { rules, ...(tradeOnly ? { tradeOnly } : {}) };
   };

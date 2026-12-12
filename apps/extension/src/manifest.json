@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Catchalytics for Poke'Catch",
   "short_name": "Catchalytics",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Unofficial and read-only: hands your Poke'Catch save to the Catchalytics dashboard in the same browser.",
   "homepage_url": "https://github.com/nerfedatt/catchalytics",
   "permissions": ["storage"],

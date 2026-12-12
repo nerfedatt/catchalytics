@@ -16,6 +16,7 @@ import type {
   HuntStatic,
   FormRule,
   VivillonZones,
+  WorldBossRules,
   ItemWhere,
   MegaPlace,
   MegaRaid,
@@ -784,6 +785,30 @@ function itemSources(STORY: Loose): Record<string, ItemWhere> {
   return out;
 }
 
+/** The World Boss (CONFIG.WORLDBOSS) and the team rules its auto team follows (one Mega, one per single-form family, TEAM_APART). */
+function worldBossRules(): WorldBossRules {
+  const W = CONFIG.WORLDBOSS;
+  const singles = [...new Set(((FORMS?.LIST ?? []) as Loose[]).filter((z) => z.single).map((z) => z.base as number))];
+  return {
+    shieldDays: W.SHIELD_DAYS,
+    captureH: W.CAPTURE_H,
+    perDay: W.PER_DAY,
+    team: W.TEAM,
+    runS: W.RUN_S,
+    ref: W.REF,
+    runExp: W.RUN_EXP,
+    minS: W.MIN_S,
+    maxS: W.MAX_S,
+    dps: W.DPS,
+    spread: W.SPREAD,
+    unlock: W.UNLOCK,
+    catch: W.CATCH,
+    shinyStat: CONFIG.SHINY_STAT_BONUS,
+    apart: CONFIG.TEAM_APART ?? [],
+    singles,
+  };
+}
+
 /** Shiny Raid bosses that come as special forms (the Raids module's `{666:[66604,66613]}`: Fancy and Poké Ball Vivillon). */
 function raidForms(): Record<string, number[]> {
   const at = src.indexOf('a.Raids=function()');
@@ -856,6 +881,7 @@ const slim: GameData = {
   itemNames: EN.items ?? {},
   megaStones: Object.fromEntries((take('MEGA_GEMS') as Loose[]).map((g) => [g.key, Math.floor((g.mega - 70000) / 10)])),
   rules: {
+    ...(CONFIG.WORLDBOSS ? { worldBoss: worldBossRules() } : {}),
     rankStat: CONFIG.UNDERGROUND.RANK_STAT,
     rankMax: CONFIG.UNDERGROUND.RANK_MAX,
     shinyDexMax: CONFIG.SHINY_DEX?.MAX ?? 0.1,

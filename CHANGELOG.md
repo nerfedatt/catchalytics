@@ -6,6 +6,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- Legendary Bosses: the weekly World Boss (Arceus) is a Boss dropdown option. It shows the edition's phase (shield up, shield down to catch, caught, next edition) with countdowns, attacks left today and your damage; the day's attack teams with damage estimates (the game's formula and auto-team rules); and the 16 plates: which forms you own, which plates are in your bag, the Overall grade of each form and the next one to make.
+- Extension 0.2.1: reads the game's World Boss tile (phase, countdown, shield HP, damage boost), so the page knows when the community has broken the shield.
+
+### Changed
+
+- AFK Guide → Variants: Arceus forms say how to get them (World Boss, then a plate on a Normal Arceus, used up) and whether the plate is in your bag; Vivillon patterns say "evolve a Spewpa" for your time-zone region and "trade only" for the others; Furfrou trims name the taste combinations.
+
+### Fixed
+
+- AFK Guide: the region, view and berry pickers are the site's pixel dropdowns.
+- The site revalidates `game.json` on each load, so new data shows without a hard reload.
+
 ## [0.3.16] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

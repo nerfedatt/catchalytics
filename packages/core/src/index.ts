@@ -22,3 +22,4 @@ export * from './sky.ts';
 export * from './megastones.ts';
 export * from './shinyfarm.ts';
 export * from './variants.ts';
+export * from './worldboss.ts';
