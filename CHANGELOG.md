@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- Shiny Raid: a "Count what I own" toggle. Off, every boss is valued as if you owned nothing (base plus its line's Mega, no cut for shinies you have).
+
+### Changed
+
+- Shiny Raid: grades now match the Rankings page in shiny mode (Overall, Lv100, rank 0, +10% shiny bonus). They used to leave the shiny bonus out, so they read lower.
+
 ## [0.3.15] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

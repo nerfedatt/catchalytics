@@ -13,7 +13,7 @@ import {
   type Species,
 } from '@pokecatch/core';
 import { live } from './extension.ts';
-import { scaleFor, useUndergroundOptions } from './rankings.ts';
+import { GENERIC_SHINY_BONUS, scaleFor, speciesGrades, useUndergroundOptions } from './rankings.ts';
 import { gameDay } from './save.ts';
 import type { OwnedMon } from './sim.ts';
 
@@ -41,13 +41,17 @@ export interface BossValue {
   value: number;
 }
 
-/** Share of the value kept when the shiny, and every shiny Mega its line can reach, are already in your dex. */
+/** Share of the base value kept when you already own the shiny. */
 const OWNED_SHINY = 0.35;
 
 /** Today's lane: one boss per region, the same for every player (the game's Discord bot posts it at midnight Paris time). */
 export type Lane = Partial<Record<RegionKey, number>>;
 
 const LANE_KEY = 'catchalytics:raidLane';
+const CUT_KEY = 'catchalytics:raidOwnedCut';
+/** Whether what you already own lowers a boss's value (off: every boss valued as if you owned nothing). Kept in this browser. */
+const ownedCut = ref(localStorage.getItem(CUT_KEY) !== '0');
+watch(ownedCut, (v) => localStorage.setItem(CUT_KEY, v ? '1' : '0'));
 const fold = (s: string) =>
   s
     .normalize('NFD')
@@ -97,12 +101,10 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     const g = scaleFor(d, overall);
     const byId = new Map(d.species.map((s) => [s.id, s]));
     const shinies = save.value ? ownedSpecies(save.value).shiny : new Map();
-    const gradeOf = new Map<number, number>();
-    const grade = (s: Species) => {
-      let v = gradeOf.get(s.id);
-      if (v === undefined) gradeOf.set(s.id, (v = g(scoreIn(d, s, overall).score)));
-      return v;
-    };
+    // Bosses are shiny: grade them as the Rankings page does in shiny mode (Overall, Lv100, rank 0, +10% shiny bonus).
+    const listed = speciesGrades(d, overall, GENERIC_SHINY_BONUS);
+    const grade = (s: Species) =>
+      listed.get(s.id)?.grade ?? g(scoreIn(d, s, overall, { level: 100, rank: 0, shinyBonus: GENERIC_SHINY_BONUS }).score);
     // Best grade in the line from this species on (evolutions it can reach after the catch).
     const lineBest = (s: Species, seen = new Set<number>()): { potential: number; best: Species } => {
       let out = { potential: grade(s), best: s };
@@ -144,7 +146,9 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
         const newShiny = !shinies.has(id);
         const mega = megaOf(sp);
         const newMega = !!mega && !mega.owned;
-        const value = potential * (newShiny ? 1 : OWNED_SHINY) + (newMega ? mega.grade : 0);
+        const value = ownedCut.value
+          ? potential * (newShiny ? 1 : OWNED_SHINY) + (newMega ? mega.grade : 0)
+          : potential + (mega?.grade ?? 0);
         out.push({ id, sp, region: region as RegionKey, newShiny, newMega, potential, best, mega, value });
       }
     return out;
@@ -278,5 +282,5 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     return { keep: cur.value >= redraw, current: cur.value, redraw, better, others, known };
   });
 
-  return { values, valueOf, easeOf, regions, todayBoss, advice, muOf, lane, paste, laneValues, familyOf };
+  return { values, valueOf, easeOf, regions, todayBoss, advice, muOf, lane, paste, laneValues, familyOf, ownedCut };
 }
