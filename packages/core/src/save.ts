@@ -85,6 +85,8 @@ export interface RawSave {
      */
     slots?: { mons?: SaveMon[]; bay?: number; theme?: string; from?: number; start?: number; end?: number }[];
   };
+  /** Adventure: the chapter you're on, the furthest one open, and the one-off events already had (gifts, statics, quests). */
+  adv?: { chapter?: number; unlocked?: number; gifts?: Record<string, boolean>; loops?: string[] };
 }
 
 export interface Owned {

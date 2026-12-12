@@ -7,7 +7,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeTiers, type DexEntry } from '../../../packages/core/src/rarity.ts';
 import { regionOf } from '../../../packages/core/src/regions.ts';
-import type { GameData, Move, RawSpecies } from '../../../packages/core/src/types.ts';
+import type {
+  GameData,
+  HuntChapter,
+  HuntData,
+  HuntRoute,
+  HuntSpawn,
+  HuntStatic,
+  MegaRaid,
+  Move,
+  RawSpecies,
+  RegionKey,
+} from '../../../packages/core/src/types.ts';
 import { accuracyOf, buildLearnsets, evalLiteral, evalLoose, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
 
 const ORIGIN = 'https://pokecatch-online.app';
@@ -230,6 +241,32 @@ const forms = added.map((p) => {
   };
 });
 
+/** A legend zone's unlock condition in words, from the game's own texts; kinds we can't word are left out. */
+function unlockOf(c: Loose | undefined): string | undefined {
+  // Conditions bound to the module's locals come back as stubs (functions): skip them.
+  if (!c || typeof c.kind !== 'string') return undefined;
+  const typeNames = (ts: string[]) => ts.map((t) => cap(t)).join(' and ');
+  const parts: (string | undefined)[] =
+    c.kind === 'all'
+      ? (c.list as Loose[]).map(unlockOf)
+      : typeof c.text === 'string'
+        ? [
+            (UI[c.text] ?? c.text)
+              .replace('{n}', typeof c.need === 'number' ? c.need.toLocaleString('en-US') : '')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          ]
+        : c.kind === 'league'
+          ? [`Win the ${cap(c.region)} League`]
+          : c.kind === 'types'
+            ? [`Catch every ${typeNames(c.types)} Pokémon (No. ${c.dex[0]}–${c.dex[1]})`]
+            : c.kind === 'type'
+              ? [`Catch every ${cap(c.type)} Pokémon`]
+              : [];
+  const out = parts.filter(Boolean).join(' · ');
+  return out || undefined;
+}
+
 function legendRules(): NonNullable<GameData['rules']['legend']> {
   const ret = literalAfter(src, 'a.LegendZones=');
   const name = (key: string) => new RegExp(`[{,]${key}:([\\w$]+)`).exec(ret)?.[1];
@@ -268,6 +305,8 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       bg: z.bg,
       ...(z.when ? { when: z.when } : {}),
       ...(z.moon ? { moon: z.moon } : {}),
+      ...(z.at ? { at: UI[z.at] ?? z.at } : {}),
+      ...(unlockOf(z.cond) ? { unlock: unlockOf(z.cond) } : {}),
       ...(z.roam ? { roam: true } : {}),
       ...(z.noElite ? { noElite: true } : {}),
       ...(z.elite ? { elite: z.elite } : {}),
@@ -430,10 +469,172 @@ function raidRules() {
     pools,
   };
 }
+/**
+ * Where each Pokémon lives, for the AFK Guide's hunt list: every chapter's wild routes (HABITATS, keyed like the game's
+ * `J`: "name|area+area"), as a % per weather or time condition (the game's `Qa`: a condition overrides base weights),
+ * plus statics, gifts and eggs. Daily spots are listed with every zone they can pick: which one is today's is a draw we
+ * never compute.
+ */
+function huntData(): HuntData {
+  const STORY: Loose = evalLoose(literalAfter(src, 'a.STORY='));
+  const SCENES: Loose = evalLoose(literalAfter(src, 'a.SCENES=') + '()');
+  /** The game's `indoorNode`: no time of day or weather there. (Its area-name test is left to the scenes.) */
+  const isIndoor = (s: Loose): boolean => {
+    if (typeof s.indoor === 'boolean') return s.indoor;
+    const scene = SCENES.resolve(s);
+    return scene ? !!scene.indoor : /^(cave|gym|pokecenter)/.test(s.bg || '');
+  };
+  const HAB: Record<string, Loose> = HABITATS;
+  const keyOf = (r: Loose): string | null =>
+    r.habitat ? r.habitat : r.areas?.length ? `${r.name}|${r.areas.join('+')}` : r.species?.length ? `${r.name}|species` : null;
+  const W = CONFIG.WEATHER;
+  const spots: Loose[] = CONFIG.DAILY_SPOTS ?? [];
+  const extras: Record<string, Loose> = CONFIG.ZONE_EXTRAS ?? {};
+  const inZone = (zone: string, key: string) => key === zone || key.startsWith(zone + '|');
+  const pct = (pool: Record<string, number>) => {
+    const sum = Object.values(pool).reduce((a, b) => a + b, 0);
+    return (id: string) => (sum > 0 && pool[id] > 0 ? Math.round((1000 * pool[id]) / sum) / 10 : 0);
+  };
+  const en = (s: unknown) => (typeof s === 'string' ? (UI[s] ?? s) : undefined);
+  /** The game's WEATHER `ia`: a node's climate (its own, else its biome's), with the region's removals and weights. */
+  const climateOf = (s: Loose, reg: RegionKey): Record<string, number> | null => {
+    const base = (typeof s.climate === 'string' ? W.CLIMATES[s.climate] : s.climate) || W.CLIMATES[s.bg];
+    const off: string[] | undefined = base && W.REGION_OFF?.[reg];
+    const wt: Loose | undefined = base && W.REGION_WEIGHTS?.[reg];
+    if (!off && !wt) return base ? { ...base } : null;
+    const y: Record<string, number> = { ...base };
+    for (const k of off ?? []) delete y[k];
+    for (const m of [wt?.all, wt?.[s.bg]]) for (const [k, v] of Object.entries((m ?? {}) as Record<string, number>)) if (y[k]) y[k] *= v;
+    return Object.keys(y).length ? y : null;
+  };
+  let region: RegionKey = 'kanto';
+  const chapters: HuntChapter[] = (STORY.CHAPTERS as Loose[]).map((c) => {
+    if (c.reg) region = c.reg;
+    const routes: HuntRoute[] = [];
+    const statics: HuntStatic[] = [];
+    // The chapter's weather roll is weighted by every outdoor route's climate (`B`: the raw `indoor` flag only).
+    const sky: Record<string, number> = {};
+    for (const s of c.steps as Loose[])
+      if (s.kind === 'route' && !s.indoor) for (const [k, v] of Object.entries(climateOf(s, region) ?? {})) sky[k] = (sky[k] || 0) + v;
+    for (const s of c.steps as Loose[]) {
+      if (s.kind === 'route' && s.wild) {
+        const key = keyOf(s);
+        const hab = key ? HAB[key] : null;
+        if (!hab) continue;
+        const base: Record<string, number> = { ...(hab.base ?? {}) };
+        for (const [zone, x] of Object.entries(extras)) if (key && inZone(zone, key)) Object.assign(base, x.pool);
+        const quest: Record<string, string> = {};
+        const conds: [string, Record<string, number>][] = [];
+        for (const [k, v] of Object.entries(hab)) {
+          if (k.startsWith('quest:')) for (const id of Object.keys(v)) quest[id] = k.slice(6);
+          else if (k !== 'base' && k !== 'lv' && k !== 'allow') conds.push([k, { ...base, ...v }]);
+        }
+        const basePct = pct(base);
+        const ids = new Set([...Object.keys(base), ...conds.flatMap(([, p]) => Object.keys(p))]);
+        const spawns: HuntSpawn[] = [...ids].map((id) => {
+          const when: Record<string, number> = {};
+          for (const [k, p] of conds) {
+            const v = pct(p)(id);
+            if (v !== basePct(id)) when[k] = v;
+          }
+          return {
+            id: +id,
+            pct: basePct(id),
+            ...(Object.keys(when).length ? { when } : {}),
+            ...(quest[id] ? { quest: quest[id] } : {}),
+          };
+        });
+        for (const spot of spots) {
+          if (!key || !spot.zones.some((z: string) => inZone(z, key))) continue;
+          const pool: Record<string, number> = spot.pool ?? { [spot.id]: 1 };
+          const sum = Object.values(pool).reduce((a, b) => a + b, 0);
+          for (const [id, w] of Object.entries(pool))
+            spawns.push({
+              id: +id,
+              pct: Math.round((1000 * spot.share * w) / sum) / 10,
+              daily: spot.zones.length,
+              ...(spot.honey ? { honey: true } : {}),
+            });
+        }
+        const safari = !!CONFIG.SAFARI_DAYS && !!key && inZone(CONFIG.SAFARI_DAYS.zone, key);
+        routes.push({
+          name: en(s.name)!,
+          ...(isIndoor(s) ? { indoor: true } : climateOf(s, region) ? { sky: climateOf(s, region)! } : {}),
+          ...(safari ? { safari: true } : {}),
+          spawns: spawns.filter((x) => x.pct > 0 || x.when),
+        });
+      } else if (['static', 'gift', 'egg', 'trade'].includes(s.kind) && (s.id || s.gift?.choices)) {
+        statics.push({
+          kind: s.kind,
+          name: en(s.name)!,
+          ids: s.id ? [s.id] : s.gift.choices,
+          ...(s.once ? { once: s.once } : s.gift?.key ? { once: s.gift.key } : {}),
+          ...(s.night || s.atNight ? { time: 'night' as const } : s.day ? { time: 'day' as const } : {}),
+          ...(s.skies ? { skies: s.skies } : {}),
+          ...(s.chance ? { chance: s.chance } : {}),
+          ...(s.caught ? { caught: s.caught } : {}),
+          ...(s.need ? { need: en(s.need) } : {}),
+        });
+      }
+    }
+    return {
+      name: en(c.name)!,
+      ...(c.region ? { place: en(c.region) } : {}),
+      region,
+      ...(c.league ? { league: true } : {}),
+      ...(Object.keys(sky).length ? { sky } : {}),
+      ...(c.weather ? { weather: c.weather } : {}),
+      routes,
+      statics,
+    };
+  });
+  return {
+    chapters,
+    weathers: Object.fromEntries(
+      Object.entries(W.TYPES as Record<string, Loose>).map(([k, v]) => [k, { name: en(v.name)!, icon: v.icon }]),
+    ),
+    seasons: [
+      { key: 'spring', name: 'Spring', icon: '🌸' },
+      { key: 'summer', name: 'Summer', icon: '☀️' },
+      { key: 'autumn', name: 'Autumn', icon: '🍂' },
+      { key: 'winter', name: 'Winter', icon: '❄️' },
+    ],
+    safariTypes: CONFIG.SAFARI_DAYS?.types ?? [],
+    sky: {
+      chance: W.CHANCE,
+      slotMs: W.SLOT_MS,
+      translate: W.TRANSLATE ?? {},
+      daylight: Object.entries(W.TYPES as Record<string, Loose>)
+        .filter(([, v]) => v.daylight)
+        .map(([k]) => k),
+    },
+    megaRaids: megaRaids(STORY),
+    megaChapter: { event: CONFIG.MEGA_CHAPTER.EVENT, gem: CONFIG.MEGA_CHAPTER.GEM, shiny: CONFIG.MEGA_CHAPTER.SHINY },
+  };
+}
+
+/** The Mega raids (`MegaChapters` RAIDS): where, under which weather, and their chapter index (matched like the game's `ia`). */
+function megaRaids(STORY: Loose): MegaRaid[] {
+  const at = src.indexOf('a.MegaChapters=');
+  const list: Loose[] = evalLoose(literalAfter(src, ',U=', at));
+  return list.map((r) => ({
+    key: r.key,
+    mega: r.mega,
+    region: r.reg,
+    chapter: (STORY.CHAPTERS as Loose[]).findIndex((c) => (c.reg || 'kanto') === r.reg && c.name === r.chapter),
+    places: (r.at as string[]).map((n) => UI[n] ?? n),
+    ...(r.when ? { when: r.when } : {}),
+    ...(r.shiny ? { shiny: true } : {}),
+    ...(r.gem ? { gem: r.gem } : {}),
+    ...(r.trainer ? { trainer: UI[r.trainer] ?? r.trainer } : {}),
+  }));
+}
+
 const slim: GameData = {
   version,
   build,
   extractedAt: full.extractedAt,
+  hunt: huntData(),
   types: Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { name: cap(k), color: v.color }])),
   typeChart: TYPE_CHART,
   tiers: CONFIG.TIERS.map((t: Loose) => ({ key: t.key, label: UI[t.label] ?? cap(t.key), color: t.color })),

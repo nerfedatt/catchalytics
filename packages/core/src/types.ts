@@ -188,6 +188,8 @@ export interface GameData {
   itemNames: Record<string, string>;
   /** Mega Stone key → the species it mega-evolves (MEGA_GEMS; mega form ids are 70000 + species·10 + n). */
   megaStones?: Record<string, number>;
+  /** Where Pokémon live, chapter by chapter (AFK Guide hunt list). */
+  hunt?: HuntData;
   rules: {
     rankStat: number;
     rankMax: number;
@@ -209,6 +211,94 @@ export interface GameData {
   };
 }
 
+/** One wild species on a route: its % of encounters, and the % under a condition when that differs. */
+export interface HuntSpawn {
+  id: number;
+  /** % of encounters with no condition (0: only under a condition). */
+  pct: number;
+  /** Condition (night, day, a weather key, a season key) → % under it. 0 means it's gone then. */
+  when?: Record<string, number>;
+  /** Only once this quest is done (`adv.gifts[quest]`), e.g. rotom-fan. */
+  quest?: string;
+  /** A daily spot: this route is one of `daily` zones the game picks from each day (we never compute which). */
+  daily?: number;
+  honey?: boolean;
+}
+
+export interface HuntRoute {
+  name: string;
+  /** No time of day or weather indoors. */
+  indoor?: boolean;
+  /** Friend Safari: only the day's type appears. */
+  safari?: boolean;
+  /** Its climate (weather key → weight, region rules applied); none: no weather here. */
+  sky?: Record<string, number>;
+  spawns: HuntSpawn[];
+}
+
+/** A one-off encounter, gift, egg or trade on a chapter's path. */
+export interface HuntStatic {
+  kind: 'static' | 'gift' | 'egg' | 'trade';
+  name: string;
+  /** The Pokémon (a gift may offer a choice). */
+  ids: number[];
+  /** Key in `adv.gifts` once it's been had. */
+  once?: string;
+  time?: 'day' | 'night';
+  /** Weather it needs. */
+  skies?: string[];
+  /** Chance per visit, when not certain. */
+  chance?: number;
+  /** Pokémon you must have caught first. */
+  caught?: number[];
+  need?: string;
+}
+
+export interface HuntChapter {
+  name: string;
+  place?: string;
+  region: RegionKey;
+  league?: boolean;
+  /** The chapter's summed climate: its hourly weather roll is drawn from this, then fitted to each route's own climate. */
+  sky?: Record<string, number>;
+  /** Fixed weather (or a cycle by hour) that overrides the roll. */
+  weather?: string | string[];
+  routes: HuntRoute[];
+  statics: HuntStatic[];
+}
+
+/** One Mega raid (the game's MegaChapters): a Mega that takes over a route for an hour now and then. */
+export interface MegaRaid {
+  /** Its Mega Stone. */
+  key: string;
+  /** The Mega's form id. */
+  mega: number;
+  region: RegionKey;
+  /** Chapter index, and the route(s) it appears on. */
+  chapter: number;
+  places: string[];
+  /** The weather it brings; none: any weather (Lucarionite, fought against a trainer). */
+  when?: string;
+  /** Always shiny (only the shiny stone). */
+  shiny?: boolean;
+  /** Stone drop chance per win, when not the default. */
+  gem?: number;
+  trainer?: string;
+}
+
+export interface HuntData {
+  chapters: HuntChapter[];
+  weathers: Record<string, { name: string; icon: string }>;
+  seasons: { key: string; name: string; icon: string }[];
+  /** Friend Safari's type rotation, one a day. */
+  safariTypes: TypeKey[];
+  /** Weather roll rules (CONFIG.WEATHER): hourly chance, fallbacks per route climate, types that only fall by day. */
+  sky: { chance: number; slotMs: number; translate: Record<string, string[]>; daylight: string[] };
+  megaRaids: MegaRaid[];
+  /** Mega raid odds: an hour's start chance (`event`), stone drop per win (`gem`), shiny Mega per fight (`shiny`). */
+  megaChapter: { event: number; gem: number; shiny: number };
+}
+
 /** One legend zone (`LegendZones.ZONES` and `ROAM_ZONES`), see core/legend.ts. */
 export interface LegendZone {
   /** The zone's key: its boss species, or a form id (48701 Giratina Origin). */
@@ -228,6 +318,9 @@ export interface LegendZone {
   burst?: string;
   /** Counter move after each hit taken; without one, the median-power STAB move that can touch the target (`Ao`). */
   counter?: string;
+  /** Chapter where the zone opens, and what it takes to open it, in words. */
+  at?: string;
+  unlock?: string;
   /** Fixed arena weather (null = none). Absent: the live weather, unless the arena is indoors. */
   weather?: string | null;
   bg: string;

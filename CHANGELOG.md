@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-12
+
+**Game:** v0.6.23, build `app.221fb9ce33`
+
+### Added
+
+- AFK Guide page (🧭), Dex hunt tab: every Pokémon missing from your dex, with where it spawns (chapter, route, spawn %), what it needs (weather, day or night, season, moon, quest) and when: catchable now, coming up in the next 24 h, check in the game, locked, or no known source. Evolutions and legend-zone unlocks count as sources.
+- AFK Guide, Mega raids tab: each raid's windows over the next 24 h, which stones you own (normal and shiny) and the odds. "Alert me" sends a browser notification when a raid you want starts while the page is open.
+- Weather and Mega raid timing follow the game's own hourly schedule, computed up to 24 h ahead like the in-game forecast. Nothing is read from or predicted about your save's rolls.
+- Extractor: chapters, route habitats, one-off encounters and Mega raids for the hunt.
+
 ## [0.3.11] - 2026-12-12
 
 **Game:** v0.6.23, build `app.221fb9ce33`
