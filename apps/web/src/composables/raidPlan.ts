@@ -24,6 +24,11 @@ export interface BossValue {
   region: RegionKey;
   /** You don't own this species as a shiny yet (a new shiny-dex entry and its bonus). */
   newShiny: boolean;
+  /**
+   * Its line (from it on) has a Mega whose shiny you don't have yet: a second shiny can Mega Evolve into it while you
+   * keep the first, so the value isn't cut.
+   */
+  newMega: boolean;
   /** Best Overall grade in its line from here on (it can evolve once caught), and the species that gets it. */
   potential: number;
   best: Species;
@@ -31,7 +36,7 @@ export interface BossValue {
   value: number;
 }
 
-/** Share of the value kept when the shiny is already in your dex. */
+/** Share of the value kept when the shiny, and every shiny Mega its line can reach, are already in your dex. */
 const OWNED_SHINY = 0.35;
 
 /** Today's lane: one boss per region, the same for every player (the game's Discord bot posts it at midnight Paris time). */
@@ -45,12 +50,13 @@ const fold = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
-function loadLane(day: string): Lane {
+/** The stored lane and the part of it that came from a pasted post, if it is today's. */
+function loadLane(day: string): { lane: Lane; paste: Lane } {
   try {
-    const v = JSON.parse(localStorage.getItem(LANE_KEY) ?? 'null') as { day?: string; lane?: Lane } | null;
-    return v?.day === day ? (v.lane ?? {}) : {};
+    const v = JSON.parse(localStorage.getItem(LANE_KEY) ?? 'null') as { day?: string; lane?: Lane; paste?: Lane } | null;
+    return v?.day === day ? { lane: v.lane ?? {}, paste: v.paste ?? {} } : { lane: {}, paste: {} };
   } catch {
-    return {};
+    return { lane: {}, paste: {} };
   }
 }
 
@@ -104,6 +110,18 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
       }
       return out;
     };
+    // Mega forms by base species, and whether the save's dex has each one's shiny (form ids are dex keys too).
+    const megas = new Map<number, number[]>();
+    for (const f of d.forms ?? []) if (f.mega && f.base) megas.set(f.base, [...(megas.get(f.base) ?? []), f.id]);
+    const dex = save.value?.dex;
+    const missingMega = (s: Species, seen = new Set<number>()): boolean => {
+      seen.add(s.id);
+      if (megas.get(s.id)?.some((m) => !dex?.[m]?.shiny)) return true;
+      return (s.evo ?? []).some((e) => {
+        const n = byId.get(e.to);
+        return !!n && !seen.has(n.id) && missingMega(n, seen);
+      });
+    };
     const out: BossValue[] = [];
     for (const [region, ids] of Object.entries(d.rules.raid.pools))
       for (const id of ids) {
@@ -111,7 +129,9 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
         if (!sp) continue;
         const { potential, best } = lineBest(sp);
         const newShiny = !shinies.has(id);
-        out.push({ id, sp, region: region as RegionKey, newShiny, potential, best, value: potential * (newShiny ? 1 : OWNED_SHINY) });
+        const newMega = !!save.value && missingMega(sp);
+        const value = potential * (newShiny || newMega ? 1 : OWNED_SHINY);
+        out.push({ id, sp, region: region as RegionKey, newShiny, newMega, potential, best, value });
       }
     return out;
   });
@@ -164,10 +184,19 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     return REGIONS.map((x) => x.key).filter((k) => (keys.size ? keys.has(k) : true) && pools[k]?.length);
   });
 
-  /** Today's boss: the one the game revealed (read by the extension), and whether you're tied to it. */
+  const stored = loadLane(today);
+  /** The bosses read from the pasted post. The lane is the same for everyone, so it outranks the extension's read. */
+  const paste = ref<Lane>(stored.paste);
+
+  /**
+   * Today's boss: the one the game revealed (read by the extension), and whether you're tied to it. A read that
+   * contradicts the pasted lane for its region is a stale tile (yesterday's boss still on screen): it is dropped.
+   */
   const todayBoss = computed(() => {
     const s = save.value;
-    const l = live.value.raid?.day === today ? live.value.raid : null;
+    let l = live.value.raid?.day === today ? live.value.raid : null;
+    const pastedId = l ? paste.value[regionOf(l.id) as RegionKey] : undefined;
+    if (l && pastedId && pastedId !== l.id) l = null;
     const region = (l ? regionOf(l.id) : s ? raidRegionToday(s, today) : null) as RegionKey | null;
     if (!l && !region) return null;
     const r = s?.raids;
@@ -181,12 +210,12 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
   });
 
   /** Today's lane, kept in this browser for the day. Your drawn boss fills its region by itself. */
-  const lane = ref<Lane>(loadLane(today));
+  const lane = ref<Lane>(stored.lane);
   watch(
-    lane,
-    (l) => {
+    [lane, paste],
+    ([l, p]) => {
       try {
-        localStorage.setItem(LANE_KEY, JSON.stringify({ day: today, lane: l }));
+        localStorage.setItem(LANE_KEY, JSON.stringify({ day: today, lane: l, paste: p }));
       } catch {
         /* storage off */
       }
@@ -235,5 +264,5 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     return { keep: cur.value >= redraw, current: cur.value, redraw, better, others, known };
   });
 
-  return { values, valueOf, easeOf, regions, todayBoss, advice, muOf, lane, laneValues, familyOf };
+  return { values, valueOf, easeOf, regions, todayBoss, advice, muOf, lane, paste, laneValues, familyOf };
 }

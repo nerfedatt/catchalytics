@@ -17,7 +17,7 @@ import RankingsPage from './RankingsPage.vue';
 const { data } = useGameData();
 const { save } = useSave();
 const { free } = useCandidates(data, 50);
-const { valueOf, easeOf, todayBoss, advice, lane, laneValues, familyOf } = useRaidPlan(data, save, free);
+const { valueOf, easeOf, todayBoss, advice, lane, paste, laneValues, familyOf } = useRaidPlan(data, save, free);
 
 const tab = ref<'ranking' | 'team'>('team');
 const boss = ref(0);
@@ -56,9 +56,9 @@ const applyPaste = () => {
   const n = Object.keys(got).length;
   pasteNote.value = n ? `${n} region${n > 1 ? 's' : ''} read.` : 'No "Region · Pokémon" line matched a raid pool.';
   if (!n) return;
-  // Your drawn boss comes from the game: keep it.
-  const t = todayBoss.value;
-  lane.value = { ...lane.value, ...got, ...(t?.id && t.region ? { [t.region]: t.id } : {}) };
+  // The post wins over the extension's read: a read that contradicts it is a stale tile, and todayBoss drops it.
+  paste.value = { ...paste.value, ...got };
+  lane.value = { ...lane.value, ...got };
   pasted.value = '';
 };
 const setSlot = (r: RegionKey, id: number) => {
@@ -133,7 +133,7 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
         <span class="lbl">Today's lane</span>
         <small class="muted grow"
           >One boss per region, the same for everyone. Ranked by value: best grade in its line (it can evolve once caught), ×3 for a shiny
-          you don't have yet.</small
+          you don't have yet, or one whose line has a Mega you don't have as a shiny.</small
         >
         <button class="btn sm" @click="editing = !editing">{{ editing ? 'Done' : '✎ Edit lane' }}</button>
       </div>
@@ -168,6 +168,7 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
           <template v-if="slot.v">
             <span v-if="rankOf.get(slot.v.id)" class="rank">#{{ rankOf.get(slot.v.id) }}</span>
             <span v-if="slot.v.newShiny" class="new">New ✦</span>
+            <span v-else-if="slot.v.newMega" class="new" title="Its line has a Mega you don't have as a shiny yet">Mega ✦</span>
             <img :src="spriteUrl(slot.v.id, true)" alt="" loading="lazy" />
             <b>{{ slot.v.sp.name }}</b>
             <span class="types"><TypeChip v-for="t in slot.v.sp.types" :key="t" :type="t" /></span>
