@@ -578,6 +578,8 @@ export interface XpRules {
   candyMult: number;
   /** Candy key → base XP. */
   candies: Record<string, number>;
+  /** Poké Mart price (₽) per candy key. */
+  prices?: Record<string, number>;
   /** Battle XP multipliers: a team member that fought, the buddy. */
   active?: number;
   buddy?: number;
@@ -624,6 +626,16 @@ export interface CandyRules {
   CAMP: number;
   STEP: number;
   SB_DAY: number;
+  /** Candy stops' pay: candies worth K (K2 past the curve's end) × XP to the next level at the stop's level, ×(1 + OVER_PAY)
+   * per STEP floors past the curve's end; XL below SIZES' level, Big from it. */
+  K?: number;
+  K2?: number;
+  OVER_PAY?: number;
+  SIZES?: [number, string][];
+  /** SB_N Rare Candies at floor SB_AT and every SB_EVERY after, up to SB_DAY a day (then the stop's candies again). */
+  SB_N?: number;
+  SB_AT?: number;
+  SB_EVERY?: number;
 }
 
 /** CONFIG.RAID: the boss (level, HP and power scaling by base-stat total), team sizes, weather, and boss pools by region. */
