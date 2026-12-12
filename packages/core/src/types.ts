@@ -276,6 +276,7 @@ export interface HuntChapter {
   wildOther?: number;
   /** Trainer fights per lap (route trainers, trainer and gym steps). */
   trainers?: number;
+  money?: ChapterMoney;
   routes: HuntRoute[];
   statics: HuntStatic[];
 }
@@ -320,6 +321,39 @@ export interface HuntData {
   furfrou?: Record<string, Record<string, number>>;
   /** Wild shiny odds (CONFIG.SHINY_RATE, doubled once the region's dex is complete) and catching (CAPTURE_BONUS, CAPTURE_MAX). */
   shiny?: { rate: number; captureBonus: number; captureMax: number; stageOdds: number[] };
+  money?: MoneyRules;
+}
+
+/** A chapter lap's pay before your save's multipliers (see the extractor's `chapterMoney`). */
+export interface ChapterMoney {
+  /** Expected ₽ from route trainers, gym trainers and trainer steps (30 × the foe's top level each). */
+  trainers: number;
+  /** ₽ from the 4 League trainers (League chapters), before ×league / ×leagueWon. */
+  league: number;
+  /** Gym trainers before the leader (fights). */
+  gymTrainers: number;
+  /** Leaders: `key` is the game's paidLeaders key (chapter:leader). */
+  gyms: { key: string; badge?: string; reward: number }[];
+  /** Routes with an item find (a small money roll among them). */
+  items: number;
+}
+
+/** The game's money multipliers (CONFIG). */
+export interface MoneyRules {
+  gain: number;
+  /** One, two, three+ regions behind your current one. */
+  behind: number[];
+  /** A leader already paid: share of the reward on replay. */
+  replay: number;
+  /** League trainers before / after the region's League is won. */
+  league: number;
+  leagueWon: number;
+  /** E4 and Champion rewards ×, and their replay share before the League is won. */
+  leagueReward: number;
+  leagueReplay: number;
+  lansat: number;
+  /** Money from a wild fight (0 in the game). */
+  wild: number;
 }
 
 /** The World Boss (Arceus, weekly): CONFIG.WORLDBOSS and the auto team's rules. */

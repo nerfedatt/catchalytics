@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CAPTURE_BERRIES,
+  moneyFarm,
   huntTargets,
   megaStoneRows,
   moonIndex,
@@ -29,9 +30,9 @@ import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
-const TABS = ['hunt', 'variants', 'mega', 'stones', 'shiny'] as const;
-const tab = ref<(typeof TABS)[number]>('hunt');
-useQueryState({ tab: qEnum(tab, 'hunt', TABS) });
+const TABS = ['money', 'hunt', 'variants', 'mega', 'stones', 'shiny'] as const;
+const tab = ref<(typeof TABS)[number]>('money');
+useQueryState({ tab: qEnum(tab, 'money', TABS) });
 
 // The clock ticks each minute: timings and alerts follow it.
 const now = ref(Date.now());
@@ -107,6 +108,8 @@ const regionOptions = computed<PixelOption<string>[]>(() => [
     label: `${r.name} (${targets.value.filter((t) => t.species.region === r.key).length})`,
   })),
 ]);
+/** `**x**` → bold segments (rule texts mark their key detail). */
+const marked = (t: string) => t.split(/\*\*(.+?)\*\*/).map((x, i) => ({ t: x, b: i % 2 === 1 }));
 const VIEW_FORMS: PixelOption<'missing' | 'all'>[] = [
   { value: 'missing', label: 'Families with a form missing' },
   { value: 'all', label: 'All families' },
@@ -248,6 +251,29 @@ const farm = computed(() => {
 const starfStock = computed(() => save.value?.items?.['starf-berry'] ?? 0);
 const lapsFor = (p: number) => (p > 0 ? Math.round(1 / p) : Infinity);
 
+// ---- Money ----
+const lansat = ref(true);
+const lansatOn = computed(() => (buffs.value.money?.until ?? 0) > now.value);
+const lansatStock = computed(() => save.value?.items?.['lansat-berry'] ?? 0);
+const MONEY_SORT: PixelOption<'fight' | 'lap' | 'hour'>[] = [
+  { value: 'fight', label: '₽ per fight' },
+  { value: 'lap', label: '₽ per lap' },
+  { value: 'hour', label: '₽ per hour (your laps)' },
+];
+const moneySort = ref<'fight' | 'lap' | 'hour'>('fight');
+const money = computed(() => {
+  if (!data.value?.hunt || !save.value) return [];
+  const rows = moneyFarm(data.value, save.value, { lansat: lansat.value }).filter((r) => showLocked.value || !r.locked);
+  const key = {
+    fight: (r: (typeof rows)[number]) => r.perFight,
+    lap: (r: (typeof rows)[number]) => r.perLap,
+    hour: (r: (typeof rows)[number]) => r.perHour ?? -1,
+  }[moneySort.value];
+  return rows.sort((a, b) => key(b) - key(a));
+});
+const yen = (n: number) => `₽${Math.round(n).toLocaleString('en')}`;
+const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} h` : `${(ms / 60_000).toFixed(1)} min`);
+
 // ---- Alerts: a browser notification when a raid you still want starts, while this page is open somewhere. ----
 const ALERT_KEY = 'afk.megaAlerts';
 const alerts = ref(localStorage.getItem(ALERT_KEY) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted');
@@ -288,6 +314,7 @@ watch(
     icon="🧭"
     color="green"
     :tabs="[
+      { key: 'money', label: 'Money' },
       { key: 'hunt', label: 'Dex hunt' },
       { key: 'variants', label: 'Variants' },
       { key: 'mega', label: 'Mega raids' },
@@ -370,6 +397,12 @@ watch(
           <h3>
             {{ f.base.name }} <span class="muted">({{ f.owned }}/{{ f.forms.length }})</span>
           </h3>
+          <p v-if="f.note" class="fam-note">
+            <template v-for="(p, i) in marked(f.note)" :key="i"
+              ><b v-if="p.b">{{ p.t }}</b
+              ><template v-else>{{ p.t }}</template></template
+            >
+          </p>
           <div class="chips">
             <span v-for="x in f.forms" :key="x.species.id" class="mini" :class="{ dim: !x.owned }" :title="x.species.name"
               ><img :src="spriteUrl(x.species.id)" alt="" loading="lazy" />{{ x.species.form ?? 'Base' }}
@@ -384,7 +417,12 @@ watch(
                 <small v-if="x.tradeOnly" class="muted">trade</small>
               </div>
               <div class="where">
-                <div v-for="(r, i) in x.rules" :key="'r' + i" class="src">📜 {{ r }}</div>
+                <div v-for="(r, i) in x.rules" :key="'r' + i" class="src rule">
+                  <template v-for="(p, j) in marked(r)" :key="j"
+                    ><b v-if="p.b" class="key">{{ p.t }}</b
+                    ><template v-else>{{ p.t }}</template></template
+                  >
+                </div>
                 <template v-for="(s, i) in open.has(x.species.id) ? x.sources : x.best ? [x.best] : []" :key="i">
                   <div class="src" :class="{ dim: s.locked }">
                     <span class="kind">{{ KIND[s.kind] }}</span>
@@ -462,6 +500,53 @@ watch(
                 <span v-if="stoneTiming(x)" class="when" :class="{ live: x.live && TIMED.has(x.kind) }">{{ stoneTiming(x) }}</span>
               </div>
               <div v-if="s.hint" class="notes muted">💬 {{ s.hint }}</div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="tab === 'money'">
+        <div class="strip">
+          <label class="chip"><input v-model="lansat" type="checkbox" /> Lansat berry (money ×{{ data.hunt.money?.lansat }})</label>
+          <label class="muted small"
+            >Rank by
+            <PixelSelect v-model="moneySort" :options="MONEY_SORT" />
+          </label>
+          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <span class="grow" />
+          <span class="muted small"
+            >Lansat in bag: <b>{{ lansatStock }}</b>{{ lansatOn ? ' · active now' : '' }}</span
+          >
+        </div>
+        <p class="muted small">
+          Wild fights pay nothing: money comes from trainers ({{ yen(30) }} × the foe's top level) and leaders, ×
+          {{ data.hunt.money?.gain }}. A leader you've beaten pays {{ pct(data.hunt.money?.replay ?? 0) }} on replay. League trainers pay
+          ×{{ data.hunt.money?.league }} and Elite replays {{ pct(data.hunt.money?.leagueReplay ?? 0) }} until you win that region's League;
+          after it, ×{{ data.hunt.money?.leagueWon }} and {{ pct(data.hunt.money?.replay ?? 0) }}. Regions behind your current one pay ×{{
+            data.hunt.money?.behind.join(' / ×')
+          }}. Trainer levels are averaged, so a lap is ≈. ₽ per fight ranks loops of different lengths; ₽ per hour uses your own time in a
+          chapter over your laps there (from your save), where you have at least 3.
+        </p>
+        <div class="rows">
+          <div v-for="(r, i) in money.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
+            <div class="rank">#{{ i + 1 }}</div>
+            <div class="who">
+              <b>{{ r.name }}</b>
+              <small class="muted">{{ r.region }}{{ r.league ? ' · League' : '' }}</small>
+            </div>
+            <div class="where">
+              <div class="small">
+                <b class="pct">≈ {{ yen(r.perLap) }}</b> a lap ({{ yen(r.fromTrainers) }} trainers + {{ yen(r.fromLeaders) }} leaders) ·
+                <b>{{ r.trainers }}</b> trainer + {{ r.wild }} wild fights
+                <template v-if="r.lapMs">
+                  · your lap ≈ {{ mins(r.lapMs) }} ({{ r.laps }} laps) → <b class="pct">{{ yen(r.perHour ?? 0) }}/h</b></template
+                >
+              </div>
+              <div v-if="r.notes.length" class="notes muted small">{{ r.notes.join(' · ') }}</div>
+            </div>
+            <div class="score">
+              {{ moneySort === 'lap' ? yen(r.perLap) : moneySort === 'hour' ? (r.perHour ? yen(r.perHour) : '–') : yen(r.perFight)
+              }}<small class="muted"> {{ moneySort === 'lap' ? '/lap' : moneySort === 'hour' ? '/h' : '/fight' }}</small>
             </div>
           </div>
         </div>
@@ -746,5 +831,15 @@ watch(
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+}
+.fam-note {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--line);
+  font-size: var(--fs-caption);
+}
+.fam-note b,
+.src.rule .key {
+  color: #f5c542;
 }
 </style>

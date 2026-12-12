@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { computeTiers, type DexEntry } from '../../../packages/core/src/rarity.ts';
 import { regionOf } from '../../../packages/core/src/regions.ts';
 import type {
+  ChapterMoney,
   GameData,
   HuntChapter,
   HuntData,
@@ -499,6 +500,99 @@ function raidRules() {
  * plus statics, gifts and eggs. Daily spots are listed with every zone they can pick: which one is today's is a draw we
  * never compute.
  */
+/**
+ * Money a chapter's lap pays before the save-dependent multipliers (the game's battle-end payout): expected trainer money
+ * (30 × the foe team's top level), League trainers apart (×1.8 / ×0.5 later), and the leaders' base rewards.
+ * Trainer levels mirror the game: a route's pool levels (step `lv`, else its areas' encounter levels, else the chapter
+ * band) plus 0–1, capped at the ace; team size 1 + 0…min(2, ⌊chapters into the region / 2⌋ + 1) unless `tsize`.
+ */
+function chapterMoney(STORY: Loose, ENC: Record<string, [number, number, number, number, string][]>, ci: number): ChapterMoney {
+  const c = STORY.CHAPTERS[ci];
+  const per = CONFIG.TRAINER_MONEY(1) as number;
+  const ace: number | null = STORY.aceOf(ci);
+  const cap = Math.min(CONFIG.MAX_LEVEL, ace == null ? CONFIG.MAX_LEVEL : ace + (c.capMargin ?? CONFIG.LEVEL_CAP_MARGIN ?? 0));
+  const [bLo, bHi] = (CONFIG.TRAINER_LEVEL_BONUS ?? [0, 0]) as [number, number];
+  const region = STORY.regionOf(ci).key;
+  const intoRegion = ci - STORY.firstChapterOf(region);
+  /** Level distribution of one pool draw: [level, weight][]. */
+  const pool = (s: Loose): Map<number, number> => {
+    const d = new Map<number, number>();
+    const add = (lo: number, hi: number, w: number) => {
+      for (let l = lo; l <= hi; l++) d.set(l, (d.get(l) ?? 0) + w / (hi - lo + 1));
+    };
+    if (Array.isArray(s.lv)) add(s.lv[0], s.lv[1], 1);
+    else
+      for (const a of s.areas ?? [])
+        for (const e of ENC[a] ?? []) if (!/gift|static|only-one|roam/.test(e[4]) && e[2] < 100) add(e[1], e[2], e[3] || 1);
+    if (!d.size) {
+      const b = STORY.bandOf(ci) as [number, number] | null;
+      if (b) add(b[0], b[1], 1);
+    }
+    return d;
+  };
+  /** Expected top level of a k-mon team drawn from `d`, each +bonus, capped. */
+  const topLevel = (d: Map<number, number>, sizes: number[]): number => {
+    const tot = [...d.values()].reduce((a, b) => a + b, 0) || 1;
+    const one = new Map<number, number>();
+    for (const [l, w] of d)
+      for (let b = bLo; b <= bHi; b++) {
+        const x = Math.min(cap, l + b);
+        one.set(x, (one.get(x) ?? 0) + w / tot / (bHi - bLo + 1));
+      }
+    const lv = [...one.keys()].sort((a, b) => a - b);
+    let e = 0;
+    for (const k of sizes) {
+      let F = 0,
+        prev = 0;
+      for (const l of lv) {
+        F += one.get(l)!;
+        const Fk = F ** k;
+        e += (l * (Fk - prev)) / sizes.length;
+        prev = Fk;
+      }
+    }
+    return e;
+  };
+  let trainers = 0,
+    league = 0,
+    gymTrainers = 0,
+    items = 0;
+  const gyms: ChapterMoney['gyms'] = [];
+  for (const s of c.steps as Loose[]) {
+    if (s.kind === 'route') {
+      if (s.item) items++;
+      if (!s.trainers) continue;
+      if (c.league && ace != null) {
+        // The route's trainers are the 4 League trainers, at the ace minus 6/5/4/3.
+        league += (CONFIG.LEAGUE_TRAINERS.below as number[]).reduce((a: number, b: number) => a + per * (ace - b), 0);
+        continue;
+      }
+      const m = Math.min(2, Math.floor(intoRegion / 2) + 1);
+      const sizes = Array.isArray(s.tsize)
+        ? Array.from({ length: s.tsize[1] - s.tsize[0] + 1 }, (_, i) => s.tsize[0] + i)
+        : Array.from({ length: m + 1 }, (_, i) => 1 + i);
+      trainers += s.trainers * per * topLevel(pool(s), sizes);
+    } else if (s.kind === 'trainer') {
+      const team: [number, number][] = s.teams?.[0] ?? s.team ?? [];
+      if (!team.length) continue;
+      const top = Math.max(...team.map((x) => x[1]));
+      trainers += per * Math.min(cap, s.scale && ace != null ? ace - (s.below ?? 0) : top);
+    } else if (s.kind === 'gym') {
+      gyms.push({ key: `${ci}:${s.leader}`, ...(s.badge ? { badge: s.badge } : {}), reward: s.reward ?? 0 });
+      const G = CONFIG.GYM_TRAINERS;
+      const gAce = s.ace ?? (ace != null ? ace + (s.aceOffset || 0) : null);
+      if (!s.badge || s.champion || c.league || gAce == null) continue;
+      const nth = (STORY.chaptersOf(region) as number[]).filter(
+        (x) => x <= ci && STORY.CHAPTERS[x].steps.some((y: Loose) => y.kind === 'gym' && y.badge),
+      ).length;
+      const n = G.counts[Math.min(nth, G.counts.length) - 1] ?? 0;
+      for (let i = 0; i < n; i++) trainers += per * (gAce - G.below[Math.min(i, G.below.length - 1)]);
+      gymTrainers += n;
+    }
+  }
+  return { trainers: Math.round(trainers), league, gymTrainers, gyms, items };
+}
+
 function huntData(): HuntData {
   const STORY: Loose = evalLoose(literalAfter(src, 'a.STORY='));
   const SCENES: Loose = evalLoose(literalAfter(src, 'a.SCENES=') + '()');
@@ -532,7 +626,8 @@ function huntData(): HuntData {
     return Object.keys(y).length ? y : null;
   };
   let region: RegionKey = 'kanto';
-  const chapters: HuntChapter[] = (STORY.CHAPTERS as Loose[]).map((c) => {
+  const ENC: Record<string, [number, number, number, number, string][]> = JSON.parse(literalAfter(src, 'a.ENCOUNTERS='));
+  const chapters: HuntChapter[] = (STORY.CHAPTERS as Loose[]).map((c, ci) => {
     if (c.reg) region = c.reg;
     const routes: HuntRoute[] = [];
     const statics: HuntStatic[] = [];
@@ -620,6 +715,7 @@ function huntData(): HuntData {
       ...(Array.isArray(c.lv) ? { lv: c.lv as [number, number] } : {}),
       ...(wildOther ? { wildOther } : {}),
       trainers,
+      money: chapterMoney(STORY, ENC, ci),
       routes,
       statics,
     };
@@ -656,6 +752,17 @@ function huntData(): HuntData {
       captureBonus: CONFIG.CAPTURE_BONUS,
       captureMax: CONFIG.CAPTURE_MAX,
       stageOdds: CONFIG.STAGE_ODDS,
+    },
+    money: {
+      gain: CONFIG.MONEY_GAIN,
+      behind: CONFIG.BEHIND_MONEY,
+      replay: CONFIG.LEADER_REPLAY_MONEY,
+      league: CONFIG.LEAGUE_TRAINERS.money,
+      leagueWon: CONFIG.LEAGUE_TRAINERS.moneyWon,
+      leagueReward: CONFIG.LEAGUE_TRAINERS.reward,
+      leagueReplay: CONFIG.LEAGUE_TRAINERS.replayMoney,
+      lansat: CONFIG.BUFF_BERRIES['lansat-berry'].mult,
+      wild: CONFIG.WILD_MONEY(50),
     },
   };
 }
