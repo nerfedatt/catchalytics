@@ -277,6 +277,7 @@ export interface HuntChapter {
   /** Trainer fights per lap (route trainers, trainer and gym steps). */
   trainers?: number;
   money?: ChapterMoney;
+  xp?: ChapterXp;
   routes: HuntRoute[];
   statics: HuntStatic[];
 }
@@ -338,6 +339,20 @@ export interface BerryRules {
   /** Minutes per berry, and how many can stack. */
   buffMin: number;
   buffStack: number;
+}
+
+/**
+ * A chapter lap's battle XP for each team member, before your save's multipliers (active ×1.1, buddy, Pinap):
+ * the game's per-KO XP, `low(L) · ⌊0.8·L^2.4 + 10⌋ / 15 · √(baseExp / 60)`, ×1.5 for trainers and ×the League's
+ * factor for League trainers, summed over the lap's expected KOs. It doesn't depend on your region or level.
+ */
+export interface ChapterXp {
+  /** From wild Pokémon. */
+  wild: number;
+  /** From trainers, gym trainers, leaders and League trainers. */
+  trainers: number;
+  /** Expected KOs a lap (wild and trainers' Pokémon). */
+  kos: number;
 }
 
 /** A chapter lap's pay before your save's multipliers (see the extractor's `chapterMoney`). */
@@ -563,6 +578,11 @@ export interface XpRules {
   candyMult: number;
   /** Candy key → base XP. */
   candies: Record<string, number>;
+  /** Battle XP multipliers: a team member that fought, the buddy. */
+  active?: number;
+  buddy?: number;
+  /** Level costs (and candies) ×this in each region. Battle XP isn't. */
+  regionXp?: Record<string, number>;
 }
 
 /** One step of the Pokéblock boss: level, rank, taste blocks (`g`) and rainbow blocks (`rb`) for reaching it, HP share. */

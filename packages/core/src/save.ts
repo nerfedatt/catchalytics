@@ -7,6 +7,8 @@ export interface SaveMon {
   uid: string;
   id: number;
   level: number;
+  /** XP toward the next level. */
+  xp?: number;
   rank?: number;
   shiny?: boolean;
   reg?: string;
@@ -19,6 +21,9 @@ export interface RawSave {
   updatedAt?: number;
   trainer?: { name?: string; tag?: string };
   mons: SaveMon[];
+  /** Team: Pokémon uids. */
+  team?: string[];
+  buddy?: { uid?: string; ko?: number };
   pension?: { mons?: { mon: SaveMon }[] };
   tradeOut?: { mon?: SaveMon };
   items?: Record<string, number>;

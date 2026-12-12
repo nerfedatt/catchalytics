@@ -46,7 +46,7 @@ export function lapRecord(save: RawSave, chapter: number): { laps: number; lapMs
 }
 
 /** Your current region: the furthest one open (the game's `currentRegion`; a linked save's `from` side aside). */
-function currentRegionIndex(game: GameData, unlocked: number): number {
+export function currentRegionIndex(game: GameData, unlocked: number): number {
   const chs = game.hunt?.chapters ?? [];
   const reg = chs[Math.min(Math.max(unlocked, 0), chs.length - 1)]?.region;
   const order = [...new Set(chs.map((c) => c.region))];
