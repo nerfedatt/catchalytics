@@ -5,12 +5,15 @@ import type { Evolution } from '@pokecatch/core';
 export interface FamilyNode {
   id: number;
   how?: Evolution;
+  /** A Mega form, reached with its stone (`how.item`; none for the legendary Megas). */
+  mega?: boolean;
   kids: FamilyNode[];
 }
 </script>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { allSpecies } from '@pokecatch/core';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 
 const props = defineProps<{
@@ -22,7 +25,9 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [id: number] }>();
 const { data } = useGameData();
 
-const nameOf = (id: number) => data.value?.species.find((s) => s.id === id)?.name ?? `No. ${id}`;
+/** Species and forms (Megas are family members too). */
+const byId = computed(() => new Map((data.value ? allSpecies(data.value) : []).map((s) => [s.id, s])));
+const nameOf = (id: number) => byId.value.get(id)?.name ?? `No. ${id}`;
 const pretty = (key: string) => data.value?.itemNames?.[key] ?? key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 /** Still art like the game's family card; the small sprite if the art is missing. */
 const artFailed = ref(false);
@@ -33,7 +38,7 @@ const PIC_W = 60;
 const PIC_H = 52;
 /** Crop the art to its opaque box (the game's SPRITE_BOUNDS) and scale it to fill the picture area. */
 const artStyle = computed(() => {
-  const b = data.value?.species.find((s) => s.id === props.node.id)?.artBox;
+  const b = byId.value.get(props.node.id)?.artBox;
   if (!b || artFailed.value) return {};
   const [x0, y0, x1, y1] = b;
   const k = Math.min(PIC_W / (x1 - x0), PIC_H / (y1 - y0), 2.5);
@@ -88,6 +93,7 @@ const howText = (e: Evolution) =>
             @error="noIcon = new Set(noIcon).add(k.how.item)"
           />
           <span v-else-if="k.how?.item" class="lv">{{ pretty(k.how.item) }}</span>
+          <span v-else-if="k.mega" class="lv">Mega</span>
           <span v-if="k.how?.level" class="lv">Lv. {{ k.how.level }}</span>
           <img v-if="k.how?.party" :src="spriteUrl(k.how.party)" alt="" class="party" />
           <span v-if="k.how?.weather?.length" class="lv">☂</span>

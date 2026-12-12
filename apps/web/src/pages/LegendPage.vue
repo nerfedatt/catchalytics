@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
+  allSpecies,
   CHROMA_TIER,
   fixedWeather,
   isLegend,
@@ -323,7 +324,8 @@ function openUid(uid: string) {
   if (x) opened.value = { species: x.sp, mon: x.mon };
 }
 function openSpecies(id: number) {
-  const sp = data.value && legendSpecies(data.value, id);
+  // Megas (from the family row) aren't legend forms: look them up among every form.
+  const sp = data.value && (legendSpecies(data.value, id) ?? allSpecies(data.value).find((s) => s.id === id));
   if (sp) opened.value = { species: sp, mon: bestOwned(id)?.mon ?? null };
 }
 const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`);
