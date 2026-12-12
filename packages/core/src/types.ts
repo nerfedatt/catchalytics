@@ -353,6 +353,8 @@ export interface ChapterXp {
   trainers: number;
   /** Expected KOs a lap (wild and trainers' Pokémon). */
   kos: number;
+  /** A sample of the lap's foes for battle sims: [species, level, KOs a lap]. Trainers' species are drawn from their area. */
+  foes?: [number, number, number][];
 }
 
 /** A chapter lap's pay before your save's multipliers (see the extractor's `chapterMoney`). */
@@ -580,6 +582,9 @@ export interface XpRules {
   candies: Record<string, number>;
   /** Poké Mart price (₽) per candy key. */
   prices?: Record<string, number>;
+  /** The adventure moves one step every actionMs ÷ speedPace[speed] (×1: no entry). */
+  actionMs?: number;
+  speedPace?: Record<string, number>;
   /** Battle XP multipliers: a team member that fought, the buddy. */
   active?: number;
   buddy?: number;

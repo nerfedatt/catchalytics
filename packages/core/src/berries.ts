@@ -1,7 +1,7 @@
 // AFK Farming berries: which berry to eat for a goal, and where each berry is found. Route item finds (STORY.ITEM_TABLE:
 // a weighted pick on ITEM_EVENT_CHANCE of the passes through a route with an item, berries gated by badges in the region)
 // and town events (one at most every TOWN_EVENT.pickedMs). Expected values only: no roll is predicted.
-import { lapMsOf } from './moneyfarm.ts';
+import { lapMsOf, type KoPace } from './moneyfarm.ts';
 import type { RawSave } from './save.ts';
 import type { GameData, RegionKey } from './types.ts';
 
@@ -108,13 +108,15 @@ export interface BerryRow {
   perLap: number;
   perFight: number;
   perHour: number | null;
+  /** Lap length (ms) at your pace. */
+  lapMs: number | null;
   locked: boolean;
   /** Not found here: too few badges in the region for this berry. */
   gated: boolean;
 }
 
 /** Chapters ranked by finds of one berry. */
-export function berryFarm(game: GameData, save: RawSave, berry: string, msPerKo?: number | null): BerryRow[] {
+export function berryFarm(game: GameData, save: RawSave, berry: string, msPerKo?: KoPace): BerryRow[] {
   const H = game.hunt;
   if (!H?.berries) return [];
   const unlocked = save.adv?.unlocked ?? -1;
@@ -134,6 +136,7 @@ export function berryFarm(game: GameData, save: RawSave, berry: string, msPerKo?
         perLap,
         perFight: perLap / Math.max(1, fights),
         perHour: lapMs ? (perLap * 3_600_000) / lapMs : null,
+        lapMs,
         locked: i > unlocked,
         gated: items > 0 && p === 0,
       };

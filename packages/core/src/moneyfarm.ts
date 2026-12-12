@@ -42,10 +42,14 @@ export function lapFights(game: GameData, chapter: number): number {
   return (c.wildOther ?? 0) + c.routes.reduce((a, r) => a + (r.wild ?? 0), 0) + (c.trainers ?? 0) + (c.money?.gymTrainers ?? 0);
 }
 
-/** A lap's length (ms) at `msPerKo` (your pace: time over foes knocked out, heals, item finds and catches included). */
-export const lapMsOf = (game: GameData, chapter: number, msPerKo?: number | null): number | null => {
+/** Your pace: one ms-per-KO for every chapter, or one per chapter (your team's lap sim, lapsim.ts). */
+export type KoPace = number | readonly (number | null)[] | null | undefined;
+
+/** A lap's length (ms) at your pace (time over foes knocked out, heals, item finds and catches included). */
+export const lapMsOf = (game: GameData, chapter: number, msPerKo?: KoPace): number | null => {
   const kos = game.hunt?.chapters[chapter]?.xp?.kos;
-  return msPerKo && kos ? kos * msPerKo : null;
+  const ms = typeof msPerKo === 'number' ? msPerKo : (msPerKo?.[chapter] ?? null);
+  return ms && kos ? kos * ms : null;
 };
 
 /** Your current region: the furthest one open (the game's `currentRegion`; a linked save's `from` side aside). */
@@ -56,7 +60,7 @@ export function currentRegionIndex(game: GameData, unlocked: number): number {
   return Math.max(0, order.indexOf(reg ?? 'kanto'));
 }
 
-export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean; msPerKo?: number | null }): MoneyRow[] {
+export function moneyFarm(game: GameData, save: RawSave, opts: { lansat: boolean; msPerKo?: KoPace }): MoneyRow[] {
   const H = game.hunt,
     M = H?.money;
   if (!H || !M) return [];

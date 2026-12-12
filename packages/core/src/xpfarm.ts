@@ -2,7 +2,7 @@
 // split): the game's per-KO XP (see the extractor's `koXp`: foe level and species, ×1.5 trainers, ×the League's factor)
 // × active ×1.1 (members that fought) × Pinap. It depends on the foes only, never on your level or region; level costs
 // do depend on your region, so we also count it in Big Exp. Candies (whose XP scales with the region like levels).
-import { currentRegionIndex, lapMsOf } from './moneyfarm.ts';
+import { currentRegionIndex, lapMsOf, type KoPace } from './moneyfarm.ts';
 import type { RawSave } from './save.ts';
 import type { GameData, RegionKey } from './types.ts';
 
@@ -35,7 +35,7 @@ export interface XpFarm {
   bigXp: number;
 }
 
-export function xpFarm(game: GameData, save: RawSave, opts: { pinap: boolean; msPerKo?: number | null }): XpFarm {
+export function xpFarm(game: GameData, save: RawSave, opts: { pinap: boolean; msPerKo?: KoPace }): XpFarm {
   const H = game.hunt,
     X = game.rules.xp;
   const adv = (save.adv ?? {}) as { unlocked?: number };
