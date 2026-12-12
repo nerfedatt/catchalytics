@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Fixed
+
+- Pokémon detail card: opening a family member keeps the card's normal/shiny mode (and shows your copy of that variant), instead of falling back to the normal one. Family cards carry a ✦ mark in shiny mode.
+
 ## [0.4.1] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
