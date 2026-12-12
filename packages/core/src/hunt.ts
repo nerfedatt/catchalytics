@@ -206,8 +206,34 @@ function legendSource(z: LegendZone, sky: SkyContext, now: number): HuntSource {
   };
 }
 
+/** Is this item yours, or can you buy it? Else where the first one is. Shop items marked `once` sell only after a find. */
+export function itemStatus(game: GameData, save: RawSave, item: string): { ok: boolean; text: string } {
+  const name = game.itemNames[item] ?? item;
+  if ((save.items?.[item] ?? 0) > 0) return { ok: true, text: `${name} (in your bag)` };
+  const w = game.hunt?.items?.[item];
+  const gifts = save.adv?.gifts ?? {};
+  const chs = game.hunt?.chapters ?? [];
+  const regionOpen = (r: RegionKey) => chs.findIndex((c) => c.region === r) <= (save.adv?.unlocked ?? -1);
+  const price = w?.shop ? `₽${w.shop.price.toLocaleString('en')}` : '';
+  const shopOpen = !!w?.shop && (!w.shop.once || !!gifts[w.shop.once]) && (!w.shop.region || regionOpen(w.shop.region));
+  if (shopOpen) return { ok: true, text: `Buy a ${name} in the shop (${price})` };
+  const first = w?.find
+    ? `${w.find.place} (${chs[w.find.chapter]?.name ?? ''})${w.find.p ? `, ${Math.round(w.find.p * 100)}% each pass` : ''}${w.find.day ? ' by day' : ''}${w.find.badge ? ` after the ${w.find.badge} badge` : ''}`
+    : w?.under
+      ? `Underground guards (from floor ${w.under.floor})`
+      : w?.elite
+        ? `Elite tier ${w.elite.tier} reward`
+        : '';
+  if (!first) return { ok: false, text: `Needs a ${name} (no known source)` };
+  const then = w?.shop?.once ? `; then the shop sells it (${price})` : '';
+  return { ok: false, text: `Needs a ${name}, which you don't have: first one at ${first}${then}` };
+}
+
+/** What a hunt list covers: species (what dex completion counts), forms (variants for collectors), or both. Megas never. */
+export type HuntScope = 'species' | 'forms' | 'all';
+
 /** Every Pokémon missing from the dex (Megas aside), with where and when to get it. */
-export function huntTargets(game: GameData, save: RawSave, now: number): HuntTarget[] {
+export function huntTargets(game: GameData, save: RawSave, now: number, scope: HuntScope = 'species'): HuntTarget[] {
   const dex = save.dex ?? {};
   const has = (id: number) => (dex[id]?.caught ?? 0) > 0;
   const gifts = save.adv?.gifts ?? {};
@@ -276,9 +302,10 @@ export function huntTargets(game: GameData, save: RawSave, now: number): HuntTar
       if (has(e.to)) continue;
       const mine = owned.has(s.id);
       const all = e.time ? [e.time] : [];
+      const item = e.item ? itemStatus(game, save, e.item) : null;
       const how = [
         e.level ? `Lv ${e.level}` : '',
-        e.item ? (game.itemNames[e.item] ?? e.item) : '',
+        item?.text ?? '',
         e.party ? `with ${byId.get(e.party)?.name ?? e.party} in the team` : '',
         e.weather ? `in ${e.weather.join(' or ')} (where you are)` : '',
         mine ? '' : `Get ${s.name} first`,
@@ -292,13 +319,13 @@ export function huntTargets(game: GameData, save: RawSave, now: number): HuntTar
         not: [],
         notes: how,
         ...timing({ any: [], all, not: [] }, {}, undefined, sky, now),
-        ...(mine ? {} : { locked: true }),
+        ...(mine && (!item || item.ok) ? {} : { locked: true }),
       });
     }
 
   const rank = (s: HuntSource) => (s.locked ? 4 : s.live && !s.unsure ? 0 : s.unsure ? 2 : s.next ? 1 : 3);
   return allSpecies(game)
-    .filter((s) => !has(s.id) && !s.mega)
+    .filter((s) => !has(s.id) && !s.mega && (scope === 'all' || (scope === 'forms') === (s.base != null)))
     .map((species) => {
       const list = (sources.get(species.id) ?? []).sort(
         (a, b) => rank(a) - rank(b) || (a.next ?? 0) - (b.next ?? 0) || (b.pct ?? 100) - (a.pct ?? 100),

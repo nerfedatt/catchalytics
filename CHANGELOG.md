@@ -6,6 +6,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- AFK Guide, Variants tab: every form of every species (Vivillon patterns, Furfrou trims, Unown letters, Rotom, Castform, female forms…), which you've caught (and as a shiny), and how to get the missing ones: spawns and their timing, plus the game's rule for each form (Vivillon by time-zone region with its odds, trade-only patterns, Shiny Raid forms, Furfrou trims by tastes, Castform by hatch weather, plates, seasons).
+- Extractor: where each evolution item comes from, form rules, Vivillon regions, Furfrou trims, Shiny Raid forms.
+
+### Changed
+
+- AFK Guide, Dex hunt: lists species only (what dex completion counts); forms moved to Variants.
+- AFK Guide, Mega raids: Lucario's raid says it only drops the shiny stone.
+
+### Fixed
+
+- AFK Guide, Dex hunt: an item evolution (Swirlix needs a Whipped Dream) is locked until you have the item, and says where the first one is and when the shop starts selling it.
+
 ## [0.3.14] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

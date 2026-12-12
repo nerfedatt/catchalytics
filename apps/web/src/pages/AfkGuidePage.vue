@@ -12,6 +12,7 @@ import {
   shinyFarm,
   skyContext,
   slotOf,
+  variantFamilies,
   type HuntSource,
   type HuntTarget,
   type MegaRaid,
@@ -25,7 +26,7 @@ import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
-const TABS = ['hunt', 'mega', 'stones', 'shiny'] as const;
+const TABS = ['hunt', 'variants', 'mega', 'stones', 'shiny'] as const;
 const tab = ref<(typeof TABS)[number]>('hunt');
 useQueryState({ tab: qEnum(tab, 'hunt', TABS) });
 
@@ -152,6 +153,18 @@ const weatherOf = (r: MegaRaid) => (r.when ? condLabel(r.when) : 'Any weather');
 const wanted = (x: (typeof raids.value)[number]) => !x.shiny || (!x.raid.shiny && !x.normal);
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 
+// ---- Variants ----
+const families = computed(() => {
+  void hour.value;
+  return data.value?.hunt && save.value ? variantFamilies(data.value, save.value, now.value) : [];
+});
+const variantView = ref<'missing' | 'all'>('missing');
+const familyList = computed(() => families.value.filter((f) => variantView.value === 'all' || f.owned < f.forms.length));
+const variantCount = computed(() => ({
+  owned: families.value.reduce((a, f) => a + f.owned, 0),
+  all: families.value.reduce((a, f) => a + f.forms.length, 0),
+}));
+
 // ---- Mega Stones ----
 const stones = computed(() => {
   void hour.value;
@@ -253,6 +266,7 @@ watch(
     color="green"
     :tabs="[
       { key: 'hunt', label: 'Dex hunt' },
+      { key: 'variants', label: 'Variants' },
       { key: 'mega', label: 'Mega raids' },
       { key: 'stones', label: 'Mega Stones' },
       { key: 'shiny', label: 'Shiny farm' },
@@ -270,7 +284,7 @@ watch(
 
       <template v-if="tab === 'hunt'">
         <div class="strip">
-          <b>{{ targets.length }}</b><span class="muted">missing from your dex (Megas aside)</span>
+          <b>{{ targets.length }}</b><span class="muted">species missing from your dex (forms are under Variants)</span>
           <span class="grow" />
           <label class="muted small"
             >Region
@@ -313,6 +327,63 @@ watch(
               </div>
               <button v-if="t.sources.length > 1" class="more" @click="toggle(t.species.id)">
                 {{ open.has(t.species.id) ? 'Less' : `+${t.sources.length - 1}` }}
+              </button>
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <template v-else-if="tab === 'variants'">
+        <div class="strip">
+          <b>{{ variantCount.owned }}</b><span class="muted">/ {{ variantCount.all }} forms caught</span>
+          <span class="grow" />
+          <label class="muted small"
+            >Show
+            <select v-model="variantView">
+              <option value="missing">Families with a form missing</option>
+              <option value="all">All</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted small">
+          Forms don't count toward dex completion: one form caught counts the species. This list is for collecting them all. Random picks
+          (pattern, gender, tastes) are shown as odds or rules, never predicted.
+        </p>
+        <section v-for="f in familyList" :key="f.base.id" class="group">
+          <h3>
+            {{ f.base.name }} <span class="muted">({{ f.owned }}/{{ f.forms.length }})</span>
+          </h3>
+          <div class="chips">
+            <span v-for="x in f.forms" :key="x.species.id" class="mini" :class="{ dim: !x.owned }" :title="x.species.name"
+              ><img :src="spriteUrl(x.species.id)" alt="" loading="lazy" />{{ x.species.form ?? 'Base' }}
+              <span :class="x.owned ? 'ok' : 'muted'">{{ x.owned ? '✔' : '✘' }}</span><span v-if="x.shiny" class="gold">✨</span></span
+            >
+          </div>
+          <div class="rows">
+            <div v-for="x in f.forms.filter((y) => !y.owned)" :key="x.species.id" class="row variant">
+              <img class="sprite" :src="spriteUrl(x.species.id)" alt="" loading="lazy" />
+              <div class="who">
+                <b>{{ x.species.form ?? x.species.name }}</b>
+                <small v-if="x.tradeOnly" class="muted">trade</small>
+              </div>
+              <div class="where">
+                <div v-for="(r, i) in x.rules" :key="'r' + i" class="src">📜 {{ r }}</div>
+                <template v-for="(s, i) in open.has(x.species.id) ? x.sources : x.best ? [x.best] : []" :key="i">
+                  <div class="src" :class="{ dim: s.locked }">
+                    <span class="kind">{{ KIND[s.kind] }}</span>
+                    <b>{{ s.place }}</b>
+                    <span v-if="s.chapterName" class="muted"> · {{ s.chapterName }}</span>
+                    <span v-if="s.pct" class="pct"> {{ s.pct }}%</span>
+                    <span v-for="k in s.needs" :key="k" class="cond">{{ condLabel(k) }}</span>
+                    <span v-for="k in s.not" :key="'n' + k" class="cond off">not {{ condLabel(k) }}</span>
+                    <span class="when" :class="{ live: s.live && !s.locked && !s.unsure }">{{ timingOf(s) }}</span>
+                    <div v-if="s.notes.length" class="notes muted">{{ s.notes.join(' · ') }}</div>
+                  </div>
+                </template>
+                <div v-if="!x.rules.length && !x.sources.length" class="muted small">No known source: check the in-game dex.</div>
+              </div>
+              <button v-if="x.sources.length > 1" class="more" @click="toggle(x.species.id)">
+                {{ open.has(x.species.id) ? 'Less' : `+${x.sources.length - 1}` }}
               </button>
             </div>
           </div>
@@ -463,7 +534,7 @@ watch(
                 <span class="muted"> · {{ x.chapterName }} ({{ x.raid.region }})</span>
                 <span class="cond">{{ weatherOf(x.raid) }}</span>
                 <span v-if="x.raid.trainer" class="cond">vs {{ x.raid.trainer }}</span>
-                <span v-if="x.raid.shiny" class="cond gold">✨ always shiny · {{ pct(x.raid.gem ?? 0) }}</span>
+                <span v-if="x.raid.shiny" class="cond gold">✨ always shiny: shiny stone only · {{ pct(x.raid.gem ?? 0) }}</span>
               </div>
               <div class="have">
                 <span :class="x.normal ? 'ok' : 'muted'">{{ x.normal ? '✔' : '✘' }} normal</span>
@@ -632,6 +703,15 @@ watch(
 }
 .gold {
   color: #f5c542;
+}
+.variant {
+  grid-template-columns: 48px 160px 1fr auto;
+}
+.mini.dim {
+  opacity: 0.55;
+}
+.group .chips {
+  margin-bottom: 6px;
 }
 .stone {
   grid-template-columns: 48px 220px 1fr;

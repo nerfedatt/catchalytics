@@ -74,6 +74,8 @@ export interface Species {
   evo?: Evolution[];
   /** Catch rate (0–255), as in the main games. */
   capture?: number;
+  /** Forms only: how this form comes about (FORMS entry flags). */
+  rule?: FormRule;
   /** Opaque box [x0, y0, x1, y1] of its still art (`art/still/<id>.png`), from the game's SPRITE_BOUNDS. */
   artBox?: [number, number, number, number];
 }
@@ -308,8 +310,58 @@ export interface HuntData {
   /** Mega raid odds: an hour's start chance (`event`), stone drop per win (`gem`), shiny Mega per fight (`shiny`). */
   megaChapter: { event: number; gem: number; shiny: number };
   mega?: MegaSources;
+  /** Where each evolution item comes from. */
+  items?: Record<string, ItemWhere>;
+  vivillon?: VivillonZones;
+  /** Shiny Raid bosses that appear as one of these forms instead (species → forms). */
+  raidForms?: Record<string, number[]>;
+  /** Furfrou trim by its liked stat, then its disliked stat (CONFIG.FURFROU_TRIMS). */
+  furfrou?: Record<string, Record<string, number>>;
   /** Wild shiny odds (CONFIG.SHINY_RATE, doubled once the region's dex is complete) and catching (CAPTURE_BONUS, CAPTURE_MAX). */
   shiny?: { rate: number; captureBonus: number; captureMax: number; stageOdds: number[] };
+}
+
+export interface FormRule {
+  /** Female form: 50% of wild, hatched and evolved ones. */
+  female?: boolean;
+  /** Hatched from an egg while the Day Care's weather is one of these. */
+  weather?: string[];
+  /** Arceus: owning this type's plate. */
+  plate?: string;
+  /** Genesect: its drive item. */
+  drive?: string;
+  /** Appears wild in this season. */
+  season?: string;
+  /** Its eggs hatch as this form. */
+  egg?: number;
+  /** One per family (the game's `single`). */
+  single?: boolean;
+}
+
+/** Where an item comes from (the game's `UI.itemWhere`). */
+export interface ItemWhere {
+  /** First one on the path: a find, a route drop (`p` per visit), or a quest. `key` in `adv.gifts` once found. */
+  find?: {
+    chapter: number;
+    place: string;
+    p?: number;
+    owns?: number[];
+    team?: number[];
+    day?: boolean;
+    badge?: string;
+    key?: string;
+  };
+  /** Shop price; `once`: only once you've found one (`adv.gifts[once]`); `region`: once that region is open. */
+  shop?: { price: number; once?: string; region?: RegionKey };
+  elite?: { zone: number; tier: number };
+  under?: { floor: number };
+}
+
+/** Vivillon patterns: per time-zone region, three tiers drawn at `odds`; a new region counts after `days`. */
+export interface VivillonZones {
+  zones: { key: string; tiers: number[][]; tz: string }[];
+  odds: number[];
+  days: number;
 }
 
 /** A place named in the Mega module: a route name, its region, and the chapters that cross it. */
