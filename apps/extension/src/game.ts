@@ -72,18 +72,39 @@ async function copySave(): Promise<boolean> {
   return true;
 }
 
-/** What the home screen shows right now. Fields are left out when their tile isn't on screen. */
+/**
+ * The day each home tile was drawn on. A tile shows the day it was rendered on and carries no date, and a tab left open
+ * (or frozen in the background) past midnight keeps yesterday's tiles until the game redraws them: those aren't read.
+ */
+const drawnOn = new WeakMap<Element, string>();
+const TILES = '.rh-hb';
+function stampTiles(): void {
+  const day = gameDay();
+  for (const el of document.querySelectorAll(TILES)) if (!drawnOn.has(el)) drawnOn.set(el, day);
+}
+/** The element, if its home tile was drawn today. */
+function fresh<T extends Element>(el: T | null, day: string): T | null {
+  const tile = el?.closest(TILES);
+  return el && (!tile || (drawnOn.get(tile) ?? day) === day) ? el : null;
+}
+
+/** What the home screen shows right now. Fields are left out when their tile isn't on screen or is from an earlier day. */
 function readLive(): Live {
   const day = gameDay();
+  stampTiles();
   const live: Live = {};
-  const type = document.querySelector<HTMLElement>('.rh-hb.candy .mp-chips .type[data-type]')?.dataset.type;
+  const type = fresh(document.querySelector<HTMLElement>('.rh-hb.candy .mp-chips .type[data-type]'), day)?.dataset.type;
   if (type) live.candy = { day, type };
   // Before the day's fight the tile reads "… <b>Boss</b> … <b>time left</b>"; after it, other text in bold.
-  const name = document.querySelector('.rh-hb.bloc .sub b')?.textContent?.trim();
-  const item = /items\/([a-z-]+)\.png/.exec(document.querySelector('.rh-hb.bloc .bb-chip img')?.getAttribute('src') ?? '')?.[1] ?? null;
+  const name = fresh(document.querySelector('.rh-hb.bloc .sub b'), day)?.textContent?.trim();
+  const chip = fresh(document.querySelector('.rh-hb.bloc .bb-chip img'), day);
+  const item = /items\/([a-z-]+)\.png/.exec(chip?.getAttribute('src') ?? '')?.[1] ?? null;
   if (name && name.length < 40) live.bloc = { day, name, item };
   // The revealed raid tile has the boss sprite (`.rh-boss`); before the draw it has none.
-  const boss = document.querySelector<HTMLImageElement>('[data-raid-page="chroma"] .rh-boss img, [data-raid-page="chroma"] img.rh-boss');
+  const boss = fresh(
+    document.querySelector<HTMLImageElement>('[data-raid-page="chroma"] .rh-boss img, [data-raid-page="chroma"] img.rh-boss'),
+    day,
+  );
   const id = Number(/(\d+)\.(?:gif|png|webp)/.exec(boss?.getAttribute('src') ?? '')?.[1]);
   if (id > 0 && id < 10000) live.raid = { day, id, canReroll: !!document.querySelector('[data-raid-reroll]') };
   const bays = readUnder();
@@ -115,6 +136,8 @@ document.addEventListener('visibilitychange', () => {
 // The home screen is re-rendered often: look again shortly after each change, at most every 2 s.
 let pending = 0;
 new MutationObserver(() => {
+  // Date new tiles as soon as they appear, not when the throttled read runs (which may be after midnight).
+  stampTiles();
   if (pending) return;
   pending = window.setTimeout(() => {
     pending = 0;
