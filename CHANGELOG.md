@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: 🔔 alerts bell (top right of the header; in the Dashboard panel's header on the Dashboard). Mega raid and Mega Stone alerts are kept in this browser, with unread count, read state and Clear; desktop notifications stay optional.
