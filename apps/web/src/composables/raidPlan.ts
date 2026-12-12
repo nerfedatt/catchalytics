@@ -25,14 +25,19 @@ export interface BossValue {
   /** You don't own this species as a shiny yet (a new shiny-dex entry and its bonus). */
   newShiny: boolean;
   /**
-   * Its line (from it on) has a Mega whose shiny you don't have yet: a second shiny can Mega Evolve into it while you
-   * keep the first, so the value isn't cut.
+   * Its line (from it on) has a Mega whose shiny you don't have yet: a shiny can Mega Evolve into it while you keep the
+   * base one, so that Mega adds its own value.
    */
   newMega: boolean;
   /** Best Overall grade in its line from here on (it can evolve once caught), and the species that gets it. */
   potential: number;
   best: Species;
-  /** Our pick of value: potential, cut to a third when you already own the shiny. */
+  /** The best Mega its line can reach (one you don't have as a shiny first), and its Overall grade. */
+  mega: { sp: Species; grade: number; owned: boolean } | null;
+  /**
+   * Our pick of value: the line's potential (cut to about a third when you already own the shiny), plus the Mega's grade
+   * when you don't have it as a shiny: base and Mega both end up in your box.
+   */
   value: number;
 }
 
@@ -111,16 +116,24 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
       return out;
     };
     // Mega forms by base species, and whether the save's dex has each one's shiny (form ids are dex keys too).
-    const megas = new Map<number, number[]>();
-    for (const f of d.forms ?? []) if (f.mega && f.base) megas.set(f.base, [...(megas.get(f.base) ?? []), f.id]);
+    const megas = new Map<number, Species[]>();
+    for (const f of d.forms ?? []) if (f.mega && f.base) megas.set(f.base, [...(megas.get(f.base) ?? []), f]);
     const dex = save.value?.dex;
-    const missingMega = (s: Species, seen = new Set<number>()): boolean => {
+    /** Every Mega its line can reach from this species on. */
+    const lineMegas = (s: Species, seen = new Set<number>()): Species[] => {
       seen.add(s.id);
-      if (megas.get(s.id)?.some((m) => !dex?.[m]?.shiny)) return true;
-      return (s.evo ?? []).some((e) => {
-        const n = byId.get(e.to);
-        return !!n && !seen.has(n.id) && missingMega(n, seen);
-      });
+      return [
+        ...(megas.get(s.id) ?? []),
+        ...(s.evo ?? []).flatMap((e) => {
+          const n = byId.get(e.to);
+          return n && !seen.has(n.id) ? lineMegas(n, seen) : [];
+        }),
+      ];
+    };
+    /** The best Mega of the line, missing shinies first. */
+    const megaOf = (s: Species): BossValue['mega'] => {
+      const all = lineMegas(s).map((m) => ({ sp: m, grade: grade(m), owned: !!dex?.[m.id]?.shiny }));
+      return all.sort((a, b) => +a.owned - +b.owned || b.grade - a.grade)[0] ?? null;
     };
     const out: BossValue[] = [];
     for (const [region, ids] of Object.entries(d.rules.raid.pools))
@@ -129,9 +142,10 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
         if (!sp) continue;
         const { potential, best } = lineBest(sp);
         const newShiny = !shinies.has(id);
-        const newMega = !!save.value && missingMega(sp);
-        const value = potential * (newShiny || newMega ? 1 : OWNED_SHINY);
-        out.push({ id, sp, region: region as RegionKey, newShiny, newMega, potential, best, value });
+        const mega = megaOf(sp);
+        const newMega = !!mega && !mega.owned;
+        const value = potential * (newShiny ? 1 : OWNED_SHINY) + (newMega ? mega.grade : 0);
+        out.push({ id, sp, region: region as RegionKey, newShiny, newMega, potential, best, mega, value });
       }
     return out;
   });

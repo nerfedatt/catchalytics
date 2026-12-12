@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { letter, REGIONS, type RegionKey } from '@pokecatch/core';
+import { allSpecies, letter, ownedSpecies, REGIONS, type RegionKey } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
+import PokemonDetail from '../components/PokemonDetail.vue';
 import RaidTeam from '../components/RaidTeam.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { extensionPresent } from '../composables/extension.ts';
 import { artUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qNum, useQueryState } from '../composables/queryState.ts';
 import { parseLane, useRaidPlan, type BossValue } from '../composables/raidPlan.ts';
+import { useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates } from '../composables/sim.ts';
 import { badgeBg, gradeColor, type PixelOption } from '../ui.ts';
@@ -44,7 +46,21 @@ const locked = computed(() => !!todayBoss.value?.id && todayBoss.value.locked);
 const picked = computed(() => (boss.value ? valueOf(boss.value) : undefined));
 const pick = (b: BossValue) => {
   if (!locked.value) boss.value = b.id;
+  openSpecies(b.id);
 };
+
+// ---- Detail card: the boss as a shiny, with your best one of it (forms and Megas by their own id). ----
+const bonus = useShinyBonus(data);
+const opened = ref<number | null>(null);
+const owned = computed(() => (save.value ? ownedSpecies(save.value, (id) => id) : null));
+const openedSpecies = computed(() => (data.value && opened.value ? allSpecies(data.value).find((s) => s.id === opened.value) : undefined));
+const openedMon = computed(() =>
+  opened.value ? (owned.value?.shiny.get(opened.value) ?? owned.value?.normal.get(opened.value) ?? null) : null,
+);
+const isOwnedShiny = (id: number) => !!owned.value?.shiny.has(id);
+function openSpecies(id: number) {
+  opened.value = id;
+}
 
 // Filling in the lane: paste the Discord post, or pick each region's boss from its pool.
 const editing = ref(false);
@@ -133,7 +149,7 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
         <span class="lbl">Today's lane</span>
         <small class="muted grow"
           >One boss per region, the same for everyone. Ranked by value: best grade in its line (it can evolve once caught), ×3 for a shiny
-          you don't have yet, or one whose line has a Mega you don't have as a shiny.</small
+          you don't have yet, plus the grade of its line's Mega when you don't have that one as a shiny.</small
         >
         <button class="btn sm" @click="editing = !editing">{{ editing ? 'Done' : '✎ Edit lane' }}</button>
       </div>
@@ -174,6 +190,15 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
             <span class="types"><TypeChip v-for="t in slot.v.sp.types" :key="t" :type="t" /></span>
             <small :style="{ color: gradeColor(letter(slot.v.potential)) }"
               >{{ grade(slot.v.potential) }}<template v-if="slot.v.best.id !== slot.v.id"> as {{ slot.v.best.name }}</template></small
+            >
+            <small
+              v-if="slot.v.mega"
+              :style="{ color: gradeColor(letter(slot.v.mega.grade)) }"
+              :class="{ faded: slot.v.mega.owned }"
+              :title="
+                slot.v.mega.owned ? 'You already have this shiny Mega' : 'A shiny Mega you don\'t have yet: adds its grade to the value'
+              "
+              >+ {{ grade(slot.v.mega.grade) }} {{ slot.v.mega.sp.name }}</small
             >
             <i class="bar"><i :style="{ width: `${(slot.v.value / topValue) * 100}%` }" /></i>
             <span v-if="save" class="fam">
@@ -225,6 +250,17 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
     <RaidTeam v-if="tab === 'team'" :boss-id="boss || null" />
   </PageTabs>
   <RankingsPage v-if="tab === 'ranking' && boss" scope="raid" title="Ranking" icon="📊" :fixed-key="`raid:${boss}`" />
+  <PokemonDetail
+    v-if="openedSpecies && data"
+    :species="openedSpecies"
+    :shiny="true"
+    :mine="openedMon"
+    :bonus="bonus"
+    :matchup-key="valueOf(openedSpecies.id) ? `raid:${openedSpecies.id}` : 'overall'"
+    :is-owned="save ? isOwnedShiny : undefined"
+    @open="openSpecies"
+    @close="opened = null"
+  />
 </template>
 
 <style scoped>
@@ -418,7 +454,6 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
 }
 .bcard.disabled {
   opacity: 0.35;
-  cursor: not-allowed;
 }
 .bcard img {
   width: 96px;
@@ -429,6 +464,12 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
 }
 .bcard b {
   font-size: var(--fs-sm);
+}
+.bcard small {
+  text-align: center;
+}
+.bcard small.faded {
+  opacity: 0.5;
 }
 .types {
   display: flex;
