@@ -50,6 +50,10 @@
 * {
   box-sizing: border-box;
 }
+/* Keep room for the scrollbar on both sides, always: pages with and without one stay put and centred. */
+html {
+  scrollbar-gutter: stable both-edges;
+}
 html,
 body {
   margin: 0;

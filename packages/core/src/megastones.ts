@@ -115,7 +115,7 @@ export function megaStoneRows(game: GameData, save: RawSave, now: number): Stone
   for (const s of src.spots)
     add(s.stone, {
       kind: 'spot',
-      text: `Have ${listNames(s.team)} in your team (one roll per ${src.spotGap} battles there)`,
+      text: `Have ${listNames(s.team)} in your team (one roll each lap that enters it, at most once per ${src.spotGap} battles)`,
       places: placesOf([s.at]),
       ...(s.when ? { when: s.when } : {}),
       rate: s.rate,

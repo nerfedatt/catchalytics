@@ -6,6 +6,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- Web: 🔔 alerts bell (top right of the header; in the Dashboard panel's header on the Dashboard). Mega raid and Mega Stone alerts are kept in this browser, with unread count, read state and Clear; desktop notifications stay optional.
+
+### Changed
+
+- Web: Mega alerts run on every page of the dashboard, not only on the Mega Evolution page, and a window is never told twice, even after a reload.
+- Core: team-spot text says when it rolls: once per lap entering the place, at most once per 15 battles.
+
+### Fixed
+
+- Web: pages no longer shift sideways when the scrollbar appears or goes (the scrollbar gutter is always kept, on both sides).
+
 ## [0.4.2] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

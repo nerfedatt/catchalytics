@@ -2,7 +2,9 @@
 import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import pokeball from './assets/pokeball.svg';
+import NotificationBell from './components/NotificationBell.vue';
 import TypeTooltip from './components/TypeTooltip.vue';
+import { startMegaWatch } from './composables/alerts.ts';
 import { useGameData } from './composables/gameData.ts';
 import { syncFromExtension, useSave } from './composables/save.ts';
 
@@ -10,6 +12,8 @@ const route = useRoute();
 const { data, error } = useGameData();
 const { save } = useSave();
 onMounted(() => void syncFromExtension());
+// Mega raid and stone alerts, on every page.
+startMegaWatch();
 const fmt = (n?: number) => (n ?? 0).toLocaleString('en-US');
 const items = computed(() => save.value?.items ?? {});
 const nav = [
@@ -68,6 +72,7 @@ const nav = [
           <span class="pill" title="Battle Points">BP {{ fmt(save.tower?.bp) }}</span>
           <span class="pill" title="Shards">💠 {{ fmt(items['event-shard']) }}</span>
         </div>
+        <NotificationBell />
       </header>
       <p v-if="error" class="panel panel-body err">{{ error }}</p>
       <RouterView v-else-if="data" />

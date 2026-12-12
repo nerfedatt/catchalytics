@@ -17,6 +17,7 @@ import {
   type Species,
 } from '@pokecatch/core';
 import PokemonDetail from '../components/PokemonDetail.vue';
+import NotificationBell from '../components/NotificationBell.vue';
 import SaveLoader from '../components/SaveLoader.vue';
 import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { gameDay, useSave } from '../composables/save.ts';
@@ -86,6 +87,7 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
   <section class="panel">
     <div class="panel-head red">
       🏠 Dashboard <span class="aside">Game day {{ today }}</span>
+      <NotificationBell class="head-bell" />
     </div>
     <div class="panel-body">
       <div class="top">
@@ -269,6 +271,9 @@ code {
 }
 .pill.money {
   color: var(--yellow);
+}
+.head-bell {
+  margin-left: 0;
 }
 .loader-right {
   margin-left: auto;

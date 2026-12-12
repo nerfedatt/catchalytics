@@ -458,7 +458,7 @@ export interface MegaSources {
   shinyFirst: number;
   /** KO a family member at a place (any place when none), under a condition. One roll per KO. */
   drops: { stones: string[]; fam: number[]; rate: number; when?: string; at?: MegaPlace[] }[];
-  /** Have these Pokémon in your team at a place: one roll per `spotGap` battles. */
+  /** Have these Pokémon in your team at a place: one roll as a lap enters it, at most once per `spotGap` battles (all battles count). */
   spots: { stone: string; team: number[]; rate: number; when?: string; at: MegaPlace }[];
   spotGap: number;
   /** Raise this species to the top rank (shiny one → shiny stone). */

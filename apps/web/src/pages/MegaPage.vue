@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   REGIONS,
   megaStoneRows,
@@ -18,6 +18,7 @@ import PageTabs from '../components/PageTabs.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import type { PixelOption } from '../ui.ts';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
+import { alertsOn, toggleAlerts } from '../composables/alerts.ts';
 import { qEnum, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 
@@ -153,66 +154,8 @@ const placeGroups = (x: StoneSource) => {
   });
 };
 
-// ---- Alerts: a browser notification when a raid you still want starts, while this page is open somewhere. ----
-const ALERT_KEY = 'afk.megaAlerts';
-const alerts = ref(localStorage.getItem(ALERT_KEY) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted');
-async function toggleAlerts() {
-  if (alerts.value) {
-    alerts.value = false;
-  } else if (typeof Notification !== 'undefined') {
-    alerts.value = (await Notification.requestPermission()) === 'granted';
-  }
-  localStorage.setItem(ALERT_KEY, alerts.value ? '1' : '0');
-}
-const told = new Set<string>();
-watch(
-  [raids, alerts],
-  () => {
-    if (!alerts.value || !sky.value?.raidsOpen) return;
-    for (const x of raids.value) {
-      const w = x.windows.find((w) => w.now);
-      if (!w || !x.reached || !wanted(x)) continue;
-      const id = `${x.raid.key}@${w.start}`;
-      if (told.has(id)) continue;
-      told.add(id);
-      new Notification(`Mega raid: ${nameOf(x.raid.mega)}`, {
-        body: `${x.raid.places.join(' / ')} (${x.chapterName}) until ${timeOf(w.end)}. ${stoneName(x.raid.key)}: ${pct(x.raid.gem ?? data.value!.hunt!.megaChapter.gem)} a win.`,
-        icon: spriteUrl(x.raid.mega),
-        tag: id,
-      });
-    }
-  },
-  { immediate: true },
-);
-// Stone drops and team spots that only happen under a condition (weather, day, night): tell when one starts, for a
-// stone you still lack a variant of.
-watch(
-  [stones, alerts],
-  () => {
-    if (!alerts.value || !sky.value?.raidsOpen) return;
-    for (const st of stones.value) {
-      if (st.owned.normal && st.owned.shiny) continue;
-      for (const x of st.sources) {
-        if (!x.when || !x.live || (x.kind !== 'drop' && x.kind !== 'spot')) continue;
-        const id = `${st.key}:${x.kind}:${x.when}@${x.until ?? hour.value}`;
-        if (told.has(id)) continue;
-        told.add(id);
-        new Notification(`${st.name}: ${condLabel(x.when)} now`, {
-          body: `${x.text}${
-            x.places.length
-              ? ` · ${placeGroups(x)
-                  .map((g) => `${g.region}: ${g.text}`)
-                  .join(' · ')}`
-              : ''
-          }${x.until ? ` until ${timeOf(x.until)}` : ''}${x.rate ? ` · ${pct(x.rate)}` : ''}`,
-          icon: itemUrl(st.key),
-          tag: id,
-        });
-      }
-    }
-  },
-  { immediate: true },
-);
+// Alerts run on every page (composables/alerts.ts); this page only has the switch.
+const alerts = alertsOn;
 </script>
 
 <template>
@@ -252,7 +195,7 @@ watch(
         </div>
         <p v-if="alerts" class="muted small">
           You'll get a notification when a raid for a stone you're missing starts, or a stone drop that needs a weather or time of day
-          opens, as long as this page stays open (a background tab is fine).
+          opens, as long as a tab of this dashboard stays open, on any page (a background tab is fine). The 🔔 bell keeps them all.
         </p>
         <div class="rows">
           <div v-for="x in raids" :key="x.raid.key" class="row raid" :class="{ dim: !x.reached || !wanted(x) }">
@@ -302,8 +245,9 @@ watch(
         </div>
         <p class="muted small">
           A drop, team spot, raid or geode gives the variant you lack; with neither owned it's shiny
-          {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time. Rates are per KO (drops), per roll (team spots, one per
-          {{ data.hunt.mega?.spotGap }} battles there) or per win (raids). The rolls themselves are never predicted.
+          {{ pct(data.hunt.mega?.shinyFirst ?? 0) }} of the time. Rates are per KO (drops), per roll (team spots: one roll when a lap enters
+          the place, at most once per {{ data.hunt.mega?.spotGap }} battles anywhere) or per win (raids). The rolls themselves are never
+          predicted.
         </p>
         <section v-if="stonesNow.length" class="group">
           <h3>
