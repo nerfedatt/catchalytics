@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- Web: Mega Stones tab is a grid like the game's: every stone with its name, faded until you own a variant, ✔ (gold: ready, green: used) and ✨ marks, a green border when a source is on now. Selecting one shows the Mega (art, types), the stone, its state (to find, ready, used), your base Pokémon, the hint and how to get it; ✦ switches to the shiny stone. The URL keeps the selected stone.
+- Web: Mega alerts show the Mega's sprite with its stone in the corner, and a few short lines: where (region, place, loop), how and the odds, until when.
+
 ## [0.4.9] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
