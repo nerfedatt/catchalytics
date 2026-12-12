@@ -57,7 +57,8 @@ const nav = [
     </aside>
 
     <main>
-      <header class="top panel">
+      <!-- The Dashboard shows this in its own panel. -->
+      <header v-if="route.name !== 'dashboard'" class="top panel">
         <b class="who title">
           {{ save?.trainer?.name ?? 'No save loaded' }}<span v-if="save?.trainer?.tag" class="muted">#{{ save.trainer.tag }}</span>
         </b>

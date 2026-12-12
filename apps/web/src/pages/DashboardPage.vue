@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import {
   dexProgress,
   gradeScale,
@@ -12,7 +12,11 @@ import {
   letter,
   REGIONS,
   dailyChecklist,
+  weeklyChecklist,
+  type SaveMon,
+  type Species,
 } from '@pokecatch/core';
+import PokemonDetail from '../components/PokemonDetail.vue';
 import SaveLoader from '../components/SaveLoader.vue';
 import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { gameDay, useSave } from '../composables/save.ts';
@@ -45,6 +49,18 @@ const checklist = computed(() => {
   return dailyChecklist(s, today).map((x) => ({ ...x, to: x.path }));
 });
 
+const weekly = computed(() => (save.value && data.value ? weeklyChecklist(data.value, save.value) : []));
+const items = computed(() => save.value?.items ?? {});
+
+const opened = ref<{ species: Species; mon: SaveMon | null } | null>(null);
+const byIdAll = computed(() => (data.value ? speciesById(data.value) : new Map<number, Species>()));
+const ownedIds = computed(() => new Set(save.value ? allMons(save.value).map((x) => x.mon.id) : []));
+const openSpecies = (id: number) => {
+  const sp = byIdAll.value.get(id);
+  const mon = save.value ? allMons(save.value).find((x) => x.mon.id === id)?.mon : undefined;
+  if (sp) opened.value = { species: sp, mon: mon ?? null };
+};
+
 const strongest = computed(() => {
   const d = data.value,
     s = save.value,
@@ -71,7 +87,20 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
       🏠 Dashboard <span class="aside">Game day {{ today }}</span>
     </div>
     <div class="panel-body">
-      <SaveLoader />
+      <div class="top">
+        <div class="who">
+          <b class="title"
+            >{{ save?.trainer?.name ?? 'No save loaded' }}<span v-if="save?.trainer?.tag" class="muted">#{{ save.trainer.tag }}</span></b
+          >
+          <div v-if="save" class="pills">
+            <span class="pill money">{{ fmt(save.money) }} ₽</span>
+            <span class="pill" title="Rare Candies">🍬 {{ fmt(items['rare-candy']) }}</span>
+            <span class="pill" title="Battle Points">BP {{ fmt(save.tower?.bp) }}</span>
+            <span class="pill" title="Shards">💠 {{ fmt(items['event-shard']) }}</span>
+          </div>
+        </div>
+        <SaveLoader class="loader-right" />
+      </div>
       <p v-if="!save" class="muted help">
         Load your save to see your progress. With the toolkit: <code>npm run save:export</code>, then “From toolkit” (dev server) or “Load
         save file” with <code>private/save.json</code>. Your save stays in this browser; nothing is uploaded.
@@ -87,9 +116,9 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
       </div>
     </section>
 
-    <div class="two">
+    <div class="three">
       <section class="panel">
-        <div class="panel-head orange">✅ Today</div>
+        <div class="panel-head orange">✅ Daily</div>
         <ul class="panel-body checks">
           <li v-for="c in checklist" :key="c.label" :class="{ done: c.done }">
             <RouterLink :to="c.to" class="citem" :title="`Open ${c.label}: ranking and team`">
@@ -103,10 +132,29 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
       </section>
 
       <section class="panel">
+        <div class="panel-head blue">📅 Weekly</div>
+        <ul class="panel-body checks">
+          <li v-for="c in weekly" :key="c.key" :class="{ done: c.done, locked: c.locked }">
+            <component
+              :is="c.path ? 'RouterLink' : 'div'"
+              :to="c.path"
+              class="citem"
+              :title="c.forever ? 'Every form caught: done for good' : c.label"
+            >
+              <span class="box" :class="{ forever: c.forever }" />
+              <span class="ico">{{ c.icon }}</span>
+              <span class="lbl">{{ c.label }}</span>
+              <span class="state">{{ c.progress }}{{ c.path ? ' ›' : '' }}</span>
+            </component>
+          </li>
+        </ul>
+      </section>
+
+      <section class="panel">
         <div class="panel-head red">📕 Pokédex</div>
         <div class="panel-body dex">
           <div v-for="r in dex" :key="r.region" class="dexrow" :style="{ '--c': regionColor(r.region) }">
-            <span class="region">{{ r.name }}</span>
+            <span class="region-chip">{{ r.name }}</span>
             <div class="bar"><span :style="{ width: `${(100 * r.caught) / r.total}%` }" /></div>
             <span class="num">{{ r.caught }} / {{ r.total }}</span>
             <span class="num gold" :title="`Shiny stat bonus +${Math.round((bonus?.[r.region] ?? 0) * 100)}%`"
@@ -124,9 +172,14 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
           v-for="x in strongest"
           :key="x.mon.uid"
           class="mini"
+          role="button"
+          tabindex="0"
+          :title="`Open ${x.sp.name}`"
           :style="{
             background: `radial-gradient(circle at 0 100%, color-mix(in srgb, ${tierColor(x.sp.tier)} 32%, transparent) 0, transparent 60%), var(--panel-2)`,
           }"
+          @click="opened = { species: x.sp, mon: x.mon }"
+          @keydown.enter="opened = { species: x.sp, mon: x.mon }"
         >
           <span v-if="x.mon.rank" class="rank">{{ roman(x.mon.rank) }}</span>
           <img :src="spriteUrl(x.mon.id, !!x.mon.shiny)" :alt="x.sp.name" loading="lazy" />
@@ -139,6 +192,17 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
       </div>
     </section>
   </template>
+  <PokemonDetail
+    v-if="opened && data"
+    :species="opened.species"
+    :shiny="!!opened.mon?.shiny"
+    :mine="opened.mon"
+    :bonus="bonus"
+    matchup-key="overall"
+    :is-owned="(id: number) => ownedIds.has(id)"
+    @open="openSpecies"
+    @close="opened = null"
+  />
 </template>
 
 <style scoped>
@@ -174,10 +238,61 @@ code {
   font-weight: 400;
   font-size: 34px;
 }
-.two {
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.who .title {
+  font-size: var(--fs-title-sm);
+  font-weight: 400;
+}
+.pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pill {
+  background: var(--sunken);
+  border: 2px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 4px 12px;
+}
+.pill.money {
+  color: var(--yellow);
+}
+.loader-right {
+  margin-left: auto;
+}
+.loader-right :deep(.row) {
+  justify-content: flex-end;
+}
+.three {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: 1fr 1fr 1.7fr;
   gap: 18px;
+}
+.checks li.locked {
+  opacity: 0.6;
+}
+.box.forever {
+  background-color: var(--yellow);
+  border-color: #b8860b;
+}
+.mini {
+  cursor: pointer;
+}
+.mini:hover,
+.mini:focus-visible {
+  border-color: var(--line-hover);
 }
 .checks {
   list-style: none;
@@ -250,16 +365,6 @@ code {
   gap: 12px;
   align-items: center;
 }
-.region {
-  padding: 1px 8px;
-  border-radius: var(--r-xs);
-  background: var(--c);
-  color: #fff;
-  text-align: center;
-  font-size: var(--fs-sm);
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.35);
-  box-shadow: inset 0 -2px rgba(0, 0, 0, 0.25);
-}
 .num {
   text-align: right;
   font-size: var(--fs-sm);
@@ -296,8 +401,16 @@ code {
   color: var(--yellow);
   text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
 }
-@media (max-width: 1000px) {
-  .two {
+@media (max-width: 1300px) {
+  .three {
+    grid-template-columns: 1fr 1fr;
+  }
+  .three > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 800px) {
+  .three {
     grid-template-columns: 1fr;
   }
 }
