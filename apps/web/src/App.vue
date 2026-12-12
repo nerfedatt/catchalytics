@@ -27,6 +27,7 @@ const nav = [
   { to: '/candy', label: 'Candy Factory', icon: '🍬' },
   { to: '/raid', label: 'Shiny Raid', icon: '✨' },
   { to: '/legends', label: 'Legendary Bosses', icon: '🐉' },
+  { to: '/pokedex', label: 'Pokédex', icon: '📕' },
   { to: '/afk', label: 'AFK Farming', icon: '🧭' },
   { to: '/mega', label: 'Mega Evolution', icon: '💠' },
   { to: '/power-ups', label: 'Power-Ups', icon: '💪' },
