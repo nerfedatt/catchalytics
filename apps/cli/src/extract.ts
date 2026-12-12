@@ -506,6 +506,13 @@ function candyRules() {
     CAMP: C.CAMP,
     STEP: C.STEP,
     SB_DAY: C.SB_DAY,
+    K: C.K ?? 1,
+    K2: C.K2 ?? 1,
+    OVER_PAY: C.OVER_PAY ?? 0,
+    SIZES: (C.SIZES as [number, string][]).map(([lv, k]): [number, string] => [Number.isFinite(lv) ? lv : 999, k]),
+    SB_N: C.SB_N,
+    SB_AT: C.SB_AT,
+    SB_EVERY: C.SB_EVERY,
   };
 }
 
@@ -1211,6 +1218,7 @@ const slim: GameData = {
       rankXp: UG.RANK_XP,
       candyMult: CONFIG.EXP_CANDY_MULT,
       candies: Object.fromEntries(Object.entries(CONFIG.EXP_CANDIES as Record<string, Loose>).map(([k, v]) => [k, v.xp])),
+      prices: Object.fromEntries(Object.entries(CONFIG.EXP_CANDIES as Record<string, Loose>).map(([k, v]) => [k, v.price])),
       active: CONFIG.XP_ACTIVE_BONUS,
       buddy: CONFIG.BUDDY_XP_MULT,
       regionXp: { kanto: 1, ...CONFIG.REGION_XP },
