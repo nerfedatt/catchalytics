@@ -72,6 +72,8 @@ export interface Species {
   learnStatus?: [number, string][];
   /** What it evolves into, as the game uses it at runtime. */
   evo?: Evolution[];
+  /** Catch rate (0–255), as in the main games. */
+  capture?: number;
   /** Opaque box [x0, y0, x1, y1] of its still art (`art/still/<id>.png`), from the game's SPRITE_BOUNDS. */
   artBox?: [number, number, number, number];
 }
@@ -233,6 +235,8 @@ export interface HuntRoute {
   safari?: boolean;
   /** Its climate (weather key → weight, region rules applied); none: no weather here. */
   sky?: Record<string, number>;
+  /** Wild fights per lap. */
+  wild?: number;
   spawns: HuntSpawn[];
 }
 
@@ -263,6 +267,12 @@ export interface HuntChapter {
   sky?: Record<string, number>;
   /** Fixed weather (or a cycle by hour) that overrides the roll. */
   weather?: string | string[];
+  /** Level band of its wild Pokémon. */
+  lv?: [number, number];
+  /** Wild fights per lap on routes with no spawn table here (fixed species lists). */
+  wildOther?: number;
+  /** Trainer fights per lap (route trainers, trainer and gym steps). */
+  trainers?: number;
   routes: HuntRoute[];
   statics: HuntStatic[];
 }
@@ -297,6 +307,42 @@ export interface HuntData {
   megaRaids: MegaRaid[];
   /** Mega raid odds: an hour's start chance (`event`), stone drop per win (`gem`), shiny Mega per fight (`shiny`). */
   megaChapter: { event: number; gem: number; shiny: number };
+  mega?: MegaSources;
+  /** Wild shiny odds (CONFIG.SHINY_RATE, doubled once the region's dex is complete) and catching (CAPTURE_BONUS, CAPTURE_MAX). */
+  shiny?: { rate: number; captureBonus: number; captureMax: number; stageOdds: number[] };
+}
+
+/** A place named in the Mega module: a route name, its region, and the chapters that cross it. */
+export interface MegaPlace {
+  region?: RegionKey;
+  name: string;
+  chapters: number[];
+}
+
+/** Every way to get a Mega Stone besides the raids (the game's `Mega` module). All need the Kalos League won. */
+export interface MegaSources {
+  /** A drop with neither variant owned is shiny this often. Owning one variant makes the drop the other. */
+  shinyFirst: number;
+  /** KO a family member at a place (any place when none), under a condition. One roll per KO. */
+  drops: { stones: string[]; fam: number[]; rate: number; when?: string; at?: MegaPlace[] }[];
+  /** Have these Pokémon in your team at a place: one roll per `spotGap` battles. */
+  spots: { stone: string; team: number[]; rate: number; when?: string; at: MegaPlace }[];
+  spotGap: number;
+  /** Raise this species to the top rank (shiny one → shiny stone). */
+  rank: { stone: string; species: number }[];
+  tower: { stone: string; floor: number; shiny: number };
+  /** Hatch this species' egg (shiny egg → shiny stone). */
+  egg: { stone: string; species: number };
+  /** Eggs hatched while this species boards (a shiny one counts toward the shiny stone). */
+  nurse: { stone: string; species: number; births: number };
+  /** Supreme geode: this chance of one of these stones. */
+  geode: { stones: string[]; rate: number };
+  /** Given in the adventure. */
+  gifts: { stones: string[]; chapter: number; place: string; starter?: number }[];
+  /** The Game Corner's top Mega prize. */
+  casino: string[];
+  /** The game's one-line hint per stone. */
+  hints: Record<string, string>;
 }
 
 /** One legend zone (`LegendZones.ZONES` and `ROAM_ZONES`), see core/legend.ts. */

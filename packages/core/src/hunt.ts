@@ -42,7 +42,7 @@ export function nightsUntilMoon(moon: 'full' | 'new', t: number): number {
 }
 
 /** Where a condition is checked: a route of a chapter (weather applies), or nowhere in particular (time only). */
-interface Spot {
+export interface Spot {
   chapter?: number;
   route?: HuntRoute;
 }
@@ -72,14 +72,14 @@ function onAt(slot: number, c: Conds, spot: Spot, hunt: HuntData | undefined, sk
   return c.all.every(h) && (!c.any.length || c.any.some(h)) && !c.not.some(h);
 }
 
-interface Conds {
+export interface Conds {
   any: string[];
   all: string[];
   not: string[];
 }
 
 /** Now, and the next start within SKY_HOURS (ms). */
-function timing(
+export function timing(
   c: Conds,
   spot: Spot,
   hunt: HuntData | undefined,

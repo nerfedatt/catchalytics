@@ -56,7 +56,14 @@ export interface RawSave {
     }
   >;
   /** Mega Stones: `g` for normal Pokémon, `s` for shiny ones; stone → [ready, in use by a Mega-evolved Pokémon]. */
-  mega?: { g?: Record<string, [number, number]>; s?: Record<string, [number, number]> };
+  mega?: {
+    g?: Record<string, [number, number]>;
+    s?: Record<string, [number, number]>;
+    /** Day Care births counted toward Audinite: [normal, shiny]. */
+    au?: [number, number];
+  };
+  /** Active berry buffs, by family (`shiny`, `capture`…): the berry and when it runs out. */
+  buffs?: Record<string, { key: string; until: number }>;
   /**
    * Shiny raids. Keys are `region|day`: `tried` (fights started), `done` (caught, time), `doneBoss` (caught, boss id).
    * `reroll` is today's redraw (from one region to another). Today's draw itself isn't in the save.
@@ -68,7 +75,7 @@ export interface RawSave {
     doneBoss?: Record<string, number>;
     reroll?: { day: string; from: string; to: string };
   };
-  tower?: { bp?: number; best?: { week?: string; floor?: number } };
+  tower?: { bp?: number; top?: number; best?: { week?: string; floor?: number } };
   under?: {
     day?: string;
     sent?: number;

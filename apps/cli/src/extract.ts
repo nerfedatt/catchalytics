@@ -14,7 +14,9 @@ import type {
   HuntRoute,
   HuntSpawn,
   HuntStatic,
+  MegaPlace,
   MegaRaid,
+  MegaSources,
   Move,
   RawSpecies,
   RegionKey,
@@ -171,6 +173,7 @@ const toSpecies = (p: RawSpecies, LEARN: Map<number, [number, string, number][]>
     learn,
     ...(learnStatus.length ? { learnStatus } : {}),
     ...(evo.length ? { evo } : {}),
+    ...(p.captureRate ? { capture: p.captureRate } : {}),
     ...(SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] ? { artBox: SPRITE_BOUNDS[`assets/pokemon/art/still/${p.id}.png`] } : {}),
   };
 };
@@ -512,6 +515,11 @@ function huntData(): HuntData {
     if (c.reg) region = c.reg;
     const routes: HuntRoute[] = [];
     const statics: HuntStatic[] = [];
+    let wildOther = 0;
+    // Trainer fights per lap: route trainers plus trainer and gym steps.
+    let trainers = 0;
+    for (const s of c.steps as Loose[])
+      trainers += s.kind === 'route' ? (s.trainers ?? 0) : s.kind === 'trainer' || s.kind === 'gym' ? 1 : 0;
     // The chapter's weather roll is weighted by every outdoor route's climate (`B`: the raw `indoor` flag only).
     const sky: Record<string, number> = {};
     for (const s of c.steps as Loose[])
@@ -520,7 +528,10 @@ function huntData(): HuntData {
       if (s.kind === 'route' && s.wild) {
         const key = keyOf(s);
         const hab = key ? HAB[key] : null;
-        if (!hab) continue;
+        if (!hab) {
+          wildOther += s.wild;
+          continue;
+        }
         const base: Record<string, number> = { ...(hab.base ?? {}) };
         for (const [zone, x] of Object.entries(extras)) if (key && inZone(zone, key)) Object.assign(base, x.pool);
         const quest: Record<string, string> = {};
@@ -561,6 +572,7 @@ function huntData(): HuntData {
           name: en(s.name)!,
           ...(isIndoor(s) ? { indoor: true } : climateOf(s, region) ? { sky: climateOf(s, region)! } : {}),
           ...(safari ? { safari: true } : {}),
+          wild: s.wild,
           spawns: spawns.filter((x) => x.pct > 0 || x.when),
         });
       } else if (['static', 'gift', 'egg', 'trade'].includes(s.kind) && (s.id || s.gift?.choices)) {
@@ -584,6 +596,9 @@ function huntData(): HuntData {
       ...(c.league ? { league: true } : {}),
       ...(Object.keys(sky).length ? { sky } : {}),
       ...(c.weather ? { weather: c.weather } : {}),
+      ...(Array.isArray(c.lv) ? { lv: c.lv as [number, number] } : {}),
+      ...(wildOther ? { wildOther } : {}),
+      trainers,
       routes,
       statics,
     };
@@ -610,7 +625,117 @@ function huntData(): HuntData {
     },
     megaRaids: megaRaids(STORY),
     megaChapter: { event: CONFIG.MEGA_CHAPTER.EVENT, gem: CONFIG.MEGA_CHAPTER.GEM, shiny: CONFIG.MEGA_CHAPTER.SHINY },
+    mega: megaSources(STORY),
+    shiny: {
+      rate: CONFIG.SHINY_RATE,
+      captureBonus: CONFIG.CAPTURE_BONUS,
+      captureMax: CONFIG.CAPTURE_MAX,
+      stageOdds: CONFIG.STAGE_ODDS,
+    },
   };
+}
+
+/** Every Mega Stone source of the game's `Mega` module (DROPS, SPOTS, RANK_GEMS, TOWER_GEM, NURSE…), geodes and adventure gifts. */
+function megaSources(STORY: Loose): MegaSources {
+  // Minified names change with each build: read them from the module's export object.
+  const at = src.indexOf('return{SHINY_FIRST:');
+  if (at < 0) throw new Error('Mega module not found (return{SHINY_FIRST:…}).');
+  const body = src.slice(src.lastIndexOf('a.MEGA_GEMS||[]', at), at);
+  const names = Object.fromEntries(
+    src
+      .slice(at + 7, src.indexOf('}', at))
+      .split(',')
+      .map((kv) => kv.split(':')),
+  ) as Record<string, string>;
+  const esc = (v: string) => v.replace(/\$/g, '\\$');
+  const value = (exp: string) => {
+    const m = new RegExp(`[,{;\\s]${esc(names[exp])}=`).exec(body);
+    if (!m) throw new Error(`Mega module: ${exp} not found.`);
+    return m.index + m[0].length;
+  };
+  const lit = (exp: string): any => evalLoose(literalAfter(body, '', value(exp)));
+  const num = (exp: string) => +/^[\d.e]+/.exec(body.slice(value(exp)))![0];
+  const drops: Loose[] = lit('DROPS');
+  const spots: Loose[] = lit('SPOTS');
+  const rank: Record<string, string> = lit('RANK_GEMS');
+  const tower: Loose = lit('TOWER_GEM');
+  // Kangaskhan's egg species sits right before the NURSE constant.
+  const eggSpecies = +new RegExp(`=(\\d+),${esc(names.NURSE)}=`).exec(body)![1];
+  // Places are "region:Route name" (or a bare name, any region), as the game's `se` matches them.
+  const chapters = STORY.CHAPTERS as Loose[];
+  const regs: RegionKey[] = [];
+  let reg: RegionKey = 'kanto';
+  for (const c of chapters) regs.push((reg = c.reg ?? reg));
+  const place = (p: string): MegaPlace => {
+    const [r, name] = p.includes(':') ? (p.split(':') as [RegionKey, string]) : [undefined, p];
+    const hits = chapters
+      .map((c, i) => (c.steps as Loose[]).some((s) => s.name === name && (!r || regs[i] === r)) && i)
+      .filter((i): i is number => typeof i === 'number');
+    return { ...(r ? { region: r } : {}), name: UI[name] ?? name, chapters: hits };
+  };
+  const gifts: MegaSources['gifts'] = [];
+  const gems = new Set((take('MEGA_GEMS') as Loose[]).map((g) => g.key));
+  chapters.forEach((c, i) => {
+    for (const s of c.steps as Loose[]) {
+      if (s.kind !== 'gift') continue;
+      const add = (items: unknown, starter?: number) => {
+        const stones = ((items as string[]) ?? []).filter((k) => gems.has(k));
+        if (stones.length) gifts.push({ stones, chapter: i, place: UI[s.name] ?? s.name, ...(starter ? { starter } : {}) });
+      };
+      if (!s.byStarter) add(s.gift?.items);
+      else {
+        const others = Object.entries(s.byStarter as Loose).filter(([k]) => /^\d+$/.test(k));
+        const mine = new Set(others.map(([k]) => +k));
+        // The default gift goes to the starter the variants don't name (Bulbasaur in Kalos).
+        const def = [1, 4, 7].find((n) => !mine.has(n));
+        add(s.gift?.items, def);
+        for (const [k, v] of others) add((v as Loose).gift?.items, +k);
+      }
+    }
+  });
+  return {
+    shinyFirst: num('SHINY_FIRST'),
+    drops: drops.map((d) => ({
+      stones: ([] as string[]).concat(d.gem),
+      fam: d.fam,
+      rate: d.rate,
+      ...(d.when ? { when: d.when } : {}),
+      ...(d.at ? { at: (d.at as string[]).map(place) } : {}),
+    })),
+    spots: spots.map((d) => ({
+      stone: d.gem,
+      team: d.team,
+      rate: num('SPOT_RATE'),
+      ...(d.when ? { when: d.when } : {}),
+      at: place(d.at),
+    })),
+    spotGap: num('SPOT_GAP'),
+    rank: Object.entries(rank).map(([id, stone]) => ({ stone, species: +id })),
+    tower: { stone: tower.key, floor: tower.floor, shiny: tower.shiny },
+    egg: { stone: 'kangaskhanite', species: eggSpecies },
+    nurse: { stone: 'audinite', species: num('NURSE'), births: num('NURSE_EGGS') },
+    geode: { stones: UG.MEGA_STONES?.KEYS ?? [], rate: UG.MEGA_STONES?.RATE ?? 0 },
+    gifts,
+    casino: casinoStone(),
+    hints: stoneHints(),
+  };
+}
+
+/** The Game Corner's top Mega prize (`item==="mega"?x.g||Yr`, Yr = "alakazite"). */
+function casinoStone(): string[] {
+  const name = /\.item==="mega"\?\w+\.g\|\|([\w$]+)/.exec(src)?.[1];
+  const key = name && new RegExp(`[,\\s]${name.replace(/\$/g, '\\$')}="([\\w-]+)"`).exec(src)?.[1];
+  return key ? [key] : [];
+}
+
+/** The in-game hint of each Mega Stone (`venusaurite:()=>e("…")`), in English. */
+function stoneHints(): Record<string, string> {
+  const at = src.indexOf('venusaurite:()=>e(');
+  if (at < 0) return {};
+  const body = literalAfter(src, '', src.lastIndexOf('{', at));
+  const out: Record<string, string> = {};
+  for (const m of body.matchAll(/"?([\w-]+)"?:\(\)=>e\("((?:[^"\\]|\\.)*)"\)/g)) out[m[1]] = UI[m[2]] ?? m[2];
+  return out;
 }
 
 /** The Mega raids (`MegaChapters` RAIDS): where, under which weather, and their chapter index (matched like the game's `ia`). */
