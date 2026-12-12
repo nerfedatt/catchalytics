@@ -6,6 +6,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Added
+
+- Web: the Pokémon card has a "Where to find it" section, like the game's dex card: wild chapters and routes by region (best share of encounters, conditions), one-off encounters and gifts, legend zones, the World Boss, evolutions (click the sprite to open it), Mega Evolution and Mega raids, and form rules.
+- Web: prev / next arrows (and ← / →) on the card step through the Ranking list as filtered and sorted.
+- Web: forms with their own types or stats (Darmanitan Zen Mode, Rotom, Arceus plates, Pumpkaboo sizes…) appear in the card's family tree; Arceus' 16 plates pack into a compact grid.
+
+### Changed
+
+- Web: Pokémon card: shorter stats block (smaller Base / Yours buttons, thinner bars, tighter rows), the whole Grades column scrolls, the taste stat-by-stat grade line is gone, and the per-opponent explanation moved to a tooltip on "per opponent".
+
+### Fixed
+
+- Web: in shiny mode the card's ✦ toggle no longer turns yellow, and family names keep their font size.
+
 ## [0.4.7] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`

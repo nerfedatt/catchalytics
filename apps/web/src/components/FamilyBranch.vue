@@ -7,6 +7,8 @@ export interface FamilyNode {
   how?: Evolution;
   /** A Mega form, reached with its stone (`how.item`; none for the legendary Megas). */
   mega?: boolean;
+  /** A form with its own types or stats (Zen Mode, Rotom, Arceus plates…): the edge label. */
+  form?: string;
   kids: FamilyNode[];
 }
 </script>
@@ -21,6 +23,8 @@ const props = defineProps<{
   current: number;
   shiny: boolean;
   isOwned?: (id: number) => boolean;
+  /** A smaller node, in a packed set of forms. */
+  small?: boolean;
 }>();
 const emit = defineEmits<{ open: [id: number] }>();
 const { data } = useGameData();
@@ -28,14 +32,19 @@ const { data } = useGameData();
 /** Species and forms (Megas are family members too). */
 const byId = computed(() => new Map((data.value ? allSpecies(data.value) : []).map((s) => [s.id, s])));
 const nameOf = (id: number) => byId.value.get(id)?.name ?? `No. ${id}`;
+/** Under its name in the node: a form's own label (Zen Mode, Heat Form, Fire…), since its base is in the tree too. */
+const labelOf = (id: number) => {
+  const s = byId.value.get(id);
+  return s?.base != null && !s.mega && s.form ? s.form : nameOf(id);
+};
 const pretty = (key: string) => data.value?.itemNames?.[key] ?? key.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 /** Still art like the game's family card; the small sprite if the art is missing. */
 const artFailed = ref(false);
 /** Item icons the game's site doesn't have: show the item's name instead. */
 const noIcon = ref(new Set<string>());
 /** Picture area of a node. */
-const PIC_W = 60;
-const PIC_H = 52;
+const PIC_W = props.small ? 40 : 60;
+const PIC_H = props.small ? 36 : 52;
 /** Crop the art to its opaque box (the game's SPRITE_BOUNDS) and scale it to fill the picture area. */
 const artStyle = computed(() => {
   const b = byId.value.get(props.node.id)?.artBox;
@@ -49,6 +58,11 @@ const artStyle = computed(() => {
 const owned = computed(() => (props.isOwned ? props.isOwned(props.node.id) : null));
 /** More than two branches wrap into two rows, so wide families (Eevee, Tyrogue) stay short. */
 const cols = computed(() => (props.node.kids.length > 2 ? Math.ceil(props.node.kids.length / 2) : 1));
+/** Many leaf forms of one kind (Arceus' 16 plates): one shared arrow and a packed grid of small nodes. */
+const pack = computed(() => {
+  const k = props.node.kids;
+  return k.length > 6 && k.every((x) => !x.kids.length && x.form && x.form === k[0].form);
+});
 const howText = (e: Evolution) =>
   [
     e.level ? `Lv. ${e.level}` : '',
@@ -65,7 +79,7 @@ const howText = (e: Evolution) =>
   <div class="branch">
     <button
       class="node"
-      :class="{ cur: node.id === current, own: owned === true, miss: owned === false }"
+      :class="{ small, cur: node.id === current, own: owned === true, miss: owned === false }"
       :title="nameOf(node.id)"
       :disabled="node.id === current"
       @click="emit('open', node.id)"
@@ -80,12 +94,30 @@ const howText = (e: Evolution) =>
           @error="artFailed = true"
         />
       </span>
-      <span>{{ nameOf(node.id) }}</span>
+      <span class="nm">{{ labelOf(node.id) }}</span>
       <i v-if="shiny" class="shiny-mark" title="Shiny">✦</i>
     </button>
-    <div v-if="node.kids.length" class="kids" :style="{ gridTemplateColumns: `repeat(${cols}, auto)` }">
+    <div v-if="pack" class="kid">
+      <div class="edge" :title="`${node.kids[0].form}: ${node.kids.length} forms`">
+        <span class="lv">{{ node.kids[0].form }}</span>
+        <span class="arrow">→</span>
+      </div>
+      <div class="kids" :style="{ gridTemplateColumns: `repeat(${Math.ceil(node.kids.length / 2)}, auto)` }">
+        <FamilyBranch
+          v-for="k in node.kids"
+          :key="k.id"
+          :node="k"
+          :current="current"
+          :shiny="shiny"
+          :is-owned="isOwned"
+          small
+          @open="emit('open', $event)"
+        />
+      </div>
+    </div>
+    <div v-else-if="node.kids.length" class="kids" :style="{ gridTemplateColumns: `repeat(${cols}, auto)` }">
       <div v-for="k in node.kids" :key="k.id" class="kid">
-        <div class="edge" :title="k.how ? howText(k.how) : ''">
+        <div class="edge" :title="[k.form && `${k.form}: ${nameOf(k.id)}`, k.how && howText(k.how)].filter(Boolean).join(' · ')">
           <img
             v-if="k.how?.item && !noIcon.has(k.how.item)"
             :src="itemUrl(k.how.item)"
@@ -95,6 +127,7 @@ const howText = (e: Evolution) =>
           />
           <span v-else-if="k.how?.item" class="lv">{{ pretty(k.how.item) }}</span>
           <span v-else-if="k.mega" class="lv">Mega</span>
+          <span v-else-if="k.form" class="lv">{{ k.form }}</span>
           <span v-if="k.how?.level" class="lv">Lv. {{ k.how.level }}</span>
           <img v-if="k.how?.party" :src="spriteUrl(k.how.party)" alt="" class="party" />
           <span v-if="k.how?.weather?.length" class="lv">☂</span>
@@ -160,6 +193,9 @@ const howText = (e: Evolution) =>
   color: var(--text);
   cursor: pointer;
 }
+.node.small {
+  width: 48px;
+}
 .node:hover:not(:disabled) {
   border-color: var(--line-hover);
   background: var(--panel-2);
@@ -195,7 +231,7 @@ const howText = (e: Evolution) =>
   object-fit: cover;
   object-position: 50% 75%;
 }
-.node > span:last-child {
+.nm {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
