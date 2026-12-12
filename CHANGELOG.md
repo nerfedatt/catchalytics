@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-12
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
 ### Added
 
 - Web: installable as a desktop app, like the game (Chrome or Edge: the install icon in the address bar), with the Poké Ball as its icon. Opens in its own window and keeps working offline with the last game data it loaded.
