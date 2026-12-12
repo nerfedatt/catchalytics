@@ -34,10 +34,35 @@ const megasOf = computed(() => {
   return m;
 });
 
-/** A form (Rotom form…) shows its base species' family; a Mega is in the tree itself, after its base. */
+/**
+ * Forms with their own types or stats (Zen Mode, Rotom, Arceus plates, event Pikachu…), by the node they hang off: their
+ * base species, or the form their egg hatches as (Gourgeist Small after Pumpkaboo Small, by the base's own evolution step).
+ */
+const formsOf = computed(() => {
+  const m = new Map<number, FamilyNode[]>();
+  const shown = new Map((data.value?.forms ?? []).filter((f) => !f.cosmetic && !f.mega && f.base).map((f) => [f.id, f]));
+  for (const f of shown.values()) {
+    const r = f.rule;
+    const egg = r?.egg != null ? shown.get(r.egg) : undefined;
+    const step = egg && byId.value.get(egg.base!)?.evo?.find((e) => e.to === f.base);
+    const node: FamilyNode = step
+      ? { id: f.id, how: { ...step, to: f.id }, kids: [] }
+      : {
+          id: f.id,
+          how: { to: f.id, ...(r?.weather?.length ? { weather: r.weather } : {}) },
+          form: r?.plate ? 'Plate' : f.unique ? 'Event' : r?.weather?.length ? 'Egg' : 'Form',
+          kids: [],
+        };
+    const at = step ? egg!.id : f.base!;
+    m.set(at, [...(m.get(at) ?? []), node]);
+  }
+  return m;
+});
+
+/** A form with its own entry (Mega, Zen Mode…) is in the tree itself; a cosmetic one shows its base species. */
 const current = computed(() => {
   const s = byId.value.get(props.speciesId);
-  return s?.mega ? s.id : (s?.base ?? props.speciesId);
+  return s?.mega || (s?.base != null && !s.cosmetic) ? s.id : (s?.base ?? props.speciesId);
 });
 const baseOfCurrent = computed(() => byId.value.get(current.value)?.base ?? current.value);
 
@@ -56,6 +81,7 @@ const root = computed<FamilyNode | null>(() => {
         ? []
         : [
             ...(byId.value.get(sid)?.evo ?? []).map((e) => ({ ...build(e.to, depth + 1), how: e })),
+            ...(formsOf.value.get(sid) ?? []).map((n) => ({ ...n, kids: build(n.id, depth + 1).kids })),
             // Like the game's family card: each Mega hangs off its base, its stone on the arrow.
             ...(megasOf.value.get(sid) ?? []).map((x) => ({ id: x.id, how: { to: x.id, item: x.item }, mega: true, kids: [] })),
           ],
@@ -106,6 +132,7 @@ const ownedCount = computed(() => {
   color: var(--green);
 }
 .ftree {
+  max-width: 100%;
   overflow-x: auto;
   padding-bottom: 2px;
 }
