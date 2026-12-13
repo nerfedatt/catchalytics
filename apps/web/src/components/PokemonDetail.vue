@@ -1198,5 +1198,61 @@ h4 {
     flex: none;
     overflow: visible;
   }
+  /* One scrolling column: each part takes its full height (with min-height 0 the rows squeeze and overlap). */
+  .col {
+    min-height: auto;
+  }
+}
+/* Phone: full screen, like the game's dex card; prev / next float at the bottom corners. */
+@media (max-width: 640px) {
+  .backdrop {
+    padding: 0;
+    place-items: stretch;
+  }
+  .frame {
+    width: 100%;
+    height: 100dvh;
+  }
+  .modal {
+    height: 100%;
+    border-width: 0;
+    border-radius: 0;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  .nav {
+    z-index: 2;
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: 44px;
+    height: 44px;
+    font-size: 26px;
+    opacity: 0.92;
+  }
+  .nav.prev {
+    left: calc(12px + env(safe-area-inset-left, 0px));
+  }
+  .nav.next {
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+  .head {
+    gap: 4px 12px;
+    padding: 10px 12px;
+    border-radius: 0;
+  }
+  .art {
+    width: 96px;
+    height: 84px;
+  }
+  .id {
+    flex: 1 1 0;
+  }
+  .id h2 {
+    font-size: 30px;
+    line-height: 32px;
+  }
+  .body {
+    gap: 16px;
+    padding: 12px 12px 64px;
+  }
 }
 </style>

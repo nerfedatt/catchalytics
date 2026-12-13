@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import pokeball from './assets/pokeball.svg';
 import NotificationBell from './components/NotificationBell.vue';
@@ -19,20 +19,53 @@ startMegaWatch();
 usePace();
 const fmt = (n?: number) => (n ?? 0).toLocaleString('en-US');
 const items = computed(() => save.value?.items ?? {});
-const nav = [
-  { to: '/', label: 'Dashboard', icon: '🏠' },
-  { to: '/ranking', label: 'Overall Ranking', icon: '🏆' },
-  { to: '/underground', label: 'Underground', icon: '⛏️' },
-  { to: '/pokeblock', label: 'Pokéblock Boss', icon: '🥊' },
-  { to: '/candy', label: 'Candy Factory', icon: '🍬' },
-  { to: '/raid', label: 'Shiny Raid', icon: '✨' },
-  { to: '/legends', label: 'Legendary Bosses', icon: '🐉' },
-  { to: '/pokedex', label: 'Pokédex', icon: '📕' },
-  { to: '/afk', label: 'AFK Farming', icon: '🧭' },
-  { to: '/mega', label: 'Mega Evolution', icon: '💠' },
-  { to: '/power-ups', label: 'Power-Ups', icon: '💪' },
-  { to: '/scorer', label: 'Scorer (Ref)', icon: '📜' },
+interface NavItem {
+  to: string;
+  label: string;
+  icon: string;
+  /** On the phone's bottom bar. */
+  short: string;
+}
+const nav: NavItem[] = [
+  { to: '/', label: 'Dashboard', icon: '🏠', short: 'Home' },
+  { to: '/ranking', label: 'Overall Ranking', icon: '🏆', short: 'Ranking' },
+  { to: '/underground', label: 'Underground', icon: '⛏️', short: 'Underground' },
+  { to: '/pokeblock', label: 'Pokéblock Boss', icon: '🥊', short: 'Pokéblock' },
+  { to: '/candy', label: 'Candy Factory', icon: '🍬', short: 'Candy' },
+  { to: '/raid', label: 'Shiny Raid', icon: '✨', short: 'Raid' },
+  { to: '/legends', label: 'Legendary Bosses', icon: '🐉', short: 'Legends' },
+  { to: '/pokedex', label: 'Pokédex', icon: '📕', short: 'Pokédex' },
+  { to: '/afk', label: 'AFK Farming', icon: '🧭', short: 'AFK' },
+  { to: '/mega', label: 'Mega Evolution', icon: '💠', short: 'Mega' },
+  { to: '/power-ups', label: 'Power-Ups', icon: '💪', short: 'Power-Ups' },
+  { to: '/scorer', label: 'Scorer (Ref)', icon: '📜', short: 'Scorer' },
 ];
+const page = (to: string) => nav.find((n) => n.to === to)!;
+
+/** Phone layout: the game's bottom bar, with groups that open a sheet above it. */
+interface Tab {
+  key: string;
+  short: string;
+  icon: string;
+  to?: string;
+  items?: NavItem[];
+}
+const tabs: Tab[] = [
+  { key: 'home', ...page('/') },
+  { key: 'ranking', ...page('/ranking') },
+  { key: 'dex', ...page('/pokedex') },
+  { key: 'daily', short: 'Daily', icon: '📅', items: ['/underground', '/pokeblock', '/candy', '/raid'].map(page) },
+  { key: 'more', short: 'More', icon: '☰', items: ['/legends', '/mega', '/afk', '/power-ups', '/scorer'].map(page) },
+];
+const sheet = ref<string | null>(null);
+const openTab = computed(() => tabs.find((t) => t.key === sheet.value) ?? null);
+/** A group's tab shows the page you're on inside it. */
+const tabFace = (t: Tab) => t.items?.find((i) => i.to === route.path) ?? t;
+const tabOn = (t: Tab) => (t.to ? route.path === t.to : !!t.items?.some((i) => i.to === route.path));
+watch(
+  () => route.path,
+  () => (sheet.value = null),
+);
 </script>
 
 <template>
@@ -45,7 +78,7 @@ const nav = [
           <small>for Poke'Catch</small>
         </div>
       </div>
-      <nav>
+      <nav class="side-nav">
         <RouterLink v-for="n in nav" :key="n.to" :to="n.to" class="nav" :class="{ on: route.path === n.to }">
           <span class="ico">{{ n.icon }}</span>{{ n.label }}
         </RouterLink>
@@ -83,6 +116,41 @@ const nav = [
       <p v-else class="muted">Loading game data…</p>
     </main>
     <TypeTooltip />
+
+    <div v-if="openTab" class="sheet-veil" @click="sheet = null" />
+    <div v-if="openTab" class="sheet panel">
+      <RouterLink v-for="n in openTab.items" :key="n.to" :to="n.to" class="nav" :class="{ on: route.path === n.to }">
+        <span class="ico">{{ n.icon }}</span>{{ n.label }}
+      </RouterLink>
+      <footer v-if="openTab.key === 'more'" class="muted">
+        <p>
+          <b class="title">Catchalytics</b> for Poke'Catch<template v-if="data"> · game data v{{ data.version }}</template>
+        </p>
+        <p>Unofficial fan tool. Read-only: it never changes your save.</p>
+        <p>
+          Game, data and art:
+          <a href="https://pokecatch-online.app" target="_blank" rel="noopener">Poke'Catch</a>. Reference grades:
+          <a href="https://github.com/Bobastic/PokeCatchScorer" target="_blank" rel="noopener">PokeCatch Scorer</a> by Bobastic.
+          <a href="https://github.com/nerfedatt/catchalytics" target="_blank" rel="noopener">Source on GitHub</a>
+        </p>
+      </footer>
+    </div>
+    <nav class="tabbar" aria-label="Pages">
+      <template v-for="t in tabs" :key="t.key">
+        <RouterLink v-if="t.to" :to="t.to" class="tab" :class="{ on: tabOn(t) }">
+          <span class="ico">{{ t.icon }}</span>{{ t.short }}
+        </RouterLink>
+        <button
+          v-else
+          type="button"
+          class="tab"
+          :class="{ on: tabOn(t), open: sheet === t.key }"
+          @click="sheet = sheet === t.key ? null : t.key"
+        >
+          <span class="ico">{{ tabFace(t).icon }}</span>{{ tabFace(t).short }}
+        </button>
+      </template>
+    </nav>
   </div>
 </template>
 
@@ -121,7 +189,7 @@ const nav = [
   color: var(--muted);
   font-size: var(--fs-caption);
 }
-nav {
+.side-nav {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -139,8 +207,10 @@ nav {
   font-size: var(--fs-title-sm);
   box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
 }
-.nav:hover {
-  background: var(--panel-2);
+@media (hover: hover) {
+  .nav:hover {
+    background: var(--panel-2);
+  }
 }
 .nav.on {
   background: var(--red);
@@ -197,12 +267,132 @@ main {
 .err {
   color: #ff8a93;
 }
+/* The bottom bar and its sheets: phone and small tablet only. */
+.tabbar,
+.sheet,
+.sheet-veil {
+  display: none;
+}
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
+    gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px))
+      calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
   }
   .side {
-    position: static;
+    display: none;
+  }
+  main {
+    gap: 12px;
+  }
+  .top {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 8px 10px;
+  }
+  .top .who {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .top .pills {
+    order: 3;
+    flex-basis: 100%;
+    gap: 6px;
+  }
+  .pill {
+    padding: 2px 8px;
+    font-size: var(--fs-sm);
+  }
+  .tabbar {
+    display: flex;
+    position: fixed;
+    z-index: 40;
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    height: var(--tabbar-h);
+    gap: 4px;
+    padding: 4px;
+    background: var(--panel);
+    border: 2px solid var(--line);
+    border-radius: var(--r-md);
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.5);
+  }
+  /* Covers the page scrolling under the bar and the home indicator. */
+  .tabbar::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -10px -8px calc(-10px - env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(transparent, var(--bg) 40%);
+    pointer-events: none;
+  }
+  .tab {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-title);
+    font-size: var(--fs-micro);
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .tab .ico {
+    font-size: 20px;
+    line-height: 1;
+  }
+  .tab.on {
+    background: var(--red);
+    color: var(--text);
+    box-shadow: var(--px-press);
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.3);
+  }
+  .tab.open:not(.on) {
+    background: var(--panel-3);
+    color: var(--text);
+  }
+  .sheet-veil {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: fixed;
+    z-index: 41;
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - var(--tabbar-h) - 40px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.5);
+  }
+  .sheet .nav {
+    height: 46px;
+  }
+  .sheet footer {
+    padding: 4px 6px 0;
   }
 }
 </style>

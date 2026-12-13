@@ -395,5 +395,67 @@ h3,
 /* ---- Segmented buttons ---- */
 .seg {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+/* ---- Phone ---- */
+:root {
+  --tabbar-h: 58px;
+}
+html {
+  /* iOS: no text inflation in landscape, no grey flash on tap. */
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  min-height: 100dvh;
+}
+/* Touch screens keep :hover after a tap: only light things up under a real pointer. */
+@media (hover: none) {
+  .btn:hover {
+    filter: none;
+  }
+  .chip:hover {
+    border-color: var(--line);
+    color: var(--muted);
+  }
+  .chip.on:hover {
+    border-color: var(--yellow);
+    color: var(--yellow);
+  }
+  .chip.solid:hover,
+  .chip.outline:hover {
+    border-color: color-mix(in srgb, var(--c) 75%, #000);
+    color: #fff;
+  }
+  .chip.outline:hover {
+    border-color: var(--c);
+  }
+}
+@media (max-width: 640px) {
+  :root {
+    --fs-title-sm: 22px;
+    --fs-title: 26px;
+  }
+  .panel-head {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 8px 12px;
+  }
+  .panel-head .aside {
+    font-size: var(--fs-caption);
+  }
+  .panel-body {
+    padding: 12px;
+  }
+  .chip {
+    padding: 0 10px;
+  }
+  /* iOS zooms into any field under 16px when it gets focus. */
+  .input,
+  .select,
+  textarea {
+    font-size: max(16px, var(--fs-sm));
+  }
 }
