@@ -178,4 +178,14 @@ li.new {
   flex: none;
   font-size: var(--fs-caption);
 }
+@media (max-width: 640px) {
+  .drop {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    width: auto;
+    max-height: min(460px, 70dvh);
+  }
+}
 </style>

@@ -884,4 +884,39 @@ const alerts = alertsOn;
 .src.rule .key {
   color: #f5c542;
 }
+/* Phone: picture, name and score on one line; the details below at full width. */
+@media (max-width: 640px) {
+  .rows .row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 6px 8px;
+  }
+  .row > * {
+    grid-column: 1 / -1;
+  }
+  .row > :first-child:not(.who) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .row > .who {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+  .row > .who:first-child {
+    grid-column: 1 / 3;
+  }
+  .row > .score {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .slots {
+    flex-flow: row wrap;
+    align-items: flex-start;
+    gap: 2px 10px;
+  }
+  .slots .when {
+    margin-left: 0;
+  }
+}
 </style>

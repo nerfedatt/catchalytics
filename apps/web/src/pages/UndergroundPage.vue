@@ -114,7 +114,7 @@ const running = computed(() => bays.value.filter((b) => b.running && !b.running.
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
   gap: 12px;
 }
 </style>

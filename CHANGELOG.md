@@ -6,6 +6,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
+### Added
+
+- Phone layout, like the game's: on screens up to 900 px wide the sidebar becomes a bottom tab bar (Home, Ranking, Pokédex, then Daily and More, which open a sheet). It leaves room for the iPhone notch and home bar.
+- iPhone Home Screen app: Add to Home Screen in Safari opens Catchalytics full screen, under a see-through status bar.
+- Save on a phone: _Copy for phone_ copies the loaded save as a save code (about a third of its size). Paste it in the phone app with _From clipboard_, or in _Paste save_. _From clipboard_ and _Load save file_ also take the plain save JSON.
+- A Safari bookmark (dashboard, _On a phone?_) that copies the save from Poke'Catch's page when you play in Safari. It is read-only: it reads the save key only, never the login token.
+
+### Fixed
+
+- Mega Evolution, AFK Farming, Underground and Pokédex rows, the Pokéblock taste buttons, the Ranking and Scorer filter panels and the Shiny Raid lane header no longer run off the side of narrow screens.
+- The Pokémon card is full screen on a phone, and its sections no longer overlap on narrow windows.
+
 ## [0.4.15] - 2026-12-13
 
 **Game:** v0.6.231, build `app.95e43dca13`

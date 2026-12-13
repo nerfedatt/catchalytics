@@ -29,7 +29,8 @@ const rows = computed(() => {
 const style = computed(() => {
   const t = typeTip.value;
   if (!t) return {};
-  const x = Math.min(Math.max(t.x, 200), window.innerWidth - 200);
+  const half = Math.min(200, window.innerWidth / 2);
+  const x = Math.min(Math.max(t.x, half), window.innerWidth - half);
   const below = t.y + 260 < window.innerHeight;
   return below ? { left: `${x}px`, top: `${t.y + 8}px` } : { left: `${x}px`, bottom: `${window.innerHeight - t.y + 34}px` };
 });
@@ -95,5 +96,13 @@ h4 {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+@media (max-width: 640px) {
+  .tip {
+    max-width: calc(100vw - 16px);
+  }
+  .row {
+    grid-template-columns: 110px 1fr;
+  }
 }
 </style>

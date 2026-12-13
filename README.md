@@ -13,6 +13,7 @@ Catch + analytics. An unofficial, **read-only** companion for [Poke'Catch](https
 - **Event pages** (Underground, Pokéblock boss, Candy Factory, Shiny raid): a ranking against that event's real opponents, and a Team tab that suggests a team from your free Pokémon, compares it with your current team and your last real result, and lists the level-ups that would help most. The Pokéblock fight and the Candy Factory rules are ported from the game's code and checked against real results.
 - **Power-ups**: rank-ups you have the gems for, level-ups, evolutions ready now, and your gem, item and Mega Stone bags.
 - **Browser extension** (Chrome, Edge): hands your save to the dashboard, read-only. See [apps/extension](apps/extension/README.md).
+- **Phone app**: in Safari on iPhone, tap Share, then _Add to Home Screen_. It opens full screen, with the game's bottom tab bar. To get your save there, tap _Copy for phone_ on your PC and paste the code on the phone (_From clipboard_). If you play Poke'Catch in Safari, the dashboard's _On a phone?_ section has a read-only bookmark that copies the save instead.
 - **Game data extractor**: pulls species, moves, rules and update notes from the game's public bundle, and computes rarity tiers with the game's own rule.
 
 ## Fair play

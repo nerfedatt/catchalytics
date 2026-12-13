@@ -521,4 +521,22 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
   margin-top: 10px;
   font-size: var(--fs-caption);
 }
+@media (max-width: 640px) {
+  .pool-head .grow {
+    order: 9;
+    flex-basis: 100%;
+    text-align: left;
+  }
+  .paste {
+    flex-direction: column;
+  }
+  .paste textarea {
+    font-size: 16px;
+  }
+  .paste-side {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+  }
+}
 </style>

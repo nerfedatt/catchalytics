@@ -727,4 +727,28 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
   color: var(--muted);
   text-align: center;
 }
+/* Phone: the filter panel opens as a sheet above the bottom bar. */
+@media (max-width: 900px) {
+  .fpop {
+    position: fixed;
+    top: auto;
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px));
+    z-index: 45;
+    width: auto;
+    max-height: calc(100dvh - var(--tabbar-h) - 40px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .fgrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fgrid.rar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>
