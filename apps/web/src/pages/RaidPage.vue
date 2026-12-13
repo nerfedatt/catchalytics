@@ -150,7 +150,8 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
         <small class="muted grow"
           >One boss per region, the same for everyone. Ranked by value: best shiny grade in its line (it can evolve once caught)<template
             v-if="ownedCut && save"
-            >, ×3 for a shiny you don't have yet, plus its line's Mega when you don't have that one as a shiny</template
+            >; shinies you don't have yet come first, owned ones count about a third, plus its line's Mega when you don't have that one as a
+            shiny</template
           ><template v-else>, plus its line's Mega</template>. Grades as on the Rankings page in shiny mode.</small
         >
         <label

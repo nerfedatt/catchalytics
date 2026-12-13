@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue';
 import {
   matchups,
   ownedSpecies,
+  leagueDone,
   raidRegionToday,
   REGIONS,
   regionOf,
@@ -191,15 +192,19 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     return ranked.length ? { pair: ranked, kill: Math.min(...ranked.map((r) => r.kill)) } : null;
   };
 
-  /** Regions you can raid: those with a raid record in your save (the game draws among regions you've unlocked). */
+  /**
+   * Regions you can raid: the game draws among open regions whose League you've won (`regionDone`). Without chapter
+   * data, falls back to the regions with a raid record in your save. Today's region always counts.
+   */
   const regions = computed<RegionKey[]>(() => {
-    const r = save.value?.raids as { pity?: Record<string, unknown> } | undefined;
-    const keys = new Set<string>([
-      ...Object.keys(r?.pity ?? {}),
-      ...Object.keys(save.value?.raids?.done ?? {}).map((k) => k.split('|')[0]),
-    ]);
-    const pools = data.value?.rules.raid?.pools ?? {};
-    return REGIONS.map((x) => x.key).filter((k) => (keys.size ? keys.has(k) : true) && pools[k]?.length);
+    const d = data.value,
+      s = save.value;
+    const pools = d?.rules.raid?.pools ?? {};
+    const r = s?.raids as { pity?: Record<string, unknown> } | undefined;
+    const keys = new Set<string>([...Object.keys(r?.pity ?? {}), ...Object.keys(s?.raids?.done ?? {}).map((k) => k.split('|')[0])]);
+    const drawn = s ? raidRegionToday(s, today) : null;
+    const won = (k: RegionKey) => (d?.hunt?.chapters?.length && s ? leagueDone(d, s, k) : keys.size ? keys.has(k) : true);
+    return REGIONS.map((x) => x.key).filter((k) => pools[k]?.length && (k === drawn || won(k)));
   });
 
   const stored = loadLane(today);
@@ -249,13 +254,19 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
   );
 
   /** The lane's bosses, valued and ranked; `raidable` says whether the region is in your draw (its League won). */
+  /**
+   * With "Count what I own" on, a boss whose shiny you don't own yet ranks above every one you own, whatever the values
+   * (you, 2026-12-13): a new species beats an owned one, even one whose shiny Mega you lack.
+   */
+  const tier = (v: { newShiny: boolean } | null | undefined) => (ownedCut.value && v?.newShiny ? 1 : 0);
+
   const laneValues = computed(() =>
     REGIONS.filter((r) => data.value?.rules.raid?.pools[r.key]?.length)
       .map((r) => {
         const id = lane.value[r.key];
         return { region: r.key, v: id ? (valueOf(id) ?? null) : null, raidable: regions.value.includes(r.key) };
       })
-      .sort((a, b) => Number(b.raidable) - Number(a.raidable) || (b.v?.value ?? -1) - (a.v?.value ?? -1)),
+      .sort((a, b) => Number(b.raidable) - Number(a.raidable) || tier(b.v) - tier(a.v) || (b.v?.value ?? -1) - (a.v?.value ?? -1)),
   );
 
   /**
@@ -268,18 +279,26 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     const cur = valueOf(t.id);
     const others = regions.value.filter((r) => r !== t.region);
     if (!cur || !others.length) return null;
+    /** Each region's boss (or its pool's average, new when most of the pool is), as a tier and a value. */
     const regionValue = (r: RegionKey) => {
       const id = lane.value[r];
       const known = id ? valueOf(id) : undefined;
-      if (known) return known.value;
+      if (known) return { tier: tier(known), value: known.value };
       const v = values.value.filter((x) => x.region === r);
-      return v.reduce((a, x) => a + x.value, 0) / Math.max(1, v.length);
+      const fresh = v.filter((x) => x.newShiny).length * 2 > v.length;
+      return { tier: tier({ newShiny: fresh }), value: v.reduce((a, x) => a + x.value, 0) / Math.max(1, v.length) };
     };
+    const mine = { tier: tier(cur), value: cur.value };
+    const outranks = (a: typeof mine, b: typeof mine) => a.tier > b.tier || (a.tier === b.tier && a.value > b.value);
     const each = others.map(regionValue);
-    const redraw = each.reduce((a, x) => a + x, 0) / others.length;
-    const better = each.filter((x) => x > cur.value).length;
+    const redraw = each.reduce((a, x) => a + x.value, 0) / others.length;
+    const better = each.filter((x) => outranks(x, mine)).length;
     const known = others.filter((r) => lane.value[r]).length;
-    return { keep: cur.value >= redraw, current: cur.value, redraw, better, others, known };
+    // Same tier everywhere: compare with the average redraw. Otherwise a new species outranks any value, so keep unless
+    // most redraws would beat today's boss.
+    const mixed = each.some((x) => x.tier !== mine.tier);
+    const keep = mixed ? better * 2 <= others.length : cur.value >= redraw;
+    return { keep, current: cur.value, redraw, better, others, known };
   });
 
   return { values, valueOf, easeOf, regions, todayBoss, advice, muOf, lane, paste, laneValues, familyOf, ownedCut };
