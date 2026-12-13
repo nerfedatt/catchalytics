@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { matchups, scoreIn, letter } from '@pokecatch/core';
+import { matchups, scoreIn, letter, RAID_KO_MARGIN } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { scaleFor, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
@@ -47,8 +47,10 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
     You bring {{ data?.rules.raid?.MINE ?? 2 }} Pokémon; {{ data?.rules.raid?.ALLIES ?? 2 }} other trainers bring theirs. The boss is Lv{{
       data?.rules.raid?.LEVEL ?? 100
     }}
-    with HP and damage scaled by its base-stat total. Raids are short, so this ranks your Pokémon by our matchup score against the boss (how
-    fast they hurt it, how long they last). The game's own suggested raid team beat our model before: check it against this list.
+    with HP and damage scaled by its base-stat total. Damage doesn't carry over between raids and only a fast win counts, so this ranks your
+    Pokémon by how fast they KO the boss alone, as long as they last {{ RAID_KO_MARGIN }} turns longer than that (extra survival adds
+    nothing; one that would faint first ranks lower, by the share of the fight it lasts). The game's own suggested raid team beat our model
+    before: check it against this list.
   </p>
   <p v-if="!save" class="muted">Load your save to get a team.</p>
   <template v-else-if="mu">
@@ -67,13 +69,20 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
         <span :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
         <span>{{ moveName(x.move) }}</span>
         <span>{{ rounds(x.kill) }}</span>
-        <span>{{ rounds(x.die) }}</span>
+        <span
+          :class="{ risk: x.die < x.kill + RAID_KO_MARGIN }"
+          :title="x.die < x.kill + RAID_KO_MARGIN ? 'Could faint before the KO' : ''"
+          >{{ rounds(x.die) }}</span
+        >
       </div>
     </div>
   </template>
 </template>
 
 <style scoped>
+.risk {
+  color: var(--red);
+}
 .opts {
   display: flex;
   flex-wrap: wrap;
