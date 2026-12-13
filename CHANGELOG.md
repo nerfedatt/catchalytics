@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-13
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
+### Fixed
+
+- Mega Evolution page broken after the game's v0.6.232 update: the extractor now finds the Mega raid list by its shape (the game renamed it), and fails the build if it can't.
+
+### Changed
+
+- Game build bumped to v0.6.232 (`app.5718a4349b`): bug fixes only.
+
 ## [0.4.13] - 2026-12-13
 
 **Game:** v0.6.231, build `app.95e43dca13`

@@ -1194,8 +1194,10 @@ function stoneHints(): Record<string, string> {
 
 /** The Mega raids (`MegaChapters` RAIDS): where, under which weather, and their chapter index (matched like the game's `ia`). */
 function megaRaids(STORY: Loose): MegaRaid[] {
+  // Found by shape, not by its minified name (U until v0.6.231, H since v0.6.232): the first `=[{key:"…"` in the module.
   const at = src.indexOf('a.MegaChapters=');
-  const list: Loose[] = evalLoose(literalAfter(src, ',U=', at));
+  const list: Loose[] = evalLoose(literalAfter(src, '=', src.indexOf('=[{key:"', at)));
+  if (!Array.isArray(list) || !list.every((r) => r.key && r.mega)) throw new Error('Mega raids not found in MegaChapters');
   return list.map((r) => ({
     key: r.key,
     mega: r.mega,
