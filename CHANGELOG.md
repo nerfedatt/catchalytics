@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-13
+
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Fixed
+
+- Shiny Raid: a region whose League you have won counts as raidable even before your first raid there. It was greyed out ("not in your draw") and sorted last, even when it was today's boss.
+
+### Changed
+
+- Shiny Raid: with "Count what I own" on, a boss whose shiny you don't have yet ranks above every boss you already own, whatever the values; the keep-or-redraw advice follows that order.
+
 ## [0.4.12] - 2026-12-12
 
 **Game:** v0.6.231, build `app.95e43dca13`
