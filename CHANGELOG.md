@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.231, build `app.95e43dca13`
+
+### Changed
+
+- Shiny Raid team: Pokémon are ranked by how fast they KO the boss, as long as they last 2 turns longer than that; extra survival no longer counts (raid damage doesn't carry over). One that would faint first is scaled by the share of the fight it lasts, and its "Faints in" shows in red. Against Delphox this puts Tyranitar and Gyarados ahead of Chandelure, as the game suggests. Underground and Candy Factory keep the old score, since HP carries over between their fights.
+
 ## [0.4.14] - 2026-12-13
 
 **Game:** v0.6.232, build `app.5718a4349b`
