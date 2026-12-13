@@ -165,7 +165,21 @@ function foeFighters(data: GameData, mu: Matchup): Fighter[] {
   return list;
 }
 
-/** Duel scoring against real foes: weighted geometric means of hits to KO them and hits they need to KO you. */
+/**
+ * Shiny raids: turns of survival a Pokémon needs beyond its own KO time (randomness: rolls, crits, statuses, turn order).
+ * Raid damage doesn't carry over between fights and only winning fast matters, so survival past that is worth nothing.
+ */
+export const RAID_KO_MARGIN = 2;
+
+/** Raid score: KO speed (1 / turns to KO the boss alone), scaled down by the share of that fight it lasts when it would faint first. */
+export function raidScore(kill: number, die: number): number {
+  return (1 / kill) * Math.min(1, Math.max(0, die - RAID_KO_MARGIN) / kill);
+}
+
+/**
+ * Duel scoring against real foes: weighted geometric means of hits to KO them and hits they need to KO you. Raids
+ * score KO speed alone, as long as the Pokémon outlasts its own KO time (`raidScore`).
+ */
 function scoreDuels(data: GameData, sp: Species, mu: Matchup, ctx: StatContext): ScoreDetail {
   const me = fighter(data, sp, ctx);
   const foes = foeFighters(data, mu);
@@ -193,7 +207,8 @@ function scoreDuels(data: GameData, sp: Species, mu: Matchup, ctx: StatContext):
   const offense = Math.exp(off),
     b = Math.exp(bulk);
   const bestMove = [...moveVotes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
-  return { score: Math.sqrt(offense * b), offense, bulk: b, bestMove, perFoe };
+  const score = mu.group === 'raid' && perFoe.length === 1 ? raidScore(perFoe[0].kill!, perFoe[0].die!) : Math.sqrt(offense * b);
+  return { score, offense, bulk: b, bestMove, perFoe };
 }
 
 export function scoreIn(data: GameData, sp: Species, mu: Matchup, ctx: StatContext = DEFAULT_CONTEXT): ScoreDetail {

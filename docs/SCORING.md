@@ -28,6 +28,15 @@ The Underground matchups pit each Pokémon against the actual foes of the theme 
 - **Start floor hint**: 150 if the team survives every rank II guard at least half the time, 100 the same with rank I guards, otherwise 75 (whose first guard is at floor 80, rank 0).
 - **Run estimate**: a Monte Carlo over whole runs, with random wild foes and guards, the floor's ranks, camps (full heal, statuses cleared) before every guard and on 17% of floors, and extra wild fights from floor 250. Statuses stay between fights until a camp. It uses our own random numbers, never the game's: it can't predict a real run.
 
+## Shiny raids: KO speed, if it lasts
+
+The boss is a duel foe like the Underground's: Lv100, with HP and damage scaled by its base-stat total and HP raised for a full field. Raid damage doesn't carry over between fights and only a fast win counts, so survival past the KO is worth nothing.
+
+- **Score** = 1 / rounds to KO the boss alone, when the Pokémon lasts at least 2 rounds longer than that (`RAID_KO_MARGIN`, for rolls, crits, statuses and turn order).
+- A Pokémon that would faint sooner is scaled by the share of the fight it lasts: × (rounds to faint − 2) / rounds to KO. A very fast hitter that falls just short can still beat a slow one that lasts.
+- Both counts are solo, against the boss's full-field HP, so the check is cautious: allies shorten the real fight.
+- Underground and Candy Factory keep √(offense × bulk): HP carries over between their fights, so extra survival still counts there.
+
 ## Overall and Pokéblock bosses: by type
 
 For a Pokémon against a list of foe type-sets:
