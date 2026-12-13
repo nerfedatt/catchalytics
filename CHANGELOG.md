@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
 ### Added
 
 - Phone layout, like the game's: on screens up to 900 px wide the sidebar becomes a bottom tab bar (Home, Ranking, Pokédex, then Daily and More, which open a sheet). It leaves room for the iPhone notch and home bar.
