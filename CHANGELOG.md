@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-14
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
 ### Added
 
 - Legendary Bosses: "Our picks" beside the game's recommended Pokémon. It ranks every species by its ranking grade against the boss: damage on the boss's types, and how many hits it takes from the boss's worst move for it (learnset, counter and rage moves). An "Owned" switch keeps only what you have.
