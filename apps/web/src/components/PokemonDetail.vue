@@ -70,6 +70,7 @@ const groups = computed(() =>
       ['general', 'General'],
       ['underground', 'Underground'],
       ['bloc', 'Pokéblock Boss'],
+      ['legend', 'Legend bosses'],
     ] as const
   ).map(([g, label]) => {
     const rows = grades.value.filter((x) => x.matchup.group === g);
