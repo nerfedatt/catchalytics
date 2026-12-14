@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { REGIONS, type MatchupGroup, type RegionKey } from '@pokecatch/core';
+import { familyIndex, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
+import CheckBox from '../components/CheckBox.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
@@ -86,6 +87,8 @@ const CANDY_FLOORS = [50, 60, 70, 75, 80, 85].map((f) => ({ value: f, label: Str
 
 // ---- Filters (the game's filter panel: several types, regions and rarities at once) ----
 const search = ref('');
+/** Search also shows the whole evolution family of each match (Chansey → Happiny, Chansey, Blissey). */
+const searchFamily = ref(false);
 const types = ref<string[]>([]);
 const typesAll = ref(false); // false: at least one selected type (the game's rule); true: every selected type
 const regions = ref<RegionKey[]>([]);
@@ -123,6 +126,7 @@ useQueryState({
   ...(props.fixedKey === undefined ? { m: qStr(matchupKey, firstKey.value) } : {}),
   shiny: qBool(shiny),
   q: qStr(search),
+  fam: qBool(searchFamily),
   types: qList(types),
   and: qBool(typesAll),
   regions: qList(regions),
@@ -147,11 +151,33 @@ const clearFilters = () => {
   typesAll.value = false;
 };
 
+/**
+ * A search hit: the English name contains it, a word of the French name starts with it, or the Pokédex number.
+ * French names only match from a word's start, so "eve" doesn't find Chansey through "Leveinard".
+ */
+const nameHit = (s: Species, q: string) =>
+  s.name.toLowerCase().includes(q) ||
+  s.nameFr
+    .toLowerCase()
+    .split(/[\s\-.']+/)
+    .some((w) => w.startsWith(q)) ||
+  String(s.id) === q;
+const famOf = computed(() => (data.value ? familyIndex(data.value) : null));
+/** With "Whole family": the family roots of every hit (a form counts as its base species). */
+const famHits = computed(() => {
+  const q = search.value.trim().toLowerCase(),
+    fam = famOf.value;
+  if (!q || !searchFamily.value || !fam) return null;
+  return new Set(rows.value.filter((r) => nameHit(r.species, q)).map((r) => fam(r.species.id)[0]));
+});
+
 const list = computed(() => {
   const q = search.value.trim().toLowerCase();
+  const hits = famHits.value,
+    fam = famOf.value;
   const out = rows.value.filter((r) => {
     const s = r.species;
-    if (q && !s.name.toLowerCase().includes(q) && !s.nameFr.toLowerCase().includes(q) && String(s.id) !== q) return false;
+    if (q && !(hits && fam ? hits.has(fam(s.id)[0]) : nameHit(s, q))) return false;
     if (types.value.length) {
       const ok = typesAll.value ? types.value.every((t) => s.types.includes(t)) : types.value.some((t) => s.types.includes(t));
       if (!ok) return false;
@@ -331,6 +357,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
 
       <div class="row">
         <input v-model="search" class="input grow" type="search" placeholder="Search a Pokémon…" />
+        <CheckBox v-model="searchFamily" class="chip" title="Also show the rest of each match's evolution family">Whole family</CheckBox>
         <div class="seg">
           <button class="btn" :class="{ on: show === 'all' }" @click="show = 'all'">All</button>
           <button class="btn" :class="{ on: show === 'owned' }" :disabled="!save" @click="show = 'owned'">Owned</button>
@@ -344,8 +371,8 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
           <div v-if="filterOpen && data" class="fpop">
             <div class="fhead">
               <h4>Types</h4>
-              <label class="check" title="Off: any selected type (OR), like the game. On: every selected type."
-                ><input v-model="typesAll" type="checkbox" /> Match all (AND)</label
+              <CheckBox v-model="typesAll" class="fcheck" title="Off: any selected type (OR), like the game. On: every selected type."
+                >Match all (AND)</CheckBox
               >
               <button v-if="types.length" class="link" @click="types = []">Clear</button>
             </div>
@@ -575,7 +602,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
   letter-spacing: 1px;
   color: var(--muted);
 }
-.fhead .check {
+.fhead .fcheck {
   font-size: var(--fs-caption);
 }
 .fhead .link {
