@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-14
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
 ### Added
 
 - Pokémon card: a "Legend bosses" group in Grades, with the species' grade against every legend zone boss (at its Elite level, or its Base fight when it has no Elite). Sort puts the bosses it handles best first.
