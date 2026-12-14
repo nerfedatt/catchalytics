@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Rankings: a "Whole family" switch beside the search. It also shows the rest of each match's evolution family, e.g. "chan" finds Happiny and Blissey through Chansey.
+- Pokémon card: each Grades group folds. Folded, it shows its row count and best matchup. The choice is kept, and Legend bosses starts folded.
+
+### Changed
+
+- Checkboxes are drawn in the game's pixel style, and filter chips light up when on.
+
+### Fixed
+
+- Rankings search: French names only match from the start of a word, so "eve" no longer finds Chansey through "Leveinard".
+
 ## [0.5.3] - 2026-12-14
 
 **Game:** v0.6.232, build `app.5718a4349b`
