@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Pages remember how you left them. Settings such as the Legendary boss and tier, tabs and filters come back when you return from the menu, and after a restart of the Home Screen app. Picks that live only on the page, such as edited Underground teams, and the scroll position, come back while the app stays open. A link that carries its own settings still opens those.
+
 ## [0.5.0] - 2026-12-13
 
 **Game:** v0.6.232, build `app.5718a4349b`

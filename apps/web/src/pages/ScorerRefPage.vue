@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import TypeChip from '../components/TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qList, qStr, useQueryState } from '../composables/queryState.ts';
@@ -250,6 +250,8 @@ const columnsBiomes = computed(() =>
 const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (opened.value = null);
 onMounted(() => window.addEventListener('keydown', onKey));
 onUnmounted(() => window.removeEventListener('keydown', onKey));
+onActivated(() => window.addEventListener('keydown', onKey));
+onDeactivated(() => window.removeEventListener('keydown', onKey));
 </script>
 
 <template>
