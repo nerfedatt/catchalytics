@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- Legendary Bosses: "Our picks" beside the game's recommended Pokémon. It ranks every species by its ranking grade against the boss: damage on the boss's types, and how many hits it takes from the boss's worst move for it (learnset, counter and rage moves). An "Owned" switch keeps only what you have.
+
+### Changed
+
+- Legendary Bosses: Arceus (the World Boss) has its own tab, with how to get it. Old links to it open that tab.
+- Legendary Bosses: the tier is a dropdown next to the boss, so both fit on one line on a phone.
+
 ## [0.5.1] - 2026-12-14
 
 **Game:** v0.6.232, build `app.5718a4349b`
