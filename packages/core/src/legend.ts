@@ -18,6 +18,7 @@
 // We run it with our own random numbers, never the game's.
 import { statusRules, immuneTo, statusStat, TRI } from './status.ts';
 import { battleStats, type StatContext } from './stats.ts';
+import type { Matchup } from './scoring.ts';
 import type { GameData, LegendRules, LegendZone, Species, StatKey, Stats, TypeKey } from './types.ts';
 
 export const legendRules = (d: GameData): LegendRules => {
@@ -35,6 +36,21 @@ export function legendSpecies(d: GameData, id: number): Species | undefined {
 }
 
 export const isLegend = (sp: Species) => sp.legendary || sp.mythical;
+
+/**
+ * The boss as a by-type matchup for our ranking grade (`scoreIn`): its types, and the damaging moves it can use at
+ * the tier's level (its learnset, plus the zone's counter and rage moves). It picks its best move per target, so a
+ * Pokémon's bulk is set by the move that hurts it most.
+ */
+export function legendMatchup(d: GameData, zone: LegendZone, foe: number, tier: LegendTier): Matchup | null {
+  const sp = legendSpecies(d, foe);
+  if (!sp) return null;
+  const level = tier ? 100 : zone.level;
+  const hits = (k: string | undefined): k is string => !!k && (d.moves[k]?.power ?? 0) > 0;
+  const moves = new Set(sp.learn.filter(([lv, k]) => lv <= level && hits(k)).map(([, k]) => k));
+  for (const k of [zone.counter, zone.burst]) if (hits(k)) moves.add(k);
+  return { key: `legend:${foe}@${level}`, label: sp.name, group: 'legend', foes: [sp.types], foeMoves: [...moves] };
+}
 
 /** The zone fight's knobs: [hp, power] multipliers (`knobs`, `eliteKnobs`). */
 export function legendKnobs(d: GameData, zone: LegendZone, foe: number, tier: LegendTier): { hp: number; power: number } {

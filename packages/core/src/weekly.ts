@@ -57,7 +57,7 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
       key: 'worldboss',
       label: 'World Boss',
       icon: '🌐',
-      path: '/legends?zone=-493',
+      path: '/legends?tab=arceus',
       done: all || wb.phase === 'caught' || (wb.phase === 'shield' && !wb.attacksLeft),
       ...(all ? { forever: true } : {}),
       progress: all ? `All ${arceus.length} forms` : prog,
