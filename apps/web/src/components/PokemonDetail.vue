@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   REGIONS,
   STAT_KEYS,
@@ -327,6 +327,9 @@ onMounted(() => {
   void document.fonts?.ready.then(fitName); // the pixel font may load after the first measure
 });
 onUnmounted(() => window.removeEventListener('keydown', onKey));
+// Its page is kept alive while you look at another: keys go to that one.
+onActivated(() => window.addEventListener('keydown', onKey));
+onDeactivated(() => window.removeEventListener('keydown', onKey));
 </script>
 
 <template>

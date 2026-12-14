@@ -112,7 +112,10 @@ watch(
         <NotificationBell />
       </header>
       <p v-if="error" class="panel panel-body err">{{ error }}</p>
-      <RouterView v-else-if="data" />
+      <!-- Pages stay alive when you leave them: your picks, teams and results are there when you come back. -->
+      <RouterView v-else-if="data" v-slot="{ Component }">
+        <KeepAlive><component :is="Component" /></KeepAlive>
+      </RouterView>
       <p v-else class="muted">Loading game data…</p>
     </main>
     <TypeTooltip />

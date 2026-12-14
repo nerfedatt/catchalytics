@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type LocationQuery } from 'vue-router';
 import AfkFarmingPage from './pages/AfkFarmingPage.vue';
 import MegaPage from './pages/MegaPage.vue';
 import CandyPage from './pages/CandyPage.vue';
@@ -12,9 +12,23 @@ import RankingsPage from './pages/RankingsPage.vue';
 import ScorerRefPage from './pages/ScorerRefPage.vue';
 import UndergroundPage from './pages/UndergroundPage.vue';
 
+/** Each page's settings (its URL query) as you last left them, kept across restarts of the Home Screen app. */
+const MEMO_KEY = 'pctk.pageQuery';
+const memo: Record<string, LocationQuery> = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(MEMO_KEY) ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+})();
+const scrolls: Record<string, number> = {};
+
 export const router = createRouter({
   // Clean URLs. The Vite dev and preview servers fall back to index.html; a static host needs the same rewrite.
   history: createWebHistory(import.meta.env.BASE_URL),
+  // Back/forward: where you were. Another page: where you left it. A change inside the page: stay put.
+  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: scrolls[to.path] ?? 0 }),
   routes: [
     { path: '/', name: 'dashboard', component: DashboardPage, meta: { title: 'Dashboard' } },
     { path: '/ranking', name: 'ranking', component: RankingsPage, meta: { title: 'Overall Ranking' }, alias: '/rankings' },
@@ -36,4 +50,16 @@ export const router = createRouter({
     { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },
   ],
+});
+
+// A page opened without settings (from the menu, or on start) comes back as you left it.
+router.beforeEach((to, from) => {
+  if (from.path !== to.path) scrolls[from.path] = window.scrollY;
+  const q = memo[to.path];
+  if (Object.keys(to.query).length || to.hash || !q || !Object.keys(q).length) return true;
+  return { path: to.path, query: q };
+});
+router.afterEach((to) => {
+  memo[to.path] = to.query;
+  localStorage.setItem(MEMO_KEY, JSON.stringify(memo));
 });
