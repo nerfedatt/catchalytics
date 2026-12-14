@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { allSpecies, letter, ownedSpecies, REGIONS, type RegionKey } from '@pokecatch/core';
+import CheckBox from '../components/CheckBox.vue';
 import PageTabs from '../components/PageTabs.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import RaidTeam from '../components/RaidTeam.vue';
@@ -154,11 +155,12 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
             shiny</template
           ><template v-else>, plus its line's Mega</template>. Grades as on the Rankings page in shiny mode.</small
         >
-        <label
+        <CheckBox
           v-if="save"
+          v-model="ownedCut"
           class="chip cut"
           title="On: a shiny you own counts about a third, and a shiny Mega you own adds nothing. Off: every boss is valued as if you owned nothing."
-          ><input v-model="ownedCut" type="checkbox" /> Count what I own</label
+          >Count what I own</CheckBox
         >
         <button class="btn sm" @click="editing = !editing">{{ editing ? 'Done' : '✎ Edit lane' }}</button>
       </div>

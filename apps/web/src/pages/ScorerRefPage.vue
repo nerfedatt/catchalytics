@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
+import CheckBox from '../components/CheckBox.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qList, qStr, useQueryState } from '../composables/queryState.ts';
@@ -315,8 +316,8 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             <div v-if="filterOpen && data" class="fpop">
               <div class="fhead">
                 <h4>Types</h4>
-                <label class="check" title="Off: any selected type (OR). On: every selected type."
-                  ><input v-model="typesAll" type="checkbox" /> Match all (AND)</label
+                <CheckBox v-model="typesAll" class="fcheck" title="Off: any selected type (OR). On: every selected type."
+                  >Match all (AND)</CheckBox
                 >
                 <button v-if="types.length" class="link" @click="types = []">Clear</button>
               </div>
@@ -573,7 +574,7 @@ code {
   letter-spacing: 1px;
   color: var(--muted);
 }
-.fhead .check {
+.fhead .fcheck {
   font-size: var(--fs-caption);
 }
 .fhead .link {
