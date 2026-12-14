@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-14
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
 ### Added
 
 - Rankings: a "Whole family" switch beside the search. It also shows the rest of each match's evolution family, e.g. "chan" finds Happiny and Blissey through Chansey.
