@@ -18,6 +18,7 @@
 // We run it with our own random numbers, never the game's.
 import { statusRules, immuneTo, statusStat, TRI } from './status.ts';
 import { battleStats, type StatContext } from './stats.ts';
+import { REGIONS } from './regions.ts';
 import type { Matchup } from './scoring.ts';
 import type { GameData, LegendRules, LegendZone, Species, StatKey, Stats, TypeKey } from './types.ts';
 
@@ -50,6 +51,15 @@ export function legendMatchup(d: GameData, zone: LegendZone, foe: number, tier: 
   const moves = new Set(sp.learn.filter(([lv, k]) => lv <= level && hits(k)).map(([, k]) => k));
   for (const k of [zone.counter, zone.burst]) if (hits(k)) moves.add(k);
   return { key: `legend:${foe}@${level}`, label: sp.name, group: 'legend', foes: [sp.types], foeMoves: [...moves] };
+}
+
+/** Every legend zone's boss as a matchup (Elite level when it has Elite, else its Base fight), by region. */
+export function legendMatchups(d: GameData): Matchup[] {
+  const reg = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
+  return (d.rules.legend?.zones ?? [])
+    .slice()
+    .sort((a, b) => reg(a) - reg(b))
+    .flatMap((z) => legendMatchup(d, z, z.id, z.noElite ? 0 : 1) ?? []);
 }
 
 /** The zone fight's knobs: [hp, power] multipliers (`knobs`, `eliteKnobs`). */
