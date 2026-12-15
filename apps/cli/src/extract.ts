@@ -1005,8 +1005,10 @@ function huntData(): HuntData {
 /** Every Mega Stone source of the game's `Mega` module (DROPS, SPOTS, RANK_GEMS, TOWER_GEM, NURSE…), geodes and adventure gifts. */
 function megaSources(STORY: Loose): MegaSources {
   // Minified names change with each build: read them from the module's export object.
-  const at = src.indexOf('return{SHINY_FIRST:');
-  if (at < 0) throw new Error('Mega module not found (return{SHINY_FIRST:…}).');
+  // The export object holds SHINY_FIRST (not always first: build e60940d9f7 puts isNew… before it).
+  const key = /return\{(?:[\w$]+:[\w$]+,)*SHINY_FIRST:/.exec(src);
+  if (!key) throw new Error('Mega module not found (return{…SHINY_FIRST:…}).');
+  const at = key.index;
   const body = src.slice(src.lastIndexOf('a.MEGA_GEMS||[]', at), at);
   const names = Object.fromEntries(
     src
