@@ -127,11 +127,25 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     // All open bays at once: the disjoint teams with the highest total theme grade, so no bay is left the scraps.
     const open = base.filter((b) => !b.running).slice(0, Math.max(0, left.value));
     const cands = available.value.filter((m) => open.some((b) => (m.grade[b.theme] ?? 0) > 0));
-    const picks = assignToGroups(
-      cands.map((m) => open.map((b) => m.grade[b.theme] ?? 0)),
-      open.map(() => 3),
-    );
-    open.forEach((b, i) => (b.recommended = picks[i].map((c) => cands[c].mon.uid)));
+    const weight = cands.map((m) => open.map((b) => m.grade[b.theme] ?? 0));
+    const sizes = open.map(() => 3);
+    let picks = assignToGroups(weight, sizes);
+    // One Mega per team: a bay keeps its best Mega, the others are barred from it, and the bays are assigned again.
+    for (let pass = 0; pass < 20; pass++) {
+      let clash = false;
+      picks.forEach((ps, g) =>
+        ps
+          .filter((c) => cands[c].sp.mega)
+          .slice(1)
+          .forEach((c) => {
+            weight[c][g] = -1e6;
+            clash = true;
+          }),
+      );
+      if (!clash) break;
+      picks = assignToGroups(weight, sizes);
+    }
+    open.forEach((b, i) => (b.recommended = picks[i].filter((c) => weight[c][i] >= 0).map((c) => cands[c].mon.uid)));
     return base;
   });
 
