@@ -363,10 +363,14 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
         <p class="muted small">
           Every 5th floor is a candy stop: candies worth the XP of one level at that floor's foe level (Lv80 → 99), XL below Lv90 and Big
           from there, then ×{{ 1 + (data.rules.candy?.OVER_PAY ?? 0) }} every 5 floors past floor {{ data.rules.candy?.CURVE.at(-1)?.[0] }}.
-          {{ data.rules.candy?.SB_N }} Rare Candies at floor {{ data.rules.candy?.SB_AT }} and every {{ data.rules.candy?.SB_EVERY }} after,
-          {{ data.rules.candy?.SB_DAY }} a day at most (then that stop pays its candies twice). So the deep floors are where it pays: each 5
-          floors past {{ data.rules.candy?.CURVE.at(-1)?.[0] }} pays {{ Math.round((data.rules.candy?.OVER_PAY ?? 0) * 100) }}% more than
-          the last. The team and floor you can reach: see <RouterLink to="/candy">Candy Factory</RouterLink>.
+          {{ data.rules.candy?.SB_N }} Rare Candies at floor {{ data.rules.candy?.SB_AT }} and every
+          {{ data.rules.candy?.SB_EVERY }} after<template v-if="data.rules.candy?.SB_SLOW">
+            up to floor {{ data.rules.candy.SB_SLOW }}, then every {{ data.rules.candy.SB_SLOW_EVERY }}</template
+          ><template v-if="data.rules.candy?.SB_DAY"
+            >, {{ data.rules.candy.SB_DAY }} a day at most (then that stop pays its candies twice)</template
+          ><template v-else>, no daily cap</template>. So the deep floors are where it pays: each 5 floors past
+          {{ data.rules.candy?.CURVE.at(-1)?.[0] }} pays {{ Math.round((data.rules.candy?.OVER_PAY ?? 0) * 100) }}% more than the last. The
+          team and floor you can reach: see <RouterLink to="/candy">Candy Factory</RouterLink>.
         </p>
         <div class="rows">
           <div v-for="r in cfRows" :key="r.floor" class="row cf" :class="{ now: r.last }">

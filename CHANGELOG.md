@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.247, build `app.f62bce8f30`
+
+### Fixed
+
+- AFK Farming, Candy Factory: Rare Candies follow the game's new schedule (every 10 floors up to 30, then every 20) with no daily cap, so deep floors no longer pay their candies twice.
+
 ## [0.5.5] - 2026-12-15
 
 **Game:** v0.6.232, build `app.5718a4349b`

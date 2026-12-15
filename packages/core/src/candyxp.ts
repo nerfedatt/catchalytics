@@ -1,8 +1,9 @@
 // AFK Farming candy XP: the Candy Factory's daily pay, the Day Care's family candy, and Poké Mart Big candies.
 // - Candy Factory (the game's `CandyRun` pay, checked against two real runs): each candy stop (every STEP floors) pays
 //   candies worth K × the XP to the next level at the stop's level (Lv80 → 99 along CURVE), ×(1 + OVER_PAY) per STEP
-//   floors past the curve's end; XL below Lv90, Big from it. SB_N Rare Candies at floor SB_AT and every SB_EVERY after,
-//   up to SB_DAY a day; past that cap the stop pays its candies twice. Counts don't depend on your region.
+//   floors past the curve's end; XL below Lv90, Big from it. SB_N Rare Candies at floor SB_AT and every SB_EVERY after
+//   up to SB_SLOW, then every SB_SLOW_EVERY (v0.6.242: 10, 20, 30, 50, 70…), with no daily cap since then (SB_DAY
+//   absent; with one, a stop past it pays its candies twice). Counts don't depend on your region.
 // - Day Care (docs/GAME-RULES.md): each boarder but Ditto gives its family 1 candy every 5 min, ×10 if shiny. Candies
 //   are split evenly between the family members below Lv100 you own (team, PC, Day Care); one is worth
 //   3 × ⌊0.8·L^2.4 + 10⌋ XP to a member at level L.
@@ -41,7 +42,12 @@ export function candyFactoryPay(game: GameData, floor: number): CandyFactoryPay 
     [999, 'exp-candy-big'],
   ];
   const candyXp = (k: string) => (X.candies[k] ?? 1e6) * X.candyMult;
-  const isSb = (t: number) => C.SB_AT != null && C.SB_EVERY != null && t >= C.SB_AT && (t - C.SB_AT) % C.SB_EVERY === 0;
+  // The game's `we`: every SB_EVERY floors up to SB_SLOW, then every SB_SLOW_EVERY from it.
+  const isSb = (t: number) =>
+    C.SB_AT != null &&
+    C.SB_EVERY != null &&
+    t >= C.SB_AT &&
+    (C.SB_SLOW == null || t <= C.SB_SLOW ? (t - C.SB_AT) % C.SB_EVERY === 0 : (t - C.SB_SLOW) % (C.SB_SLOW_EVERY ?? C.SB_EVERY) === 0);
   for (let t = C.STEP; t <= floor; t += C.STEP) {
     const lv = Math.min(99, Math.round(levelAt(t)));
     const kind = sizes.find(([l]) => lv < l)?.[1] ?? 'exp-candy-big';
@@ -51,7 +57,7 @@ export function candyFactoryPay(game: GameData, floor: number): CandyFactoryPay 
     const n = Math.max(1, Math.round((k * xpForNext(game, lv) * over) / candyXp(kind)));
     let times = 1;
     if (isSb(t)) {
-      const r = Math.min(C.SB_N ?? 0, C.SB_DAY - out.rare);
+      const r = Math.min(C.SB_N ?? 0, (C.SB_DAY ?? Infinity) - out.rare);
       out.rare += r;
       if (r < (C.SB_N ?? 0)) times = 2;
     }

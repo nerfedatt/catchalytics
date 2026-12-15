@@ -519,7 +519,8 @@ function candyRules() {
     OVER_AFTER: C.OVER_AFTER,
     CAMP: C.CAMP,
     STEP: C.STEP,
-    SB_DAY: C.SB_DAY,
+    // Infinity (no daily cap since v0.6.242) doesn't survive JSON: leave it out.
+    ...(Number.isFinite(C.SB_DAY) ? { SB_DAY: C.SB_DAY } : {}),
     K: C.K ?? 1,
     K2: C.K2 ?? 1,
     OVER_PAY: C.OVER_PAY ?? 0,
@@ -532,6 +533,7 @@ function candyRules() {
 
 /**
  * Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool. The server now
+    ...(C.SB_SLOW != null ? { SB_SLOW: C.SB_SLOW, SB_SLOW_EVERY: C.SB_SLOW_EVERY } : {}),
  * draws the bosses (`Cloud.raids.days`) from the whole region (`K`): the client's capture-rate and `RARE_OUT`
  * filters only apply to its offline fallback, and lanes have had Crobat, Beautifly or Staraptor. Only `NO_BOSS`
  * stays out.

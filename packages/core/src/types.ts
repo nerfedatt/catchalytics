@@ -632,14 +632,18 @@ export interface CandyRules {
   OVER_AFTER: number;
   CAMP: number;
   STEP: number;
-  SB_DAY: number;
+  /** Daily Rare Candy cap; absent: none (v0.6.242). */
+  SB_DAY?: number;
   /** Candy stops' pay: candies worth K (K2 past the curve's end) × XP to the next level at the stop's level, ×(1 + OVER_PAY)
    * per STEP floors past the curve's end; XL below SIZES' level, Big from it. */
   K?: number;
   K2?: number;
   OVER_PAY?: number;
   SIZES?: [number, string][];
-  /** SB_N Rare Candies at floor SB_AT and every SB_EVERY after, up to SB_DAY a day (then the stop's candies again). */
+  /**
+   * SB_N Rare Candies at floor SB_AT and every SB_EVERY after up to SB_SLOW, then every SB_SLOW_EVERY from SB_SLOW,
+   * up to SB_DAY a day when set (then the stop's candies again).
+   */
   SB_N?: number;
   SB_AT?: number;
   SB_EVERY?: number;
@@ -651,6 +655,8 @@ export interface RaidRules {
   MINE: number;
   ALLIES: number;
   BOSS: { HP: number; POWER: number; BST_REF: number; HP_EXP: number; POWER_EXP: number; ADJ: Record<string, number> };
+  SB_SLOW?: number;
+  SB_SLOW_EVERY?: number;
   WEATHER_BOOST: number;
   ENEMY_HP_PER_ALLY: number;
   TEAM_SIZE: number;
