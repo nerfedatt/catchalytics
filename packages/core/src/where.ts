@@ -102,14 +102,25 @@ export function whereToFind(game: GameData, id: number): FindRegion[] {
 
   for (const z of game.rules.legend?.zones ?? [])
     if (z.id === id || z.forms?.includes(id))
-      spots.push({
-        region: z.region,
-        kind: 'legend',
-        title: z.title ?? z.name,
-        sub: z.unlock,
-        notes: z.forms && z.forms.length > 1 ? ['one form a week'] : [],
-        lv: z.level,
-      });
+      spots.push(
+        z.mega
+          ? {
+              region: z.region,
+              kind: 'legend',
+              title: `Legendary Mega Raid · ${z.name}`,
+              sub: `Tuesdays after the Kalos League, in its week · own ${nameOf(z.base ?? 0)}`,
+              notes: ['1% per Ball, one Ball per win'],
+              lv: z.level,
+            }
+          : {
+              region: z.region,
+              kind: 'legend',
+              title: z.title ?? z.name,
+              sub: z.unlock,
+              notes: z.forms && z.forms.length > 1 ? ['one form a week'] : [],
+              lv: z.level,
+            },
+      );
 
   for (const s of allSpecies(game))
     for (const e of s.evo ?? [])

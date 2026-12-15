@@ -387,7 +387,8 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
   const aurora = (save as { aurora?: { id?: number; week?: string } }).aurora;
   const weekPick = aurora?.week === towerWeek(now) ? aurora.id : undefined;
   const formName = (x: number) => byId.get(x)?.form ?? byId.get(x)?.name ?? `#${x}`;
-  for (const z of game.rules.legend?.zones ?? [])
+  // Mega raid bosses (one a week, picked by the game's server) aren't zones you can plan a hunt around.
+  for (const z of (game.rules.legend?.zones ?? []).filter((x) => !x.mega))
     for (const id of [z.id, ...(z.forms ?? [])]) {
       const src = legendSource(z, sky, now, game, save);
       if (z.forms && z.forms.length > 1) {

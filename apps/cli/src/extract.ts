@@ -368,9 +368,12 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
   const adj: Loose = bound('ELITE_ADJ') ?? {};
   const chroma: Loose = bound('ELITE_CHROMA') ?? {};
   const tips: Loose = bound('ELITE_TIPS') ?? {};
+  // The Legendary Mega Raid's bosses (`MEGA_ZONES`): legend zones run on the Elite engine, with their own tips.
+  const megaZones = ((bound('MEGA_ZONES') as Loose[] | undefined) ?? []).filter((z) => z.mega);
+  for (const z of megaZones) if (Array.isArray(z.tips)) tips[z.id] ??= z.tips;
   const E = CONFIG.ELITE;
-  const out = [...zones, ...roam]
-    .filter((z) => typeof z.id === 'number' && !z.wb && !z.mega)
+  const out = [...zones, ...roam, ...megaZones]
+    .filter((z) => typeof z.id === 'number' && !z.wb)
     .map((z) => ({
       id: z.id as number,
       name: UI[z.zone] ?? z.zone,
@@ -395,6 +398,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       ...(z.roam ? { roam: true } : {}),
       ...(z.noElite ? { noElite: true } : {}),
       ...(z.elite ? { elite: z.elite } : {}),
+      ...(z.mega ? { mega: true, base: z.base as number } : {}),
     }));
   const ids = new Set<number>(out.flatMap((z) => [z.id, ...(z.forms ?? [])]));
   for (const t of Object.values(tips) as number[][]) t.forEach((id) => ids.add(id));
@@ -420,6 +424,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       REWARDS: E.REWARDS,
       CHROMA_CATCH: E.CHROMA?.CATCH ?? 0,
     },
+    MEGA_RAID: { REWARDS: CONFIG.MEGA_RAID?.REWARDS ?? {} },
     BOSS_STATUS: CONFIG.BOSS_STATUS,
     TEAM_SIZE: CONFIG.TEAM_SIZE,
     ENEMY_HP_PER_ALLY: CONFIG.ENEMY_HP_PER_ALLY,
@@ -528,12 +533,12 @@ function candyRules() {
     SB_N: C.SB_N,
     SB_AT: C.SB_AT,
     SB_EVERY: C.SB_EVERY,
+    ...(C.SB_SLOW != null ? { SB_SLOW: C.SB_SLOW, SB_SLOW_EVERY: C.SB_SLOW_EVERY } : {}),
   };
 }
 
 /**
  * Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool. The server now
-    ...(C.SB_SLOW != null ? { SB_SLOW: C.SB_SLOW, SB_SLOW_EVERY: C.SB_SLOW_EVERY } : {}),
  * draws the bosses (`Cloud.raids.days`) from the whole region (`K`): the client's capture-rate and `RARE_OUT`
  * filters only apply to its offline fallback, and lanes have had Crobat, Beautifly or Staraptor. Only `NO_BOSS`
  * stays out.

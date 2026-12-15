@@ -8,6 +8,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 **Game:** v0.6.247, build `app.f62bce8f30`
 
+### Added
+
+- Legendary Bosses: the Legendary Mega Raid's 8 bosses (Mega Mewtwo X/Y, Mega Latias, Mega Latios, Mega Rayquaza, Mega Diancie, Primal Kyogre, Primal Groudon) in a "Legendary Mega Raid (Tuesdays)" group. Each step gets a suggested team and win rate: the capture (an Elite I fight, then 1% per Ball), Elite I–V and ✦, with one legendary per team. You pick the boss yourself, since the game's server chooses the week's boss. Rewards show as Supreme gems, plus the game's recommended Pokémon.
+- Where to find: legendary Megas list the Legendary Mega Raid.
+
 ### Fixed
 
 - AFK Farming, Candy Factory: Rare Candies follow the game's new schedule (every 10 floors up to 30, then every 20) with no daily cap, so deep floors no longer pay their candies twice.

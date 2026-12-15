@@ -533,6 +533,12 @@ export interface LegendZone {
   noElite?: boolean;
   /** Per-tier overrides of the Elite knobs. */
   elite?: Record<string, { hp?: number; power?: number }>;
+  /**
+   * A Legendary Mega Raid boss (`MEGA_ZONES`): Tuesdays (Paris) after the Kalos League, one boss a week picked by the
+   * game's server, open if you own `base`. Steps: its capture (an Elite I fight, then 1% per Ball), Elite I–V, then ✦.
+   */
+  mega?: boolean;
+  base?: number;
 }
 
 /** Legend zone and Elite rules (CONFIG.LEGEND_ZONE, ELITE, BOSS_STATUS and the LegendZones tables). */
@@ -559,6 +565,8 @@ export interface LegendRules {
     REWARDS: Record<string, string>;
     CHROMA_CATCH: number;
   };
+  /** Legendary Mega Raid tier rewards (`MEGA_RAID.REWARDS`): gem (Supreme), frame… */
+  MEGA_RAID?: { REWARDS: Record<string, string> };
   BOSS_STATUS: { HURT: number; DOT_TURNS: number; LOCK_MAX: number; LOCK_CD: number; PARA_BLOCK: number; FADE: Record<string, number[]> };
   TEAM_SIZE: number;
   ENEMY_HP_PER_ALLY: number;
@@ -647,6 +655,8 @@ export interface CandyRules {
   SB_N?: number;
   SB_AT?: number;
   SB_EVERY?: number;
+  SB_SLOW?: number;
+  SB_SLOW_EVERY?: number;
 }
 
 /** CONFIG.RAID: the boss (level, HP and power scaling by base-stat total), team sizes, weather, and boss pools by region. */
@@ -655,8 +665,6 @@ export interface RaidRules {
   MINE: number;
   ALLIES: number;
   BOSS: { HP: number; POWER: number; BST_REF: number; HP_EXP: number; POWER_EXP: number; ADJ: Record<string, number> };
-  SB_SLOW?: number;
-  SB_SLOW_EVERY?: number;
   WEATHER_BOOST: number;
   ENEMY_HP_PER_ALLY: number;
   TEAM_SIZE: number;
