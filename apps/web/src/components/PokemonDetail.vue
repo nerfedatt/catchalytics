@@ -64,17 +64,35 @@ const toggleSort = (g: string) => {
   if (!s.delete(g)) s.add(g);
   sortedGroups.value = s;
 };
+/** Folded groups, kept in this browser (the long Legend bosses list starts folded). */
+const FOLD_KEY = 'pctk.gradeFold';
+const folded = ref(new Set<string>(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '["legend"]') as string[]));
+const toggleFold = (g: string) => {
+  const s = new Set(folded.value);
+  if (!s.delete(g)) s.add(g);
+  folded.value = s;
+  localStorage.setItem(FOLD_KEY, JSON.stringify([...s]));
+};
 const groups = computed(() =>
   (
     [
       ['general', 'General'],
       ['underground', 'Underground'],
       ['bloc', 'Pokéblock Boss'],
+      ['legend', 'Legend bosses'],
     ] as const
   ).map(([g, label]) => {
     const rows = grades.value.filter((x) => x.matchup.group === g);
     const sorted = sortedGroups.value.has(g);
-    return { key: g, label, sorted, rows: sorted ? [...rows].sort((a, b) => b.grade - a.grade) : rows };
+    const best = rows.reduce<(typeof rows)[number] | null>((b, x) => (!b || x.grade > b.grade ? x : b), null);
+    return {
+      key: g,
+      label,
+      sorted,
+      folded: folded.value.has(g),
+      best,
+      rows: sorted ? [...rows].sort((a, b) => b.grade - a.grade) : rows,
+    };
   }),
 );
 const selected = ref(props.matchupKey);
@@ -512,9 +530,20 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             <div class="scroll">
               <div v-for="g in groups" :key="g.label" class="grp">
                 <h4>
-                  {{ g.label }}
                   <button
-                    v-if="g.key !== 'general'"
+                    class="foldbtn"
+                    :aria-expanded="!g.folded"
+                    :title="g.folded ? 'Show this group' : 'Fold this group'"
+                    @click="toggleFold(g.key)"
+                  >
+                    <i class="chev" :class="{ shut: g.folded }" />{{ g.label }}
+                    <small class="muted">{{ g.rows.length }}</small>
+                    <small v-if="g.folded && g.best && g.rows.length > 1" class="muted fbest"
+                      >best: {{ g.best.matchup.label }} {{ Math.round(g.best.grade) }}</small
+                    >
+                  </button>
+                  <button
+                    v-if="g.key !== 'general' && !g.folded"
                     class="sortbtn"
                     :class="{ on: g.sorted }"
                     :title="g.sorted ? 'Sorted by grade, best first. Click for the game order.' : 'Sort by grade, best first'"
@@ -523,7 +552,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                     {{ g.sorted ? 'Grade ↓' : 'Sort' }}
                   </button>
                 </h4>
-                <div class="rows">
+                <div v-if="!g.folded" class="rows">
                   <button
                     v-for="x in g.rows"
                     :key="x.matchup.key"
@@ -757,6 +786,40 @@ h4 {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.foldbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.foldbtn:hover {
+  color: var(--text);
+}
+.foldbtn .chev {
+  flex: none;
+  width: 10px;
+  height: 6px;
+  background: var(--chevron) no-repeat center / contain;
+  transition: transform 0.12s;
+}
+.foldbtn .chev.shut {
+  transform: rotate(-90deg);
+}
+.fbest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .sortbtn {
   padding: 0 6px;

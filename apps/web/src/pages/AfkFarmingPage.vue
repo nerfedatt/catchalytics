@@ -15,6 +15,7 @@ import {
   skyContext,
   slotOf,
 } from '@pokecatch/core';
+import CheckBox from '../components/CheckBox.vue';
 import ClockStrip from '../components/ClockStrip.vue';
 import PageTabs from '../components/PageTabs.vue';
 import RegionChip from '../components/RegionChip.vue';
@@ -247,12 +248,12 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 
       <template v-if="tab === 'money'">
         <div class="strip">
-          <label class="chip"><input v-model="lansat" type="checkbox" /> Lansat berry (money ×{{ data.hunt.money?.lansat }})</label>
+          <CheckBox v-model="lansat" class="chip">Lansat berry (money ×{{ data.hunt.money?.lansat }})</CheckBox>
           <label class="muted small"
             >Rank by
             <PixelSelect v-model="moneySort" :options="MONEY_SORT" />
           </label>
-          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <CheckBox v-model="showLocked" class="muted small">Chapters not reached</CheckBox>
           <span class="grow" />
           <span class="muted small"
             >Lansat in bag: <b>{{ lansatStock }}</b>{{ lansatOn ? ' · active now' : '' }}</span
@@ -293,14 +294,12 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 
       <template v-else-if="tab === 'xp'">
         <div class="strip">
-          <label class="chip"
-            ><input v-model="pinap" type="checkbox" /> Pinap berry (XP ×{{ data.hunt.berries?.buffs['pinap-berry']?.mult }})</label
-          >
+          <CheckBox v-model="pinap" class="chip">Pinap berry (XP ×{{ data.hunt.berries?.buffs['pinap-berry']?.mult }})</CheckBox>
           <label class="muted small"
             >Rank by
             <PixelSelect v-model="xpSort" :options="XP_SORT" />
           </label>
-          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <CheckBox v-model="showLocked" class="muted small">Chapters not reached</CheckBox>
           <span class="grow" />
           <span class="muted small"
             >Pinap in bag: <b>{{ pinapStock }}</b>{{ pinapOn ? ' · active now' : '' }}</span
@@ -526,7 +525,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
             >Rank by
             <PixelSelect v-model="berrySort" :options="BERRY_SORT" />
           </label>
-          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <CheckBox v-model="showLocked" class="muted small">Chapters not reached</CheckBox>
         </div>
         <p class="muted small">
           A route with an item has a find on {{ pct(data.hunt.berries?.find ?? 0) }} of your passes: a draw among money, a stone and the
@@ -563,12 +562,12 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 
       <template v-else>
         <div class="strip">
-          <label class="chip"><input v-model="starf" type="checkbox" /> Starf berry (shiny ×2)</label>
+          <CheckBox v-model="starf" class="chip">Starf berry (shiny ×2)</CheckBox>
           <label class="muted small"
             >Capture
             <PixelSelect v-model="razz" :options="RAZZ" />
           </label>
-          <label class="muted small"><input v-model="showLocked" type="checkbox" /> Chapters not reached</label>
+          <CheckBox v-model="showLocked" class="muted small">Chapters not reached</CheckBox>
           <span class="grow" />
           <span class="muted small"
             >Starf in bag: <b>{{ starfStock }}</b>{{ starfOn ? ' · active now' : '' }}</span

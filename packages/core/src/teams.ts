@@ -1,5 +1,6 @@
 // Team suggestions for the daily events, from your own Pokémon, using the event engines (bloc.ts, candy.ts) and
 // our matchup scores (scoring.ts). Everything runs on our own random numbers.
+import { megaFits, oneMegaTop } from './forms.ts';
 import { cleanStatus, fighter, simFight, type Fighter, type Member } from './battle.ts';
 import { candyLevel, candyMult, candyPool, candyRank, candyRules, candyFoes } from './candy.ts';
 import { scoreIn, type Matchup } from './scoring.ts';
@@ -118,6 +119,7 @@ export interface TeamSuggestion<E> {
 /**
  * Best Candy Factory team: the top scorers against the pool around floor 75, then single swaps that raise the expected
  * floor. A swap found with the quick estimate is kept only if it still gains `minGain` floors with the steady one.
+ * One Mega per team.
  */
 export function suggestCandyTeam(
   d: GameData,
@@ -147,7 +149,11 @@ export function suggestCandyTeam(
     .slice(0, 60)
     .map((x) => x.c);
   const scored = pre.map((c) => ({ c, s: candyScore(d, c, type, 75, dexMax) })).sort((a, b) => b.s - a.s);
-  const short = scored.slice(0, size + 5).map((x) => x.c);
+  const top = oneMegaTop(
+    scored.map((x) => x.c),
+    size,
+  );
+  const short = [...top.team, ...top.bench.slice(0, 5)];
   const scoreOf = new Map(scored.map((x) => [x.c.key, x.s]));
   const fighters = new Map(short.map((c) => [c.key, fighter(d, c.sp, c.ctx)]));
   const est = (t: Candidate[], sims = 12) =>
@@ -160,10 +166,10 @@ export function suggestCandyTeam(
     );
   const minGain = 0.3,
     steadySims = 60;
-  let team = short.slice(0, size);
+  let team = top.team;
   let best = est(team).expected;
   let steady = est(team, steadySims).expected;
-  const bench = short.slice(size);
+  const bench = short.slice(team.length);
   let done = 0;
   for (const b of bench) {
     let swap = -1,
@@ -175,6 +181,13 @@ export function suggestCandyTeam(
       .slice(0, 2)
       .map(([, j]) => j);
     for (const j of weakest) {
+      if (
+        !megaFits(
+          team.filter((_, i) => i !== j),
+          b.sp,
+        )
+      )
+        continue;
       const t2 = team.slice();
       t2[j] = b;
       const v = est(t2).expected;
@@ -241,7 +254,8 @@ export interface LevelUpOptions {
 
 /**
  * Level-ups worth doing for an event: each shortlisted Pokémon below Lv100 is tried at Lv100 (same rank), as itself
- * when already in the team, else in place of the members at `slots` (the weakest, to keep it fast). Best gains first.
+ * when already in the team, else in place of the members at `slots` (the weakest, to keep it fast), one Mega per
+ * team kept. Best gains first.
  */
 export function levelUpPicks(
   team: Candidate[],
@@ -266,6 +280,13 @@ export function levelUpPicks(
       bestGain = measure(bestTeam) - base;
     } else {
       for (const j of slots) {
+        if (
+          !megaFits(
+            team.filter((_, i) => i !== j),
+            c.sp,
+          )
+        )
+          continue;
         const t2 = team.slice();
         t2[j] = up;
         const g = measure(t2) - base;

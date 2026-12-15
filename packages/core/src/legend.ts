@@ -18,6 +18,9 @@
 // We run it with our own random numbers, never the game's.
 import { statusRules, immuneTo, statusStat, TRI } from './status.ts';
 import { battleStats, type StatContext } from './stats.ts';
+import { megaFits } from './forms.ts';
+import { REGIONS } from './regions.ts';
+import type { Matchup } from './scoring.ts';
 import type { GameData, LegendRules, LegendZone, Species, StatKey, Stats, TypeKey } from './types.ts';
 
 export const legendRules = (d: GameData): LegendRules => {
@@ -35,6 +38,30 @@ export function legendSpecies(d: GameData, id: number): Species | undefined {
 }
 
 export const isLegend = (sp: Species) => sp.legendary || sp.mythical;
+
+/**
+ * The boss as a by-type matchup for our ranking grade (`scoreIn`): its types, and the damaging moves it can use at
+ * the tier's level (its learnset, plus the zone's counter and rage moves). It picks its best move per target, so a
+ * Pokémon's bulk is set by the move that hurts it most.
+ */
+export function legendMatchup(d: GameData, zone: LegendZone, foe: number, tier: LegendTier): Matchup | null {
+  const sp = legendSpecies(d, foe);
+  if (!sp) return null;
+  const level = tier ? 100 : zone.level;
+  const hits = (k: string | undefined): k is string => !!k && (d.moves[k]?.power ?? 0) > 0;
+  const moves = new Set(sp.learn.filter(([lv, k]) => lv <= level && hits(k)).map(([, k]) => k));
+  for (const k of [zone.counter, zone.burst]) if (hits(k)) moves.add(k);
+  return { key: `legend:${foe}@${level}`, label: sp.name, group: 'legend', foes: [sp.types], foeMoves: [...moves] };
+}
+
+/** Every legend zone's boss as a matchup (Elite level when it has Elite, else its Base fight), by region. */
+export function legendMatchups(d: GameData): Matchup[] {
+  const reg = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
+  return (d.rules.legend?.zones ?? [])
+    .slice()
+    .sort((a, b) => reg(a) - reg(b))
+    .flatMap((z) => legendMatchup(d, z, z.id, z.noElite ? 0 : 1) ?? []);
+}
 
 /** The zone fight's knobs: [hp, power] multipliers (`knobs`, `eliteKnobs`). */
 export function legendKnobs(d: GameData, zone: LegendZone, foe: number, tier: LegendTier): { hp: number; power: number } {
@@ -734,7 +761,7 @@ export function teamApart(d: GameData, a: Species, b: Species): boolean {
   return (d.rules.legend?.TEAM_APART ?? []).some(([x, ys]) => (a.id === x && ys.includes(b.id)) || (b.id === x && ys.includes(a.id)));
 }
 
-/** The game's greedy team (`counterTeam`): add whoever raises the team's value most, legend cap kept. */
+/** The game's greedy team (`counterTeam`): add whoever raises the team's value most, legend cap and one Mega kept. */
 export function counterTeam(d: GameData, setup: LegendSetup, pool: LegendMember[], size: number, legendCap = Infinity): LegendMember[] {
   const R = legendRules(d);
   const parts = new Map(pool.map((m) => [m.key, counterParts(d, setup, m)]));
@@ -754,7 +781,7 @@ export function counterTeam(d: GameData, setup: LegendSetup, pool: LegendMember[
       bv = -Infinity;
     left.forEach((m, i) => {
       if (capped && isLegend(m.sp)) return;
-      if (team.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return;
+      if (!megaFits(team, m.sp) || team.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return;
       const v = worth([...team, m]);
       if (v > bv) {
         bv = v;
@@ -826,7 +853,7 @@ export function planLegend(
   };
   const fits = (team: LegendMember[], m: LegendMember, out: number) => {
     const rest = team.filter((_, i) => i !== out);
-    if (rest.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return false;
+    if (!megaFits(rest, m.sp) || rest.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return false;
     return !isLegend(m.sp) || rest.filter((t) => isLegend(t.sp)).length < cap;
   };
   // Your current team, when it's a full team the search could field itself, is a second starting point.

@@ -6,6 +6,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-15
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
+### Fixed
+
+- Team suggestions keep one Mega per team, as the game does: Candy Factory, Pokéblock, Underground bays (spare Megas go to other bays) and legend zones. In a bay, the team picker greys out a second Mega.
+
+## [0.5.4] - 2026-12-14
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
+### Added
+
+- Rankings: a "Whole family" switch beside the search. It also shows the rest of each match's evolution family, e.g. "chan" finds Happiny and Blissey through Chansey.
+- Pokémon card: each Grades group folds. Folded, it shows its row count and best matchup. The choice is kept, and Legend bosses starts folded.
+
+### Changed
+
+- Checkboxes are drawn in the game's pixel style, and filter chips light up when on.
+
+### Fixed
+
+- Rankings search: French names only match from the start of a word, so "eve" no longer finds Chansey through "Leveinard".
+
+## [0.5.3] - 2026-12-14
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
+### Added
+
+- Pokémon card: a "Legend bosses" group in Grades, with the species' grade against every legend zone boss (at its Elite level, or its Base fight when it has no Elite). Sort puts the bosses it handles best first.
+
+## [0.5.2] - 2026-12-14
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
+### Added
+
+- Legendary Bosses: "Our picks" beside the game's recommended Pokémon. It ranks every species by its ranking grade against the boss: damage on the boss's types, and how many hits it takes from the boss's worst move for it (learnset, counter and rage moves). An "Owned" switch keeps only what you have.
+
+### Changed
+
+- Legendary Bosses: Arceus (the World Boss) has its own tab, with how to get it. Old links to it open that tab.
+- Legendary Bosses: the tier is a dropdown next to the boss, so both fit on one line on a phone.
+
 ## [0.5.1] - 2026-12-14
 
 **Game:** v0.6.232, build `app.5718a4349b`

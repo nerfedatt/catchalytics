@@ -26,3 +26,16 @@ export function listedIdOf(d: GameData): (id: number) => number {
     return f ? (f.cosmetic ? f.base! : id) : baseSpeciesId(id);
   };
 }
+
+/** True when `sp` can join `team` (the others, without the slot it fills): a team fields one Mega at most. */
+export function megaFits(team: readonly { sp: Species }[], sp: Species): boolean {
+  return !sp.mega || !team.some((t) => t.sp.mega);
+}
+
+/** The first `size` of `ranked` (best first) that keep one Mega at most; the rest, in order. */
+export function oneMegaTop<T extends { sp: Species }>(ranked: readonly T[], size: number): { team: T[]; bench: T[] } {
+  const team: T[] = [],
+    bench: T[] = [];
+  for (const x of ranked) (team.length < size && megaFits(team, x.sp) ? team : bench).push(x);
+  return { team, bench };
+}

@@ -49,6 +49,11 @@ const options = computed<PixelOption<string>[]>(() =>
       };
     }),
 );
+/** Slot `i`'s choices: one Mega per team, so other Megas are greyed out while another slot holds one. */
+const optionsFor = (i: number): PixelOption<string>[] => {
+  if (!members.value.some((m, j) => j !== i && m.sp.mega)) return options.value;
+  return options.value.map((o) => (byUid.value.get(o.value)?.sp.mega ? { ...o, label: `${o.label} · 2nd Mega`, disabled: true } : o));
+};
 const setSlot = (i: number, uid: string) => {
   const next = [...team.value];
   next[i] = uid;
@@ -254,7 +259,7 @@ const bagGems = computed(() => {
           <div v-else class="mon empty">+</div>
           <PixelSelect
             :model-value="team[i - 1] ?? ''"
-            :options="options"
+            :options="optionsFor(i - 1)"
             placeholder="Pick…"
             searchable
             big
