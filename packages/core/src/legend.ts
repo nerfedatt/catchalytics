@@ -32,9 +32,9 @@ export const legendRules = (d: GameData): LegendRules => {
 export type LegendTier = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export const CHROMA_TIER = 6;
 
-/** A species or a boss form (forms aren't in `species`). */
+/** A species or a boss form (forms aren't in `species`; the Mega raid bosses are Mega forms). */
 export function legendSpecies(d: GameData, id: number): Species | undefined {
-  return d.species.find((s) => s.id === id) ?? d.rules.legend?.forms.find((s) => s.id === id);
+  return d.species.find((s) => s.id === id) ?? d.rules.legend?.forms.find((s) => s.id === id) ?? d.forms?.find((s) => s.id === id);
 }
 
 export const isLegend = (sp: Species) => sp.legendary || sp.mythical;
@@ -54,11 +54,11 @@ export function legendMatchup(d: GameData, zone: LegendZone, foe: number, tier: 
   return { key: `legend:${foe}@${level}`, label: sp.name, group: 'legend', foes: [sp.types], foeMoves: [...moves] };
 }
 
-/** Every legend zone's boss as a matchup (Elite level when it has Elite, else its Base fight), by region. */
+/** Every legend zone's boss as a matchup (Elite level when it has Elite, else its Base fight), by region. No Mega raid bosses. */
 export function legendMatchups(d: GameData): Matchup[] {
   const reg = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
   return (d.rules.legend?.zones ?? [])
-    .slice()
+    .filter((z) => !z.mega)
     .sort((a, b) => reg(a) - reg(b))
     .flatMap((z) => legendMatchup(d, z, z.id, z.noElite ? 0 : 1) ?? []);
 }

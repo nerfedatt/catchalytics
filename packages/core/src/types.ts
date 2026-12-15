@@ -533,6 +533,12 @@ export interface LegendZone {
   noElite?: boolean;
   /** Per-tier overrides of the Elite knobs. */
   elite?: Record<string, { hp?: number; power?: number }>;
+  /**
+   * A Legendary Mega Raid boss (`MEGA_ZONES`): Tuesdays (Paris) after the Kalos League, one boss a week picked by the
+   * game's server, open if you own `base`. Steps: its capture (an Elite I fight, then 1% per Ball), Elite I–V, then ✦.
+   */
+  mega?: boolean;
+  base?: number;
 }
 
 /** Legend zone and Elite rules (CONFIG.LEGEND_ZONE, ELITE, BOSS_STATUS and the LegendZones tables). */
@@ -559,6 +565,8 @@ export interface LegendRules {
     REWARDS: Record<string, string>;
     CHROMA_CATCH: number;
   };
+  /** Legendary Mega Raid tier rewards (`MEGA_RAID.REWARDS`): gem (Supreme), frame… */
+  MEGA_RAID?: { REWARDS: Record<string, string> };
   BOSS_STATUS: { HURT: number; DOT_TURNS: number; LOCK_MAX: number; LOCK_CD: number; PARA_BLOCK: number; FADE: Record<string, number[]> };
   TEAM_SIZE: number;
   ENEMY_HP_PER_ALLY: number;
@@ -632,17 +640,23 @@ export interface CandyRules {
   OVER_AFTER: number;
   CAMP: number;
   STEP: number;
-  SB_DAY: number;
+  /** Daily Rare Candy cap; absent: none (v0.6.242). */
+  SB_DAY?: number;
   /** Candy stops' pay: candies worth K (K2 past the curve's end) × XP to the next level at the stop's level, ×(1 + OVER_PAY)
    * per STEP floors past the curve's end; XL below SIZES' level, Big from it. */
   K?: number;
   K2?: number;
   OVER_PAY?: number;
   SIZES?: [number, string][];
-  /** SB_N Rare Candies at floor SB_AT and every SB_EVERY after, up to SB_DAY a day (then the stop's candies again). */
+  /**
+   * SB_N Rare Candies at floor SB_AT and every SB_EVERY after up to SB_SLOW, then every SB_SLOW_EVERY from SB_SLOW,
+   * up to SB_DAY a day when set (then the stop's candies again).
+   */
   SB_N?: number;
   SB_AT?: number;
   SB_EVERY?: number;
+  SB_SLOW?: number;
+  SB_SLOW_EVERY?: number;
 }
 
 /** CONFIG.RAID: the boss (level, HP and power scaling by base-stat total), team sizes, weather, and boss pools by region. */

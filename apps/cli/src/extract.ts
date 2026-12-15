@@ -368,9 +368,12 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
   const adj: Loose = bound('ELITE_ADJ') ?? {};
   const chroma: Loose = bound('ELITE_CHROMA') ?? {};
   const tips: Loose = bound('ELITE_TIPS') ?? {};
+  // The Legendary Mega Raid's bosses (`MEGA_ZONES`): legend zones run on the Elite engine, with their own tips.
+  const megaZones = ((bound('MEGA_ZONES') as Loose[] | undefined) ?? []).filter((z) => z.mega);
+  for (const z of megaZones) if (Array.isArray(z.tips)) tips[z.id] ??= z.tips;
   const E = CONFIG.ELITE;
-  const out = [...zones, ...roam]
-    .filter((z) => typeof z.id === 'number' && !z.wb && !z.mega)
+  const out = [...zones, ...roam, ...megaZones]
+    .filter((z) => typeof z.id === 'number' && !z.wb)
     .map((z) => ({
       id: z.id as number,
       name: UI[z.zone] ?? z.zone,
@@ -395,6 +398,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       ...(z.roam ? { roam: true } : {}),
       ...(z.noElite ? { noElite: true } : {}),
       ...(z.elite ? { elite: z.elite } : {}),
+      ...(z.mega ? { mega: true, base: z.base as number } : {}),
     }));
   const ids = new Set<number>(out.flatMap((z) => [z.id, ...(z.forms ?? [])]));
   for (const t of Object.values(tips) as number[][]) t.forEach((id) => ids.add(id));
@@ -420,6 +424,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       REWARDS: E.REWARDS,
       CHROMA_CATCH: E.CHROMA?.CATCH ?? 0,
     },
+    MEGA_RAID: { REWARDS: CONFIG.MEGA_RAID?.REWARDS ?? {} },
     BOSS_STATUS: CONFIG.BOSS_STATUS,
     TEAM_SIZE: CONFIG.TEAM_SIZE,
     ENEMY_HP_PER_ALLY: CONFIG.ENEMY_HP_PER_ALLY,
@@ -519,7 +524,8 @@ function candyRules() {
     OVER_AFTER: C.OVER_AFTER,
     CAMP: C.CAMP,
     STEP: C.STEP,
-    SB_DAY: C.SB_DAY,
+    // Infinity (no daily cap since v0.6.242) doesn't survive JSON: leave it out.
+    ...(Number.isFinite(C.SB_DAY) ? { SB_DAY: C.SB_DAY } : {}),
     K: C.K ?? 1,
     K2: C.K2 ?? 1,
     OVER_PAY: C.OVER_PAY ?? 0,
@@ -527,6 +533,7 @@ function candyRules() {
     SB_N: C.SB_N,
     SB_AT: C.SB_AT,
     SB_EVERY: C.SB_EVERY,
+    ...(C.SB_SLOW != null ? { SB_SLOW: C.SB_SLOW, SB_SLOW_EVERY: C.SB_SLOW_EVERY } : {}),
   };
 }
 
@@ -1005,8 +1012,10 @@ function huntData(): HuntData {
 /** Every Mega Stone source of the game's `Mega` module (DROPS, SPOTS, RANK_GEMS, TOWER_GEM, NURSE…), geodes and adventure gifts. */
 function megaSources(STORY: Loose): MegaSources {
   // Minified names change with each build: read them from the module's export object.
-  const at = src.indexOf('return{SHINY_FIRST:');
-  if (at < 0) throw new Error('Mega module not found (return{SHINY_FIRST:…}).');
+  // The export object holds SHINY_FIRST (not always first: build e60940d9f7 puts isNew… before it).
+  const key = /return\{(?:[\w$]+:[\w$]+,)*SHINY_FIRST:/.exec(src);
+  if (!key) throw new Error('Mega module not found (return{…SHINY_FIRST:…}).');
+  const at = key.index;
   const body = src.slice(src.lastIndexOf('a.MEGA_GEMS||[]', at), at);
   const names = Object.fromEntries(
     src

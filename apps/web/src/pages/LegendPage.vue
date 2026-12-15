@@ -66,8 +66,15 @@ const chromaStage = (id: number) => {
   const cx = elite.value[id]?.cx;
   return cx?.caught ? 'caught' : cx?.won ? 'won' : null;
 };
+/** A Mega raid boss is caught once its capture step is done (`MegaRaid.capDone`), not when its dex entry is. */
+const megaCaught = (id: number) => {
+  const e = elite.value[id];
+  return !!e?.mc?.caught || e?.got?.[1] === 'capture';
+};
+const zoneCaught = (z: LegendZone) => (z.mega ? megaCaught(z.id) : caught(z.id));
+/** The next step: 0 is the Base fight (a Mega raid's capture), 1–5 Elite, 6 ✦. */
 const nextTier = (z: LegendZone): LegendTier => {
-  if (!caught(z.id) && !z.roam) return 0;
+  if (!zoneCaught(z) && !z.roam) return 0;
   if (z.noElite) return 0;
   const b = best(z.id);
   return (b >= 5 ? CHROMA_TIER : b + 1) as LegendTier;
@@ -77,15 +84,17 @@ const nameOf = (id: number) => (data.value ? (legendSpecies(data.value, id)?.nam
 const zoneLabel = (z: LegendZone) => nameOf(z.id);
 /** Old links put the World Boss (Arceus) in the Boss dropdown under this id: it has its own tab now. */
 const OLD_WB = -493;
+const MEGA_GROUP = 'Legendary Mega Raid (Tuesdays)';
 const zoneOptions = computed<PixelOption<number>[]>(() =>
   (L.value?.zones ?? [])
     .slice()
-    .sort((a, b) => REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
+    // Legend zones by region, then the Mega raid bosses.
+    .sort((a, b) => +!!a.mega - +!!b.mega || REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
     .map((z) => {
       const t = nextTier(z);
       const state = z.noElite
         ? ''
-        : !caught(z.id) && !z.roam
+        : !zoneCaught(z) && !z.roam
           ? ' · to catch'
           : t === CHROMA_TIER
             ? ` · ✦ ${chromaStage(z.id) ?? 'open'}`
@@ -93,7 +102,7 @@ const zoneOptions = computed<PixelOption<number>[]>(() =>
       return {
         value: z.id,
         label: `${zoneLabel(z)}${state}`,
-        group: REGIONS.find((r) => r.key === z.region)?.name,
+        group: z.mega ? MEGA_GROUP : REGIONS.find((r) => r.key === z.region)?.name,
         img: spriteUrl(z.id),
       };
     }),
@@ -106,7 +115,7 @@ watch(
     const zs = L.value?.zones ?? [];
     if (zoneId.value === OLD_WB) tab.value = 'arceus';
     if (zs.some((z) => z.id === zoneId.value)) return;
-    zoneId.value = (zs.find((z) => !z.noElite && caught(z.id) && best(z.id) < 5) ?? zs[0])?.id ?? 0;
+    zoneId.value = (zs.find((z) => !z.mega && !z.noElite && caught(z.id) && best(z.id) < 5) ?? zs[0])?.id ?? 0;
   },
   { immediate: true },
 );
@@ -124,24 +133,27 @@ const tier = computed<LegendTier>(() => {
   if (z.noElite) return 0;
   return Math.min(CHROMA_TIER, Math.max(0, t)) as LegendTier;
 });
+/** The tier the fight runs at: a Mega raid's capture step is an Elite I fight (`x === 7 → 1`), then a Ball. */
+const simTier = computed<LegendTier>(() => (zone.value?.mega && tier.value === 0 ? 1 : tier.value));
 const tiers = computed(() => {
   const z = zone.value;
   if (!z) return [];
   const out: { t: LegendTier; label: string; state: 'done' | 'next' | 'later' | 'off'; title: string }[] = [];
   const b = best(z.id);
+  const got = zoneCaught(z);
   if (!z.roam)
     out.push({
       t: 0,
-      label: 'Base',
-      state: caught(z.id) ? 'done' : 'next',
-      title: caught(z.id) ? 'Caught: the Base fight is over' : 'Catch fight',
+      label: tierName(0),
+      state: got ? 'done' : 'next',
+      title: got ? 'Caught: the catch fight is over' : z.mega ? 'Win an Elite I fight, then 1% per Ball' : 'Catch fight',
     });
   if (!z.noElite) {
     for (let t = 1; t <= 5; t++)
       out.push({
         t: t as LegendTier,
         label: `Elite ${roman(t)}`,
-        state: t <= b ? 'done' : t === b + 1 && caught(z.id) ? 'next' : 'later',
+        state: t <= b ? 'done' : t === b + 1 && got ? 'next' : 'later',
         title: t <= b ? 'Beaten since the v0.6 rework' : t === b + 1 ? 'Your next tier' : 'Beat the tiers before it first',
       });
     const cx = chromaStage(z.id);
@@ -149,7 +161,7 @@ const tiers = computed(() => {
       t: CHROMA_TIER,
       label: 'Elite ✦',
       state: cx === 'caught' ? 'done' : b >= 5 ? 'next' : 'later',
-      title: 'The shiny boss, after Elite V',
+      title: z.mega ? 'The shiny boss after Elite V: win, then 1% per Ball' : 'The shiny boss, after Elite V',
     });
   }
   return out;
@@ -168,7 +180,7 @@ const formOptions = computed<PixelOption<number>[]>(() =>
   (zone.value?.forms ?? []).map((id) => ({ value: id, label: nameOf(id), img: spriteUrl(id) })),
 );
 const bossSp = computed(() => (data.value ? legendSpecies(data.value, foe.value) : undefined));
-const knobs = computed(() => (data.value && zone.value ? legendKnobs(data.value, zone.value, foe.value, tier.value) : null));
+const knobs = computed(() => (data.value && zone.value ? legendKnobs(data.value, zone.value, foe.value, simTier.value) : null));
 const fixed = computed(() => (zone.value ? fixedWeather(zone.value) : null));
 const weather = computed(() => (fixed.value !== undefined ? fixed.value : weatherPick.value || null));
 const weatherOptions = computed<PixelOption<string>[]>(() => [
@@ -185,19 +197,23 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const moveName = (k?: string) => (k ? (data.value?.moves[k]?.name ?? k) : '');
 const regionColor = computed(() => badgeBg(REGIONS.find((r) => r.key === zone.value?.region)?.color));
 
-/** Reward for the tier picked (`eliteReward`, `eliteGem`): legendary gem of the first type, the second type at III, a frame at V. */
+/**
+ * Reward for the tier picked (`eliteReward`, `eliteGem`): legendary gem of the first type, the second type at III, a
+ * frame at V. A Mega raid (`MEGA_RAID.REWARDS`) pays Supreme gems, its second type at III and V.
+ */
 const reward = computed(() => {
   const z = zone.value,
     sp = bossSp.value,
     t = tier.value;
-  if (!z || !sp || !L.value || !t) return null;
-  if (t === CHROMA_TIER)
-    return { text: `Catch the shiny: ${Math.round(L.value.ELITE.CHROMA_CATCH * 100)}% per Ball, one per legend`, icon: '' };
-  const kind = L.value.ELITE.REWARDS[t];
+  if (!z || !sp || !L.value) return null;
+  const ball = `${Math.round(L.value.ELITE.CHROMA_CATCH * 100)}% per Ball`;
+  if (!t) return z.mega ? { text: `Catch ${sp.name}: ${ball}, one Ball per win`, icon: '' } : null;
+  if (t === CHROMA_TIER) return { text: `Catch the shiny: ${ball}, one per legend`, icon: '' };
+  const kind = (z.mega ? L.value.MEGA_RAID?.REWARDS : L.value.ELITE.REWARDS)?.[t] ?? '';
   const paid = !!elite.value[z.id]?.got?.[t];
   if (kind === 'gem') {
-    const type = (t === 3 && sp.types[1]) || sp.types[0];
-    return { text: `${cap(type)} legendary gem${paid ? ' (already paid)' : ''}`, icon: itemUrl(`gem-${type}`) };
+    const type = ((t === 3 || (t === 5 && z.mega)) && sp.types[1]) || sp.types[0];
+    return { text: `${cap(type)} ${z.mega ? 'Supreme' : 'legendary'} gem${paid ? ' (already paid)' : ''}`, icon: itemUrl(`gem-${type}`) };
   }
   return { text: `${cap(kind)}${paid ? ' (already paid)' : ''}`, icon: '' };
 });
@@ -208,7 +224,7 @@ const currentRaw = computed(() =>
   (save.value?.eventTeams?.[`zone:${zoneId.value}`] ?? []).map((u) => byUid.value.get(u)).filter((x): x is OwnedMon => !!x),
 );
 const current = computed(() => {
-  if (!tier.value) return { team: currentRaw.value, dropped: [] as OwnedMon[] };
+  if (!simTier.value) return { team: currentRaw.value, dropped: [] as OwnedMon[] };
   const seen = new Set<number>(),
     team: OwnedMon[] = [],
     dropped: OwnedMon[] = [];
@@ -240,7 +256,7 @@ async function run() {
       kind: 'legend',
       pool: free.value.map((x) => x.wire),
       current: current.value.team.map((x) => x.wire),
-      setup: { zone: z.id, foe: foe.value, tier: tier.value, weather: weather.value, night: night.value },
+      setup: { zone: z.id, foe: foe.value, tier: simTier.value, weather: weather.value, night: night.value },
     });
     if (id === runId && r.kind === 'legend') res.value = r;
   } catch (e) {
@@ -249,7 +265,7 @@ async function run() {
     if (id === runId) busy.value = false;
   }
 }
-watch([zoneId, tier, foe, weather, night, () => free.value.length, () => current.value.team.length], run, { immediate: true });
+watch([zoneId, simTier, foe, weather, night, () => free.value.length, () => current.value.team.length], run, { immediate: true });
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const inCurrent = computed(() => new Set(current.value.team.map((x) => x.mon.uid)));
@@ -288,12 +304,12 @@ const currentCards = computed(() =>
 );
 /** Why the same boss gets different teams by tier. */
 const tierNote = computed(() => {
-  const t = tier.value,
+  const t = simTier.value,
     R = L.value;
   if (!R) return '';
   if (!t) return "Base: the boss grows with your team's levels and ranks (shinies count 1), so shinies keep it weaker.";
   const t5 = Math.min(t, 5);
-  return `${tierName(t)}: the boss is rank ${t5}; your ranks above ${t5} count ×${R.ELITE.OVER} (a rank V fights as ${(t5 + (5 - t5) * R.ELITE.OVER).toFixed(1)}), statuses land ×${R.ELITE.RESIST[t5] ?? 1} on it and only ${R.ELITE.LEGENDS} legendary may join. So each tier favours different picks.`;
+  return `${zone.value?.mega && !tier.value ? 'Capture (an Elite I fight)' : tierName(t)}: the boss is rank ${t5}; your ranks above ${t5} count ×${R.ELITE.OVER} (a rank V fights as ${(t5 + (5 - t5) * R.ELITE.OVER).toFixed(1)}), statuses land ×${R.ELITE.RESIST[t5] ?? 1} on it and only ${R.ELITE.LEGENDS} legendary may join. So each tier favours different picks.`;
 });
 const keysOf = (t: WireCandidate[]) =>
   t
@@ -329,7 +345,7 @@ const picksOwned = ref(false);
 const picks = computed(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, tier.value) : null;
+  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
   if (!d || !mu) return [];
   const names = new Map(allSpecies(d).map((s) => [s.id, s.name]));
   return [...speciesGrades(d, mu, 0)]
@@ -364,7 +380,18 @@ function openSpecies(id: number, shiny?: boolean) {
   const mon = shiny == null ? bestOwned(id)?.mon : [...byUid.value.values()].find((x) => x.mon.id === id && !!x.mon.shiny === shiny)?.mon;
   opened.value = { species: sp, mon: mon ?? null, shiny: shiny ?? !!mon?.shiny };
 }
-const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`);
+const tierName = (t: LegendTier) =>
+  t === 0 ? (zone.value?.mega ? 'Capture' : 'Base') : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`;
+/** A Mega raid boss: Tuesdays only, one a week picked by the game's server, and you need its base species. */
+const megaNote = computed(() => {
+  const z = zone.value;
+  if (!z?.mega) return '';
+  const base = z.base ? nameOf(z.base) : '';
+  const own = z.base ? ownedIds.value.has(z.base) : true;
+  return `Legendary Mega Raid: Tuesdays only (Paris time), after the Kalos League. The game's server picks one of ${
+    L.value?.zones.filter((x) => x.mega).length ?? 8
+  } bosses a week (the banner on its home screen shows which).${base ? ` Needs ${base} in your box${save.value ? (own ? ' ✔' : ' ✘') : ''}.` : ''} Steps: catch it (win an Elite I fight, then 1% per Ball), Elite I–V, then its shiny.`;
+});
 </script>
 
 <template>
@@ -418,6 +445,7 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
           aria-label="Form"
         />
       </div>
+      <p v-if="megaNote" class="muted note how">{{ megaNote }}</p>
 
       <div v-if="zone && bossSp" class="hero" :style="{ '--c': regionColor }">
         <img
@@ -431,9 +459,8 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
           <b class="nm"><span v-if="tier === CHROMA_TIER" class="gold">✦</span>{{ bossSp.name }}</b>
           <span class="chips"><TypeChip v-for="t in bossSp.types" :key="t" :type="t" /></span>
           <small class="muted"
-            >Lv{{ tier ? 100 : zone.level }}{{ tier ? ` · rank ${Math.min(tier, 5)}` : '' }} · HP ×{{ knobs?.hp.toFixed(2) }} · damage ×{{
-              knobs?.power.toFixed(2)
-            }}<template v-if="!tier"> (× your team's aura)</template></small
+            >Lv{{ simTier ? 100 : zone.level }}{{ simTier ? ` · rank ${Math.min(simTier, 5)}` : '' }} · HP ×{{ knobs?.hp.toFixed(2) }} ·
+            damage ×{{ knobs?.power.toFixed(2) }}<template v-if="!simTier"> (× your team's aura)</template></small
           >
           <small class="muted"
             >Rage move: {{ zone.burst ? moveName(zone.burst) : 'its best move on the whole team'
@@ -493,7 +520,7 @@ const tierName = (t: LegendTier) => (t === 0 ? 'Base' : t === CHROMA_TIER ? 'Eli
             >
           </div>
           <div class="tile">
-            <small class="muted">The game's Optimize pick{{ tier ? ' (hidden in Elite)' : '' }}</small>
+            <small class="muted">The game's Optimize pick{{ simTier ? ' (hidden in Elite)' : '' }}</small>
             <b>{{ pct(res.gameEstimate.win) }} wins</b>
             <small class="muted">{{
               sameAsGame ? 'Same team as the suggestion' : `boss left with ${pct(res.gameEstimate.bossLeft)} HP`
