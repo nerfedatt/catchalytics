@@ -38,7 +38,7 @@ const { free, byUid } = useCandidates(data, 30);
 const L = computed(() => data.value?.rules.legend ?? null);
 
 // ---- Page state (in the URL) ----
-const TABS = ['bosses', 'arceus'] as const;
+const TABS = ['bosses', 'mega', 'arceus'] as const;
 const tab = ref<(typeof TABS)[number]>('bosses');
 const zoneId = ref(0);
 /** -1: your next tier. */
@@ -58,6 +58,7 @@ useQueryState({
 });
 
 // ---- Your progress per zone ----
+const ownedIds = computed(() => new Set([...byUid.value.values()].map((x) => x.mon.id)));
 const elite = computed(() => save.value?.elite ?? {});
 const caught = (id: number) => !!save.value?.dex?.[id]?.caught;
 /** Best Elite tier beaten since the v0.6 rework (older wins don't count). */
@@ -84,12 +85,12 @@ const nameOf = (id: number) => (data.value ? (legendSpecies(data.value, id)?.nam
 const zoneLabel = (z: LegendZone) => nameOf(z.id);
 /** Old links put the World Boss (Arceus) in the Boss dropdown under this id: it has its own tab now. */
 const OLD_WB = -493;
-const MEGA_GROUP = 'Legendary Mega Raid (Tuesdays)';
+/** The boss list of a tab: legend zones on Legend bosses, the Legendary Mega Raid's bosses on Mega Raid. */
+const inTab = (z: LegendZone, t = tab.value) => (t === 'mega') === !!z.mega;
 const zoneOptions = computed<PixelOption<number>[]>(() =>
   (L.value?.zones ?? [])
-    .slice()
-    // Legend zones by region, then the Mega raid bosses.
-    .sort((a, b) => +!!a.mega - +!!b.mega || REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
+    .filter((z) => inTab(z))
+    .sort((a, b) => REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
     .map((z) => {
       const t = nextTier(z);
       const state = z.noElite
@@ -102,20 +103,32 @@ const zoneOptions = computed<PixelOption<number>[]>(() =>
       return {
         value: z.id,
         label: `${zoneLabel(z)}${state}`,
-        group: z.mega ? MEGA_GROUP : REGIONS.find((r) => r.key === z.region)?.name,
+        group: z.mega ? undefined : REGIONS.find((r) => r.key === z.region)?.name,
         img: spriteUrl(z.id),
       };
     }),
 );
 const zone = computed(() => L.value?.zones.find((z) => z.id === zoneId.value) ?? null);
-// Default: the first zone with an Elite tier left, else the first one.
+// A link to a Mega raid boss opens its tab.
+let linked = false;
+// Default: the tab's first boss with a step left (for the Mega raid, one whose base species you own), else its first.
 watch(
-  [L, save],
+  [L, save, tab],
   () => {
     const zs = L.value?.zones ?? [];
     if (zoneId.value === OLD_WB) tab.value = 'arceus';
-    if (zs.some((z) => z.id === zoneId.value)) return;
-    zoneId.value = (zs.find((z) => !z.mega && !z.noElite && caught(z.id) && best(z.id) < 5) ?? zs[0])?.id ?? 0;
+    const cur = zs.find((z) => z.id === zoneId.value);
+    if (!linked && cur) {
+      linked = true;
+      if (cur.mega && tab.value === 'bosses') tab.value = 'mega';
+    }
+    if (tab.value === 'arceus' || (cur && inTab(cur))) return;
+    const mine = zs.filter((z) => inTab(z));
+    const left = (z: LegendZone) =>
+      z.mega ? !!z.base && ownedIds.value.has(z.base) && nextTier(z) !== CHROMA_TIER : !z.noElite && caught(z.id) && best(z.id) < 5;
+    zoneId.value = (mine.find(left) ?? mine[0])?.id ?? 0;
+    tierPick.value = -1;
+    formPick.value = 0;
   },
   { immediate: true },
 );
@@ -338,7 +351,6 @@ const tips = computed(() => {
   const ids = l.eliteTips[foe.value] ?? l.eliteTips[zone.value.id] ?? [];
   return ids.map((id) => ({ id, name: nameOf(id), owned: ownedIds.value.has(id) }));
 });
-const ownedIds = computed(() => new Set([...byUid.value.values()].map((x) => x.mon.id)));
 /** Our own picks: every species' ranking grade (Lv100, rank 0) against this boss's types and moves. */
 const PICKS = 15;
 const picksOwned = ref(false);
@@ -399,9 +411,10 @@ const megaNote = computed(() => {
     v-model="tab"
     title="Legendary Bosses"
     icon="🐉"
-    aside="legend zones, Elite and the World Boss: the best team from your box"
+    aside="legend zones, Elite, the Legendary Mega Raid and the World Boss: the best team from your box"
     :tabs="[
       { key: 'bosses', label: 'Legend bosses' },
+      { key: 'mega', label: 'Mega Raid' },
       { key: 'arceus', label: 'Arceus' },
     ]"
   >
