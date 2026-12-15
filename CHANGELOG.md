@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-15
+
+**Game:** v0.6.247, build `app.f62bce8f30`
+
 ### Changed
 
 - Legendary Bosses: the Legendary Mega Raid has its own **Mega Raid** tab (it sat at the bottom of the Boss list). It opens on a boss whose base species you own; a link to a Mega raid boss opens the tab.
