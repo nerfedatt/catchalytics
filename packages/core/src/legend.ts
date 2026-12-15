@@ -18,7 +18,7 @@
 // We run it with our own random numbers, never the game's.
 import { statusRules, immuneTo, statusStat, TRI } from './status.ts';
 import { battleStats, type StatContext } from './stats.ts';
-import { megaFits } from './forms.ts';
+import { teamApart, teamClassOf } from './forms.ts';
 import { REGIONS } from './regions.ts';
 import type { Matchup } from './scoring.ts';
 import type { GameData, LegendRules, LegendZone, Species, StatKey, Stats, TypeKey } from './types.ts';
@@ -753,15 +753,10 @@ export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, t
   };
 }
 
-/** Distinct-species key a team allows once (`zs`): forms that stand alone keep their own id. */
-export const teamKey = (sp: Species): string => `sp:${sp.id}`;
+/** Key a team allows once (the game's `Xo`): all Megas share one, a single-form family (Arceus, Kyurem…) its base's, else the species. */
+export const teamKey = (d: GameData, sp: Species): string => teamClassOf(d, sp) ?? `sp:${sp.id}`;
 
-/** Two Pokémon that can't share a team (`TEAM_APART`): the Kyurem fusions with their dragon. */
-export function teamApart(d: GameData, a: Species, b: Species): boolean {
-  return (d.rules.legend?.TEAM_APART ?? []).some(([x, ys]) => (a.id === x && ys.includes(b.id)) || (b.id === x && ys.includes(a.id)));
-}
-
-/** The game's greedy team (`counterTeam`): add whoever raises the team's value most, legend cap and one Mega kept. */
+/** The game's greedy team (`counterTeam`): add whoever raises the team's value most, legend cap and team rules kept. */
 export function counterTeam(d: GameData, setup: LegendSetup, pool: LegendMember[], size: number, legendCap = Infinity): LegendMember[] {
   const R = legendRules(d);
   const parts = new Map(pool.map((m) => [m.key, counterParts(d, setup, m)]));
@@ -781,7 +776,7 @@ export function counterTeam(d: GameData, setup: LegendSetup, pool: LegendMember[
       bv = -Infinity;
     left.forEach((m, i) => {
       if (capped && isLegend(m.sp)) return;
-      if (!megaFits(team, m.sp) || team.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return;
+      if (team.some((t) => teamKey(d, t.sp) === teamKey(d, m.sp) || teamApart(d, t.sp, m.sp))) return;
       const v = worth([...team, m]);
       if (v > bv) {
         bv = v;
@@ -830,7 +825,7 @@ export function planLegend(
   const scored = pool.map((m) => ({ m, v: counterParts(d, setup, m).value })).sort((a, b) => b.v - a.v);
   const seen = new Set<string>();
   const cands = scored
-    .filter(({ m }) => !seen.has(teamKey(m.sp)) && seen.add(teamKey(m.sp)))
+    .filter(({ m }) => !seen.has(`sp:${m.sp.id}`) && seen.add(`sp:${m.sp.id}`))
     .slice(0, opts.candidates ?? 36)
     .map((x) => x.m);
   const game = counterTeam(d, setup, cands, size, cap);
@@ -853,7 +848,7 @@ export function planLegend(
   };
   const fits = (team: LegendMember[], m: LegendMember, out: number) => {
     const rest = team.filter((_, i) => i !== out);
-    if (!megaFits(rest, m.sp) || rest.some((t) => teamKey(t.sp) === teamKey(m.sp) || teamApart(d, t.sp, m.sp))) return false;
+    if (rest.some((t) => teamKey(d, t.sp) === teamKey(d, m.sp) || teamApart(d, t.sp, m.sp))) return false;
     return !isLegend(m.sp) || rest.filter((t) => isLegend(t.sp)).length < cap;
   };
   // Your current team, when it's a full team the search could field itself, is a second starting point.

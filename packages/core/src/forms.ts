@@ -27,15 +27,40 @@ export function listedIdOf(d: GameData): (id: number) => number {
   };
 }
 
-/** True when `sp` can join `team` (the others, without the slot it fills): a team fields one Mega at most. */
-export function megaFits(team: readonly { sp: Species }[], sp: Species): boolean {
-  return !sp.mega || !team.some((t) => t.sp.mega);
+const singlesOf = new WeakMap<GameData, Set<number>>();
+
+/**
+ * What a team holds once, keyed as the game does (`FORMS.single`, the event team filter): every Mega shares one key,
+ * and a family with standalone forms (Arceus plates, Kyurem and its fusions, Deoxys, Rotom, Giratina…) shares its
+ * base's. Null for any other Pokémon.
+ */
+export function teamClassOf(d: GameData, sp: Species): string | null {
+  if (sp.mega) return 'mega';
+  let singles = singlesOf.get(d);
+  if (!singles) singlesOf.set(d, (singles = new Set(d.rules.worldBoss?.singles ?? [])));
+  const base = sp.base ?? sp.id;
+  return singles.has(base) ? `single:${base}` : null;
 }
 
-/** The first `size` of `ranked` (best first) that keep one Mega at most; the rest, in order. */
-export function oneMegaTop<T extends { sp: Species }>(ranked: readonly T[], size: number): { team: T[]; bench: T[] } {
+/** Two Pokémon that can't share a team (`TEAM_APART`): Reshiram with White Kyurem, Zekrom with Black Kyurem. */
+export function teamApart(d: GameData, a: Species, b: Species): boolean {
+  const pairs = d.rules.worldBoss?.apart ?? d.rules.legend?.TEAM_APART ?? [];
+  return pairs.some(([x, ys]) => (a.id === x && ys.includes(b.id)) || (b.id === x && ys.includes(a.id)));
+}
+
+/**
+ * True when `sp` can join `others` (the team without the slot it fills), by the game's team rules: one Mega, one per
+ * single-form family (one Arceus of any type; one of Kyurem, White and Black Kyurem), no TEAM_APART pair.
+ */
+export function teamFits(d: GameData, others: readonly { sp: Species }[], sp: Species): boolean {
+  const k = teamClassOf(d, sp);
+  return others.every((t) => (k == null || teamClassOf(d, t.sp) !== k) && !teamApart(d, t.sp, sp));
+}
+
+/** The first `size` of `ranked` (best first) that keep the team rules (`teamFits`); the rest, in order. */
+export function fittingTop<T extends { sp: Species }>(d: GameData, ranked: readonly T[], size: number): { team: T[]; bench: T[] } {
   const team: T[] = [],
     bench: T[] = [];
-  for (const x of ranked) (team.length < size && megaFits(team, x.sp) ? team : bench).push(x);
+  for (const x of ranked) (team.length < size && teamFits(d, team, x.sp) ? team : bench).push(x);
   return { team, bench };
 }
