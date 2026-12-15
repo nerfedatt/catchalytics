@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-15
+
+**Game:** v0.6.232, build `app.5718a4349b`
+
 ### Fixed
 
 - Team suggestions keep one Mega per team, as the game does: Candy Factory, Pokéblock, Underground bays (spare Megas go to other bays) and legend zones. In a bay, the team picker greys out a second Mega.
