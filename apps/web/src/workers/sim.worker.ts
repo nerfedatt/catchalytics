@@ -82,7 +82,7 @@ function run(req: SimRequest): SimResponse {
       .sort((a, b) => a[0] - b[0])
       .slice(0, 3)
       .map(([, i]) => i);
-    const picks = levelUpPicks(sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, {
+    const picks = levelUpPicks(d, sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, {
       slots: weakest,
       confirm: (t) => estimateBloc(d, t, boss, req.taste, 64, 11).progress,
     });
@@ -121,7 +121,7 @@ function run(req: SimRequest): SimResponse {
     .slice(0, 2)
     .map(([, i]) => i);
   // Quick 12-sim pass, then a 100-sim check: a pick must still gain 0.25 floors.
-  const picks = levelUpPicks(sug.team, (t) => est(t, 12).expected, under, {
+  const picks = levelUpPicks(d, sug.team, (t) => est(t, 12).expected, under, {
     slots: weakest,
     minGain: 0.25,
     confirm: (t) => est(t, 100).expected,

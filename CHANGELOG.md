@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-15
+
+**Game:** v0.6.247, build `app.f62bce8f30`
+
+### Fixed
+
+- Team suggestions follow all of the game's team rules, not only one Mega. They now also keep one per single-form family (one Arceus of any type; one of Kyurem, White and Black Kyurem; Deoxys, Rotom, Giratina…), and never put Reshiram with White Kyurem or Zekrom with Black Kyurem. This covers Pokéblock (which could pick two Arceus), Candy Factory, Underground bays and legend zones. A bay's team picker greys out what the other slots rule out, and the legend page's "left out" list follows the same rules.
+
 ## [0.5.7] - 2026-12-15
 
 **Game:** v0.6.247, build `app.f62bce8f30`

@@ -1,6 +1,6 @@
 // Team suggestions for the daily events, from your own Pokémon, using the event engines (bloc.ts, candy.ts) and
 // our matchup scores (scoring.ts). Everything runs on our own random numbers.
-import { megaFits, oneMegaTop } from './forms.ts';
+import { fittingTop, teamFits } from './forms.ts';
 import { cleanStatus, fighter, simFight, type Fighter, type Member } from './battle.ts';
 import { candyLevel, candyMult, candyPool, candyRank, candyRules, candyFoes } from './candy.ts';
 import { scoreIn, type Matchup } from './scoring.ts';
@@ -119,7 +119,7 @@ export interface TeamSuggestion<E> {
 /**
  * Best Candy Factory team: the top scorers against the pool around floor 75, then single swaps that raise the expected
  * floor. A swap found with the quick estimate is kept only if it still gains `minGain` floors with the steady one.
- * One Mega per team.
+ * Team rules kept (`teamFits`: one Mega, one Arceus, one Kyurem…).
  */
 export function suggestCandyTeam(
   d: GameData,
@@ -149,7 +149,8 @@ export function suggestCandyTeam(
     .slice(0, 60)
     .map((x) => x.c);
   const scored = pre.map((c) => ({ c, s: candyScore(d, c, type, 75, dexMax) })).sort((a, b) => b.s - a.s);
-  const top = oneMegaTop(
+  const top = fittingTop(
+    d,
     scored.map((x) => x.c),
     size,
   );
@@ -182,7 +183,8 @@ export function suggestCandyTeam(
       .map(([, j]) => j);
     for (const j of weakest) {
       if (
-        !megaFits(
+        !teamFits(
+          d,
           team.filter((_, i) => i !== j),
           b.sp,
         )
@@ -254,10 +256,11 @@ export interface LevelUpOptions {
 
 /**
  * Level-ups worth doing for an event: each shortlisted Pokémon below Lv100 is tried at Lv100 (same rank), as itself
- * when already in the team, else in place of the members at `slots` (the weakest, to keep it fast), one Mega per
- * team kept. Best gains first.
+ * when already in the team, else in place of the members at `slots` (the weakest, to keep it fast), team rules
+ * kept. Best gains first.
  */
 export function levelUpPicks(
+  d: GameData,
   team: Candidate[],
   measure: (t: Candidate[]) => number,
   shortlist: Candidate[],
@@ -281,7 +284,8 @@ export function levelUpPicks(
     } else {
       for (const j of slots) {
         if (
-          !megaFits(
+          !teamFits(
+            d,
             team.filter((_, i) => i !== j),
             c.sp,
           )

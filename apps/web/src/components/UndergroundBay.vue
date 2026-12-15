@@ -8,6 +8,7 @@ import {
   geodeValues,
   letter,
   startFloorHint,
+  teamFits,
   themeOf,
   type RunEstimate,
   type SaveMon,
@@ -49,10 +50,15 @@ const options = computed<PixelOption<string>[]>(() =>
       };
     }),
 );
-/** Slot `i`'s choices: one Mega per team, so other Megas are greyed out while another slot holds one. */
+/** Slot `i`'s choices: what the other slots rule out (a 2nd Mega, a 2nd Arceus or Kyurem…) is greyed out. */
 const optionsFor = (i: number): PixelOption<string>[] => {
-  if (!members.value.some((m, j) => j !== i && m.sp.mega)) return options.value;
-  return options.value.map((o) => (byUid.value.get(o.value)?.sp.mega ? { ...o, label: `${o.label} · 2nd Mega`, disabled: true } : o));
+  const d = data.value;
+  const others = members.value.filter((_, j) => j !== i);
+  if (!d || !others.length) return options.value;
+  return options.value.map((o) => {
+    const m = byUid.value.get(o.value);
+    return m && !teamFits(d, others, m.sp) ? { ...o, label: `${o.label} · team rule`, disabled: true } : o;
+  });
 };
 const setSlot = (i: number, uid: string) => {
   const next = [...team.value];
