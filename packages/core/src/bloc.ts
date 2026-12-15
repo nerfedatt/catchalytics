@@ -7,6 +7,7 @@
 //   when the whole team is KO'd. No accuracy, crits 1/16 ×1.5, rolls 0.85–1.
 // We run it with our own random numbers (never the game's seed, which comes from the day and the team).
 import { battleHp, gameMove } from './battle.ts';
+import { megaFits, oneMegaTop } from './forms.ts';
 import { battleStats, type StatContext } from './stats.ts';
 import type { BlocRules, BlocStep, GameData, Species, Stats, TypeKey } from './types.ts';
 
@@ -252,7 +253,7 @@ export function estimateBloc(d: GameData, team: BlocMember[], boss: Species, tas
 
 /**
  * Suggested team: the `size` members that push the boss furthest. Starts from each candidate's damage when fighting
- * with the strongest others, then swaps members in and out while the simulated progress improves.
+ * with the strongest others, then swaps members in and out while the simulated progress improves. One Mega per team.
  */
 export function suggestBlocTeam<M extends BlocMember>(
   d: GameData,
@@ -262,12 +263,19 @@ export function suggestBlocTeam<M extends BlocMember>(
   size = blocRules(d).TEAM,
   sims = 24,
 ): { team: M[]; estimate: BlocEstimate } {
-  if (pool.length <= size) return { team: pool, estimate: estimateBloc(d, pool, boss, taste, sims * 2) };
+  if (pool.length <= size && oneMegaTop(pool, size).bench.length === 0)
+    return { team: pool, estimate: estimateBloc(d, pool, boss, taste, sims * 2) };
   // 1) Solo value: damage over a full fight when it stays up (no boss pressure), times how long it survives in a mixed team.
   const solo = pool.map((m) => estimateBloc(d, [m], boss, taste, 4).dmg);
-  const order = pool.map((_, i) => i).sort((a, b) => solo[b] - solo[a]);
-  const shortlist = order.slice(0, Math.min(pool.length, size + 10));
-  const team = shortlist.slice(0, size);
+  const order = pool.map((_, i) => ({ i, sp: pool[i].sp })).sort((a, b) => solo[b.i] - solo[a.i]);
+  const top = oneMegaTop(order, size);
+  const shortlist = [...top.team, ...top.bench].slice(0, size + 10).map((x) => x.i);
+  const team = top.team.map((x) => x.i);
+  const fits = (c: number, out: number) =>
+    megaFits(
+      team.filter((_, j) => j !== out).map((i) => pool[i]),
+      pool[c].sp,
+    );
   let best = estimateBloc(
     d,
     team.map((i) => pool[i]),
@@ -283,6 +291,7 @@ export function suggestBlocTeam<M extends BlocMember>(
       let bestSwap = -1,
         bestVal = best;
       for (let j = 0; j < team.length; j++) {
+        if (!fits(c, j)) continue;
         const t2 = team.slice();
         t2[j] = c;
         const v = estimateBloc(
