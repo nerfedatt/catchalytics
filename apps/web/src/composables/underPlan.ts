@@ -6,6 +6,7 @@ import {
   matchups,
   scoreIn,
   statContextOf,
+  teamFits,
   UNDER_PER_DAY,
   type GameData,
   type RawSave,
@@ -130,18 +131,20 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     const weight = cands.map((m) => open.map((b) => m.grade[b.theme] ?? 0));
     const sizes = open.map(() => 3);
     let picks = assignToGroups(weight, sizes);
-    // One Mega per team: a bay keeps its best Mega, the others are barred from it, and the bays are assigned again.
-    for (let pass = 0; pass < 20; pass++) {
+    // Team rules (one Mega, one Arceus, one Kyurem…): a bay keeps its best of each, the others are barred from it, and
+    // the bays are assigned again.
+    for (let pass = 0; pass < 20 && d; pass++) {
       let clash = false;
-      picks.forEach((ps, g) =>
-        ps
-          .filter((c) => cands[c].sp.mega)
-          .slice(1)
-          .forEach((c) => {
+      picks.forEach((ps, g) => {
+        const kept: UnderMon[] = [];
+        for (const c of ps) {
+          if (teamFits(d, kept, cands[c].sp)) kept.push(cands[c]);
+          else {
             weight[c][g] = -1e6;
             clash = true;
-          }),
-      );
+          }
+        }
+      });
       if (!clash) break;
       picks = assignToGroups(weight, sizes);
     }

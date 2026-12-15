@@ -9,6 +9,8 @@ import {
   legendMatchup,
   legendSpecies,
   REGIONS,
+  teamApart,
+  teamKey,
   type LegendEstimate,
   type LegendRole,
   type LegendTier,
@@ -232,20 +234,23 @@ const reward = computed(() => {
 });
 
 // ---- Teams ----
-/** Your zone team as the game fields it: in Elite, one per species and one legendary (`Is`). */
+/** Your zone team as the game fields it: in Elite, one per species, the team rules (`teamKey`, `teamApart`), one legendary. */
 const currentRaw = computed(() =>
   (save.value?.eventTeams?.[`zone:${zoneId.value}`] ?? []).map((u) => byUid.value.get(u)).filter((x): x is OwnedMon => !!x),
 );
 const current = computed(() => {
-  if (!simTier.value) return { team: currentRaw.value, dropped: [] as OwnedMon[] };
-  const seen = new Set<number>(),
+  const d = data.value;
+  if (!simTier.value || !d) return { team: currentRaw.value, dropped: [] as OwnedMon[] };
+  const seen = new Set<string>(),
     team: OwnedMon[] = [],
     dropped: OwnedMon[] = [];
   let legends = 0;
   for (const x of currentRaw.value) {
-    if (seen.has(x.sp.id) || (isLegend(x.sp) && legends >= (L.value?.ELITE.LEGENDS ?? 1))) dropped.push(x);
+    const k = teamKey(d, x.sp);
+    if (seen.has(k) || team.some((t) => teamApart(d, t.sp, x.sp)) || (isLegend(x.sp) && legends >= (L.value?.ELITE.LEGENDS ?? 1)))
+      dropped.push(x);
     else {
-      seen.add(x.sp.id);
+      seen.add(k);
       if (isLegend(x.sp)) legends++;
       team.push(x);
     }
@@ -554,7 +559,8 @@ const megaNote = computed(() => {
           <h4>Your current team <small class="muted">(set in the game)</small></h4>
           <TeamGrid :members="currentCards" clickable @open="openUid" />
           <p v-if="current.dropped.length" class="muted note">
-            Left out in Elite (one per species, {{ L?.ELITE.LEGENDS }} legendary): {{ current.dropped.map((x) => x.sp.name).join(', ') }}.
+            Left out in Elite (one per species, one Mega, one Arceus or Kyurem, {{ L?.ELITE.LEGENDS }} legendary):
+            {{ current.dropped.map((x) => x.sp.name).join(', ') }}.
           </p>
         </template>
       </template>
