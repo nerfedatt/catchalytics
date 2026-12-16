@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.13] - 2026-12-16
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
+### Changed
+
+- The detail card's **Best** taste now grades every liked/hated pair instead of picking the like first, then the hate. The search lives in core (`bestTaste`).
+- Speed can be the hated stat on any Pokémon, not only slow ones (base 55 or less). No grade counts Speed, so hating it is free: up to +12.6 points (e.g. Torterra 120 → 133, likes SpD, hates Spe). On an exact tie the card keeps your copy's current hate, so it never suggests a rainbow block reroll that gains nothing.
+
 ## [0.5.12] - 2026-12-16
 
 **Game:** v0.6.251, build `app.c76e4027d8`

@@ -30,3 +30,4 @@ export * from './lapsim.ts';
 export * from './berries.ts';
 export * from './weekly.ts';
 export * from './where.ts';
+export * from './taste.ts';
