@@ -10,6 +10,8 @@ import { useGameData } from './composables/gameData.ts';
 import { syncFromExtension, useSave } from './composables/save.ts';
 
 const route = useRoute();
+/** This build's release, so a phone can tell whether it has loaded the latest deploy. */
+const appVersion = import.meta.env.APP_VERSION;
 const { data, error } = useGameData();
 const { save } = useSave();
 onMounted(() => void syncFromExtension());
@@ -84,7 +86,9 @@ watch(
         </RouterLink>
       </nav>
       <footer class="muted">
-        <p v-if="data">Game data v{{ data.version }}</p>
+        <p>
+          Catchalytics v{{ appVersion }}<template v-if="data"> · game data v{{ data.version }}</template>
+        </p>
         <p>Unofficial fan tool. Read-only: it never changes your save.</p>
         <p>
           Game, data and art:
@@ -127,7 +131,9 @@ watch(
       </RouterLink>
       <footer v-if="openTab.key === 'more'" class="muted">
         <p>
-          <b class="title">Catchalytics</b> for Poke'Catch<template v-if="data"> · game data v{{ data.version }}</template>
+          <b class="title">Catchalytics</b> v{{ appVersion }} for Poke'Catch<template v-if="data">
+            · game data v{{ data.version }}</template
+          >
         </p>
         <p>Unofficial fan tool. Read-only: it never changes your save.</p>
         <p>
