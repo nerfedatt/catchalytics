@@ -509,7 +509,9 @@ function blocRules() {
         o[k],
       ]),
     );
-  return { ...pick(B), SPREAD: B.SPREAD ?? [], STEPS: B.STEPS, MULTI: B.MULTI } as NonNullable<GameData['rules']['bloc']>;
+  return { ...pick(B), SPREAD: B.SPREAD ?? [], STEPS: B.STEPS, MULTI: B.MULTI, MORE: B.MORE ?? [] } as NonNullable<
+    GameData['rules']['bloc']
+  >;
 }
 
 /** Candy Factory (`CandyRun`): floor levels, ranks, strength, camps and the foe pool rule. */
@@ -519,6 +521,7 @@ function candyRules() {
     TEAM: C.TEAM,
     SIZE: C.SIZE,
     CURVE: C.CURVE,
+    MORE: C.MORE ?? [],
     RANK_FROM: C.RANK_FROM,
     RANK_EVERY: C.RANK_EVERY,
     OVER_AFTER: C.OVER_AFTER,

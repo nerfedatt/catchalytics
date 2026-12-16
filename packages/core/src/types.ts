@@ -628,6 +628,8 @@ export interface BlocRules {
   SPREAD: string[];
   STEPS: BlocStep[];
   MULTI: { TASTE: string; STEPS: BlocStep[] };
+  /** One more fight a day per region here whose League you've won (`BlocBoss.perDay`). */
+  MORE?: RegionKey[];
 }
 
 /** CONFIG.CANDY_RUN: floor level curve, ranks and strength, camps. */
@@ -635,6 +637,8 @@ export interface CandyRules {
   TEAM: number;
   SIZE: number;
   CURVE: [number, number][];
+  /** One more run a day per region here whose League you've won (`CandyRun.perDay`). Each run pays in full. */
+  MORE?: RegionKey[];
   RANK_FROM: number;
   RANK_EVERY: number;
   OVER_AFTER: number;

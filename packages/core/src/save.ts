@@ -30,11 +30,17 @@ export interface RawSave {
   dex?: Record<string, { caught?: number; shiny?: number }>;
   /** Event teams picked in the game, by event key ('bloc', 'candy', 'wb', …): Pokémon uids. */
   eventTeams?: Record<string, string[]>;
-  /** Candy Factory: last finished run (its real result; the floor is the last one cleared). */
-  candy?: { played?: string; best?: number; last?: { day: string; type: string; from: number; floor: number; team: string[] } };
-  /** Pokéblock boss: the last fight's real result. */
+  /** Candy Factory: last finished run (its real result; the floor is the last one cleared). `runs`: runs started on `played`. */
+  candy?: {
+    played?: string;
+    runs?: number;
+    best?: number;
+    last?: { day: string; type: string; from: number; floor: number; team: string[] };
+  };
+  /** Pokéblock boss: the last fight's real result. `runs`: fights on `played`. */
   bloc?: {
     played?: string;
+    runs?: number;
     best?: number;
     last?: {
       day: string;
