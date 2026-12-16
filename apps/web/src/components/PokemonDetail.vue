@@ -257,8 +257,11 @@ const tastePlan = computed(() => {
   const mainAttack: StatKey = unusedAttack.value === 'atk' ? 'spa' : 'atk';
   const mainLike = likes.find((x) => x.k === mainAttack)!;
   const like = mainLike.delta >= likes[0].delta - 1 ? mainAttack : likes[0].k;
+  // Each hate is costed on top of the like: bulk takes the weaker of Def and SpD, so the two interact (liking Def past
+  // SpD then hating SpD loses more than either alone).
+  const liked = g({ [like]: 1.2 });
   const hates = TASTE_STATS.filter((k) => k !== like)
-    .map((k) => ({ k, delta: g({ [k]: 0.8 }) - g0 }))
+    .map((k) => ({ k, delta: g({ [like]: 1.2, [k]: 0.8 }) - liked }))
     .sort((a, b) => b.delta - a.delta);
   // A slow Pokémon hates Speed (it moves last anyway). Otherwise the least costly non-Speed stat, the unused attack
   // stat on a tie.
