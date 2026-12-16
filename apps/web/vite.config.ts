@@ -6,6 +6,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { pwaIcons } from './pwa-icons.ts';
 
 const root = path.resolve(__dirname, '..', '..');
+/** Shown in the footer, so you can tell which release a device has loaded. */
+const appVersion = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
 /** The app's dark background (--bg in styles.css): title bar, splash screen and the maskable icon's fill. */
 const themeColor = '#141826';
 
@@ -43,6 +45,7 @@ function spaFallback(): Plugin {
 export default defineConfig({
   // BASE=/catchalytics/ for GitHub Pages (served under the repository name).
   base: process.env.BASE ?? '/',
+  define: { 'import.meta.env.APP_VERSION': JSON.stringify(appVersion) },
   plugins: [
     vue(),
     localSave(),
