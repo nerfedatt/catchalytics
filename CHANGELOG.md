@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.12] - 2026-12-16
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
 ### Fixed
 
 - The detail card's **Best** taste could lower the grade: the stat to hate was picked on its own, not on top of the liked stat. Liking Def past SpD then hating SpD made SpD the weak side (Venusaur, Overall: 236 → 230). The hate is now costed with the like applied (Venusaur: likes Def, hates SpA).
