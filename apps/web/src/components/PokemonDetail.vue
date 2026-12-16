@@ -4,10 +4,12 @@ import {
   REGIONS,
   STAT_KEYS,
   battleStats,
+  bestTaste,
   effectiveness,
   gameMove,
   letter,
   scoreIn,
+  slowSpeedCut,
   statContextOf,
   tasteEffect,
   whereToFind,
@@ -199,7 +201,6 @@ watch(
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 // ---- Taste: hated stat −20%, liked stats from fed levels (0 … 25 → +0 … +20%, front-loaded).
-const TASTE_STATS: StatKey[] = ['atk', 'def', 'spa', 'spd', 'spe'];
 const FLAVOR: Record<string, string> = { atk: 'spicy', def: 'sour', spa: 'dry', spd: 'bitter', spe: 'sweet' };
 const TASTE_MAX = 25;
 /** Level a rainbow block starts a liked stat at: where the curve gives +10% (about 9.04). */
@@ -231,49 +232,16 @@ const myTaste = computed(() => {
     }));
   return { h: t.h, hFrom: plain[t.h], hTo: full[t.h], likes };
 });
-/** Main attack category at the level shown in the card's moves (the game's pick at Lv100). */
-const unusedAttack = computed<StatKey>(() => (move(mainMove.value)?.cat === 'spec' ? 'atk' : 'spa'));
-/**
- * Best taste for the selected matchup, by our grade: each stat liked at +20% (a full taste), each stat hated at −20%,
- * on your copy (level, rank, shiny) or Lv100 R0. Your rule: hate the attack stat it doesn't use, Speed only if it's slow.
- */
 /** "Already slow": base Speed in the bottom quarter of fully evolved, non-legendary species (55 or less today). */
-const slowCut = computed(() => {
-  const s = d.value.species
-    .filter((x) => x.final && !x.legendary && !x.mythical)
-    .map((x) => x.stats.spe)
-    .sort((a, b) => a - b);
-  return s[Math.floor(s.length / 4)] ?? 55;
-});
-const slow = computed(() => base.value.spe <= slowCut.value);
+const slowCut = computed(() => slowSpeedCut(d.value));
+/** Best taste for the selected matchup, by our grade, on your copy (level, rank, shiny) or Lv100 R0: see `bestTaste`. */
 const tastePlan = computed(() => {
   const mu = sel.value.matchup;
   const scale = scaleFor(d.value, mu);
-  const c0: StatContext = { ...(mineCtx.value ?? ctx.value), taste: undefined };
-  const g = (taste: StatContext['taste']) => scale(scoreIn(d.value, props.species, mu, { ...c0, taste }).score);
-  const g0 = g({});
-  const likes = TASTE_STATS.map((k) => ({ k, delta: g({ [k]: 1.2 }) - g0 })).sort((a, b) => b.delta - a.delta);
-  // The main attack stat wins a near-tie (within 1 grade point): damage is what the event fights reward.
-  const mainAttack: StatKey = unusedAttack.value === 'atk' ? 'spa' : 'atk';
-  const mainLike = likes.find((x) => x.k === mainAttack)!;
-  const like = mainLike.delta >= likes[0].delta - 1 ? mainAttack : likes[0].k;
-  // Each hate is costed on top of the like: bulk takes the weaker of Def and SpD, so the two interact (liking Def past
-  // SpD then hating SpD loses more than either alone).
-  const liked = g({ [like]: 1.2 });
-  const hates = TASTE_STATS.filter((k) => k !== like)
-    .map((k) => ({ k, delta: g({ [like]: 1.2, [k]: 0.8 }) - liked }))
-    .sort((a, b) => b.delta - a.delta);
-  // A slow Pokémon hates Speed (it moves last anyway). Otherwise the least costly non-Speed stat, the unused attack
-  // stat on a tie.
-  const hate: StatKey =
-    slow.value && like !== 'spe'
-      ? 'spe'
-      : hates
-          .filter((h) => h.k !== 'spe')
-          .sort((a, b) => b.delta - a.delta || (a.k === unusedAttack.value ? -1 : b.k === unusedAttack.value ? 1 : 0))[0].k;
-  const best = g({ [like]: 1.2, [hate]: 0.8 });
-  const current = myTaste.value ? g(mineCtx.value!.taste) : null;
-  return { label: mu.label, mine: !!mineCtx.value, g0, likes, hates, like, hate, best, current };
+  const c = mineCtx.value ?? ctx.value;
+  const plan = bestTaste(d.value, props.species, mu, c, scale, slowCut.value);
+  const current = myTaste.value ? scale(scoreIn(d.value, props.species, mu, c).score) : null;
+  return { ...plan, label: mu.label, mine: !!mineCtx.value, best: plan.grade, current };
 });
 const levelHint = computed(
   () =>
@@ -283,9 +251,9 @@ const levelHint = computed(
 const planHint = computed(
   () =>
     `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
-    `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: the liked stat at a full +20% (the main attack stat when it's within 1 point of the best), then the stat to hate: ` +
-    `Speed if it's already slow (base ${slowCut.value} or less, the slowest quarter; this one: ${base.value.spe}), ` +
-    `else the cheapest other stat.`,
+    `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: every liked (+20%) and hated (−20%) pair is graded. ` +
+    `Speed is hated only if it's already slow (base ${slowCut.value} or less, the slowest quarter; this one: ${base.value.spe}), ` +
+    `and the main attack stat wins when its best pair is within 1 point of the best.`,
 );
 
 const glow = computed(() => {

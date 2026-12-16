@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- The detail card's **Best** taste now grades every liked/hated pair instead of picking the like first, then the hate. Your rules still apply: Speed is hated only on slow Pokémon, and the main attack stat wins within 1 point. 10 of 385 fully evolved species get a better pick (up to +10 points, e.g. Torterra +Atk −Def instead of +SpD −Def). The search lives in core (`bestTaste`).
+
 ## [0.5.12] - 2026-12-16
 
 **Game:** v0.6.251, build `app.c76e4027d8`
