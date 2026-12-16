@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { BLOC_TASTES, blocLoot, blocSteps, type BlocEstimate } from '@pokecatch/core';
+import { BLOC_TASTES, blocLoot, blocSteps, eventExtraRegions, eventRunsToday, type BlocEstimate } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
@@ -99,6 +99,9 @@ const lastIsCurrent = computed(() => {
 });
 const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? '?') : '');
 const today = gameDay();
+const runsToday = computed(() => (save.value ? eventRunsToday(save.value, 'bloc', today) : 0));
+const extra = computed(() => (save.value && data.value ? eventExtraRegions(data.value, save.value, 'bloc') : []));
+const perDay = computed(() => 1 + extra.value.length);
 </script>
 
 <template>
@@ -117,7 +120,14 @@ const today = gameDay();
   <p class="muted note">
     The game's own fight, ported (BlocBoss.plan): 10 Pokémon hit on their own clocks for 150 s, the boss strikes back every 5 s. Simulated
     with our own random numbers. Pokémon in the Underground, Day Care or a trade can't join.
-    <template v-if="last?.day === today">You fought today: {{ data?.species.find((s) => s.id === last?.boss)?.name }}.</template>
+    <template v-if="perDay > 1"
+      >{{ perDay }} fights a day (one more for the {{ extra.join(', ') }} League), each paying its Pokéblocks in full.</template
+    >
+    <template v-if="runsToday"
+      >Today: {{ runsToday }}/{{ perDay }} fight{{ perDay > 1 ? 's' : ''
+      }}<template v-if="last?.day === today">, the last against {{ data?.species.find((s) => s.id === last?.boss)?.name }}</template
+      >.</template
+    >
   </p>
 
   <p v-if="!save" class="muted">Load your save to get a team.</p>
