@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-16
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
+### Added
+
+- "On a phone?" explains how to copy the save with an iOS Shortcut (Run JavaScript on Web Page, then Copy to Clipboard), for iOS versions where Safari refuses the bookmark. A **Copy script** button gives the shortcut's read-only script. The help also says how to reach the save when you play in the game's Home Screen app: save online, then open the game in Safari.
+
 ## [0.5.10] - 2026-12-16
 
 **Game:** v0.6.251, build `app.c76e4027d8`

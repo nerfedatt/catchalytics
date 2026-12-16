@@ -40,5 +40,12 @@ function copySave() {
   document.body.append(box);
 }
 
+/**
+ * The script for an iOS Shortcut's "Run JavaScript on Web Page" action, for when Safari refuses bookmarklets. Read-only
+ * like the bookmark: it returns the save's text (one localStorage key, never the login token) for "Copy to Clipboard".
+ */
+export const shortcutScript = `var save = localStorage.getItem('gachamon-save-v1');
+completion(save || 'No Poke\\'Catch save on this page.');`;
+
 /** The bookmark's address, to paste into a Safari bookmark. */
 export const bookmarklet = `javascript:${encodeURIComponent(`(${copySave.toString()})()`)}`;
