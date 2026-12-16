@@ -9,7 +9,6 @@ import {
   gameMove,
   letter,
   scoreIn,
-  slowSpeedCut,
   statContextOf,
   tasteEffect,
   whereToFind,
@@ -232,14 +231,12 @@ const myTaste = computed(() => {
     }));
   return { h: t.h, hFrom: plain[t.h], hTo: full[t.h], likes };
 });
-/** "Already slow": base Speed in the bottom quarter of fully evolved, non-legendary species (55 or less today). */
-const slowCut = computed(() => slowSpeedCut(d.value));
 /** Best taste for the selected matchup, by our grade, on your copy (level, rank, shiny) or Lv100 R0: see `bestTaste`. */
 const tastePlan = computed(() => {
   const mu = sel.value.matchup;
   const scale = scaleFor(d.value, mu);
   const c = mineCtx.value ?? ctx.value;
-  const plan = bestTaste(d.value, props.species, mu, c, scale, slowCut.value);
+  const plan = bestTaste(d.value, props.species, mu, c, scale, myTaste.value?.h);
   const current = myTaste.value ? scale(scoreIn(d.value, props.species, mu, c).score) : null;
   return { ...plan, label: mu.label, mine: !!mineCtx.value, best: plan.grade, current };
 });
@@ -252,8 +249,8 @@ const planHint = computed(
   () =>
     `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
     `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: every liked (+20%) and hated (−20%) pair is graded. ` +
-    `Speed is hated only if it's already slow (base ${slowCut.value} or less, the slowest quarter; this one: ${base.value.spe}), ` +
-    `and the main attack stat wins when its best pair is within 1 point of the best.`,
+    `No grade counts Speed (it only sets turn order), so hating it is free. ` +
+    `The main attack stat wins when its best pair is within 1 point of the best.`,
 );
 
 const glow = computed(() => {

@@ -8,7 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Changed
 
-- The detail card's **Best** taste now grades every liked/hated pair instead of picking the like first, then the hate. Your rules still apply: Speed is hated only on slow Pokémon, and the main attack stat wins within 1 point. 10 of 385 fully evolved species get a better pick (up to +10 points, e.g. Torterra +Atk −Def instead of +SpD −Def). The search lives in core (`bestTaste`).
+- The detail card's **Best** taste now grades every liked/hated pair instead of picking the like first, then the hate. The search lives in core (`bestTaste`).
+- Speed can be the hated stat on any Pokémon, not only slow ones (base 55 or less). No grade counts Speed, so hating it is free: up to +12.6 points (e.g. Torterra 120 → 133, likes SpD, hates Spe). On an exact tie the card keeps your copy's current hate, so it never suggests a rainbow block reroll that gains nothing.
 
 ## [0.5.12] - 2026-12-16
 
