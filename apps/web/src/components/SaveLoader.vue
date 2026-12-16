@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { bookmarklet } from '../composables/bookmarklet.ts';
+import { bookmarklet, shortcutScript } from '../composables/bookmarklet.ts';
 import { extensionPresent } from '../composables/extension.ts';
 import { useSave } from '../composables/save.ts';
 
@@ -35,6 +35,8 @@ const copyBookmark = () =>
     () => navigator.clipboard.writeText(bookmarklet),
     'Bookmark address copied. Paste it as the address of a Safari bookmark (steps below).',
   );
+const copyScript = () =>
+  run(() => navigator.clipboard.writeText(shortcutScript), 'Script copied. Paste it into the Run JavaScript on Web Page action.');
 </script>
 
 <template>
@@ -97,9 +99,26 @@ const copyBookmark = () =>
         <li>On the phone, copy the whole code and tap <i>From clipboard</i>.</li>
       </ol>
       <p>
-        <b>From Safari on the phone.</b> This only works when you play Poke'Catch in Safari. The game's Home Screen app keeps its save to
-        itself, and nothing else can read it. The bookmark only reads the save and copies it, the same way the extension does.
+        <b>From Safari on the phone.</b> This reads the save of Poke'Catch opened in Safari. The game's Home Screen app keeps its save to
+        itself, and nothing else can read it: if you play there, tap the game's floppy button to save online, then open pokecatch-online.app
+        in Safari, signed in to the same account. Both ways below only read the save and copy it, the same way the extension does.
       </p>
+      <p><b>With a Shortcut</b> (set up once):</p>
+      <ol>
+        <li>In the Shortcuts app, tap <i>+</i> and name the shortcut <i>Copy save</i>.</li>
+        <li>
+          Add the action <i>Run JavaScript on Web Page</i>. Its web page is <i>Shortcut Input</i>. Delete its sample script, then
+          <button class="btn small" @click="copyScript">Copy script</button> and paste it in its place.
+        </li>
+        <li>Add the action <i>Copy to Clipboard</i>, with the JavaScript result as its input.</li>
+        <li>In the shortcut's details (ⓘ), turn on <i>Show in Share Sheet</i>, for Safari web pages.</li>
+        <li>
+          On pokecatch-online.app in Safari, tap Share, then <i>Copy save</i>. The first time, allow the shortcut to run on
+          pokecatch-online.app.
+        </li>
+        <li>Come back here and tap <i>From clipboard</i>.</li>
+      </ol>
+      <p><b>With a bookmark.</b> Recent iOS versions may refuse it ("Safari can't run the script"): use the Shortcut then.</p>
       <ol>
         <li><button class="btn small" @click="copyBookmark">Copy bookmark</button></li>
         <li>Bookmark any page in Safari, then edit that bookmark: name it <i>Copy save</i> and paste the copied text as its address.</li>
