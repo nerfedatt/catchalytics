@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import type { CandyFloorEstimate } from '@pokecatch/core';
+import { eventExtraRegions, eventRunsToday, type CandyFloorEstimate } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
 import { useUndergroundOptions } from '../composables/rankings.ts';
@@ -17,6 +17,9 @@ const opts = useUndergroundOptions();
 
 const last = computed(() => save.value?.candy?.last ?? null);
 const today = gameDay();
+const runsToday = computed(() => (save.value ? eventRunsToday(save.value, 'candy', today) : 0));
+const extra = computed(() => (save.value && data.value ? eventExtraRegions(data.value, save.value, 'candy') : []));
+const perDay = computed(() => 1 + extra.value.length);
 /** Today's type as the game shows it, read by the extension. */
 const liveType = computed(() => (live.value.candy?.day === today ? live.value.candy.type : null));
 const type = ref<string>(liveType.value ?? (last.value?.day === today ? last.value.type : null) ?? last.value?.type ?? 'normal');
@@ -84,7 +87,14 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
     The game's rules (CandyRun): 6 foes of the type per floor, Lv80 on floor 1 to Lv100 on floor 56, ranks from floor 60, +4% per floor from
     80, a full heal every 5 floors. Fights use our Underground battle model with our own random numbers. Regions finished: set on the
     Ranking tab.
-    <template v-if="last?.day === today">Today's run: {{ last?.type }}, floor {{ last?.floor }}.</template>
+    <template v-if="perDay > 1"
+      >{{ perDay }} runs a day (one more for the {{ extra.join(', ') }} League), each paying its rewards in full.</template
+    >
+    <template v-if="runsToday"
+      >Today: {{ runsToday }}/{{ perDay }} run{{ perDay > 1 ? 's' : ''
+      }}<template v-if="last?.day === today">, the last one {{ last?.type }} to floor {{ last?.floor }}</template
+      >.</template
+    >
   </p>
 
   <p v-if="!save" class="muted">Load your save to get a team.</p>

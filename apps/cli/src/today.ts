@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadLatestSave } from './save.ts';
 import { loadScorer, statMult, personalGrade, raidMatchup } from './grades.ts';
+import { eventPerDay, eventRunsToday } from '../../../packages/core/src/today.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = Object.fromEntries(
@@ -197,10 +198,16 @@ L.push(
 L.push(
   `| Shiny raid | draw ${S0.raids?.reroll?.day === today ? `${S0.raids.reroll.from} → **${S0.raids.reroll.to}** (redraw used)` : 'not redrawn'}; won today: ${Object.keys(S0.raids?.done || {}).some((k) => k.endsWith(today)) ? 'yes' : '**no**'} |`,
 );
-L.push(
-  `| Candy factory | last played ${S0.candy?.played ?? '—'}${S0.candy?.played === today ? '' : ' → **not played today**'}; best floor ${S0.candy?.best ?? '—'} |`,
-);
-L.push(`| Pokéblock boss | last played ${S0.bloc?.played ?? '—'}${S0.bloc?.played === today ? '' : ' → **not played today**'} |`);
+// Runs a day: 1 + the event's MORE regions whose League is won (needs data/web/game.json from `npm run extract`).
+const gameFile = path.join(here, '..', '..', '..', 'data', 'web', 'game.json');
+const GAME = fs.existsSync(gameFile) ? JSON.parse(fs.readFileSync(gameFile, 'utf8')) : null;
+const runsLine = (key) => {
+  const n = eventRunsToday(S0, key, today);
+  const per = GAME ? eventPerDay(GAME, S0, key) : 1;
+  return `last played ${S0[key]?.played ?? '—'}; today ${n}/${per}${n >= per ? '' : ` → **${per - n} left**`}`;
+};
+L.push(`| Candy factory | ${runsLine('candy')}; best floor ${S0.candy?.best ?? '—'} |`);
+L.push(`| Pokéblock boss | ${runsLine('bloc')} |`);
 L.push(`| Underground | ${runsLeft}/${runsToday} runs left today, ${bays} bays at once, best floor ${S0.under?.best ?? '—'} |`);
 L.push(
   `| Trade | ${S0.tradeOut ? `offering ${S0.tradeOut.mon?.shiny ? 'shiny ' : ''}#${S0.tradeOut.mon?.id} for #${S0.tradeOut.want}, expires ${fmtT(S0.tradeOut.expires)} (${inH(S0.tradeOut.expires)})` : 'none'} |`,

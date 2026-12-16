@@ -47,7 +47,7 @@ const resources = computed(() => {
 const checklist = computed(() => {
   const s = save.value;
   if (!s) return [];
-  return dailyChecklist(s, today).map((x) => ({ ...x, to: x.path }));
+  return dailyChecklist(s, today, data.value ?? undefined).map((x) => ({ ...x, to: x.path }));
 });
 
 const weekly = computed(() => (save.value && data.value ? weeklyChecklist(data.value, save.value) : []));
