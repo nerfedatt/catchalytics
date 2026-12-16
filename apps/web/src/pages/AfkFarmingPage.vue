@@ -8,6 +8,7 @@ import {
   moneyFarm,
   candyFactoryPay,
   dayCareCandy,
+  eventPerDay,
   xpForNext as xpNext,
   xpFarm,
   xpForNext,
@@ -28,6 +29,7 @@ import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
+const candyPerDay = computed(() => (data.value && save.value ? eventPerDay(data.value, save.value, 'candy') : 1));
 const TABS = ['money', 'xp', 'candy', 'berries', 'shiny'] as const;
 const { pace, teamPace, simulating } = useTeamPace(data);
 /** Per chapter from your team's lap sim; your measured pace everywhere until the sim is done. */
@@ -359,7 +361,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
       </template>
 
       <template v-else-if="tab === 'candy'">
-        <h3>Candy Factory (once a day)</h3>
+        <h3>Candy Factory ({{ candyPerDay > 1 ? `${candyPerDay} runs a day, each paid in full` : 'once a day' }})</h3>
         <p class="muted small">
           Every 5th floor is a candy stop: candies worth the XP of one level at that floor's foe level (Lv80 → 99), XL below Lv90 and Big
           from there, then ×{{ 1 + (data.rules.candy?.OVER_PAY ?? 0) }} every 5 floors past floor {{ data.rules.candy?.CURVE.at(-1)?.[0] }}.
