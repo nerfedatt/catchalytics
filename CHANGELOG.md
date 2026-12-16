@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.13] - 2026-12-16
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
 ### Changed
 
 - The detail card's **Best** taste now grades every liked/hated pair instead of picking the like first, then the hate. The search lives in core (`bestTaste`).
