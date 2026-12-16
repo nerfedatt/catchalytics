@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.251, build `app.c76e4027d8`
+
+### Fixed
+
+- Candy Factory and Pokéblock Boss count every run of the day. Since game v0.6.24 the Kalos League adds a second run (and a second fight), each paying in full. The dashboard's daily checklist shows `1/2` and only ticks once both are done. The Candy Factory and Pokéblock pages say how many runs you get and how many you've used today, and the AFK Farming page's Candy Factory tab names the runs a day. The extension's popup has no game data, so it still ticks after one run and shows the count from two runs up.
+
 ## [0.5.8] - 2026-12-15
 
 **Game:** v0.6.247, build `app.f62bce8f30`
