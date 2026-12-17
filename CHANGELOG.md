@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
 ### Added
 
 - **Meta** tab on the Overall Ranking: this season's endgame instead of every type equally. It grades each Pokémon against the bosses and biomes the game has now (64 legend bosses, 18 Mega raid bosses, 6 Underground biomes, 16 Pokéblock bosses), maps each boss's grade to 0–200 like the old PokeCatch Scorer (so one crushed boss can't carry it), averages per content, weights the contents equally, and maps the result back to the usual scale. It moves when the game adds bosses. Your copy's grade, the Underground floor and regions options work there too.
