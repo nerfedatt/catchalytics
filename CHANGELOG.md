@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-17
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
 ### Fixed
 
 - **The detail card's shiny toggle now updates what you own.** The family row greys out the members you don't have in the mode shown (normal or shiny), and the stats, moves and taste use your copy in that mode. The big art on the left is always in color.
