@@ -31,7 +31,7 @@ export const router = createRouter({
   scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: scrolls[to.path] ?? 0 }),
   routes: [
     { path: '/', name: 'dashboard', component: DashboardPage, meta: { title: 'Dashboard' } },
-    { path: '/ranking', name: 'ranking', component: RankingsPage, meta: { title: 'Overall Ranking' }, alias: '/rankings' },
+    { path: '/ranking', name: 'ranking', component: RankingsPage, meta: { title: 'Ranking' }, alias: '/rankings' },
     { path: '/underground', name: 'underground', component: UndergroundPage, meta: { title: 'Underground' } },
     { path: '/pokeblock', name: 'pokeblock', component: PokeblockPage, meta: { title: 'Pokéblock Boss' } },
     { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },

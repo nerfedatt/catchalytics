@@ -219,8 +219,8 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
         </button>
       </div>
       <p class="muted note">
-        Grades are the Overall Ranking's. Event teams (Underground, Pokéblock, Candy Factory) have their own level-up picks on their Team
-        tabs. A rank-up resets the level to 5 and makes each level cost ×1.5 XP; a ranked Pokémon can't evolve.
+        Grades are the Ranking page's Overall grades. Event teams (Underground, Pokéblock, Candy Factory) have their own level-up picks on
+        their Team tabs. A rank-up resets the level to 5 and makes each level cost ×1.5 XP; a ranked Pokémon can't evolve.
       </p>
     </div>
   </section>
