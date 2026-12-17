@@ -80,6 +80,7 @@ const groups = computed(() =>
       ['general', 'General'],
       ['underground', 'Underground'],
       ['bloc', 'Pokéblock Boss'],
+      ['mega', 'Mega raids'],
       ['legend', 'Legend bosses'],
     ] as const
   ).map(([g, label]) => {
