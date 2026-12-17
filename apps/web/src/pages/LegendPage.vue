@@ -618,7 +618,6 @@ const megaNote = computed(() => {
     :mine="opened.mon"
     :bonus="bonus"
     matchup-key="overall"
-    :is-owned="(id: number) => !!bestOwned(id)"
     @open="openSpecies"
     @close="opened = null"
   />

@@ -21,6 +21,7 @@ import {
 } from '@pokecatch/core';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { allGrades, GENERIC_SHINY_BONUS, scaleFor } from '../composables/rankings.ts';
+import { useSave } from '../composables/save.ts';
 import { gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
 import FamilyTree from './FamilyTree.vue';
 import TypeChip from './TypeChip.vue';
@@ -32,8 +33,6 @@ const props = defineProps<{
   bonus: Record<RegionKey, number> | null;
   /** Matchup to open the breakdown on. */
   matchupKey: string;
-  /** Whether you own a species (current normal/shiny mode), for the family section. */
-  isOwned?: (id: number) => boolean;
   /** Neighbours in the list the card was opened from: arrows (and ←/→) step through it. */
   hasPrev?: boolean;
   hasNext?: boolean;
@@ -53,9 +52,18 @@ watch(
   () => props.shiny,
   (v) => (shiny.value = v),
 );
+/** Your best copies, per normal/shiny mode; null without a save. */
+const { owned } = useSave();
+const ownedNow = computed(() => owned.value?.[shiny.value ? 'shiny' : 'normal'] ?? null);
+/** Your copy in the current mode: the opener's when it matches, else your best one from the save. */
+const myCopy = computed<SaveMon | null>(() =>
+  !!props.mine?.shiny === shiny.value ? props.mine : (ownedNow.value?.get(props.species.id) ?? null),
+);
+/** Family members you own in the current mode; omitted without a save. */
+const isOwned = computed(() => (ownedNow.value ? (id: number) => ownedNow.value!.has(id) : undefined));
 const shinyBonus = computed(() => (shiny.value ? (props.bonus?.[props.species.region] ?? GENERIC_SHINY_BONUS) : 0));
 const ctx = computed<StatContext>(() => ({ level: 100, rank: 0, shinyBonus: shinyBonus.value }));
-const mineCtx = computed(() => (props.mine && props.bonus ? statContextOf(props.mine, props.bonus) : null));
+const mineCtx = computed(() => (myCopy.value && props.bonus ? statContextOf(myCopy.value, props.bonus) : null));
 
 const grades = computed(() => allGrades(d.value, props.species, ctx.value, mineCtx.value));
 /** Groups whose rows are sorted by grade (best first) instead of the game's order. */
@@ -104,10 +112,10 @@ const base = computed(() => props.species.stats);
 const rankStat = computed(() => d.value.rules.rankStat);
 
 // ---- Stats: Base (Lv100, R0) or Yours (real level, rank, shiny and taste), drawn like the game's bars.
-const statMode = ref<'base' | 'mine'>(props.mine ? 'mine' : 'base');
+const statMode = ref<'base' | 'mine'>(myCopy.value ? 'mine' : 'base');
 watch(
-  () => props.mine?.uid,
-  () => (statMode.value = props.mine ? 'mine' : 'base'),
+  () => myCopy.value?.uid,
+  () => (statMode.value = myCopy.value ? 'mine' : 'base'),
 );
 const showMine = computed(() => statMode.value === 'mine' && !!mineCtx.value);
 const viewCtx = computed(() => (showMine.value ? mineCtx.value! : ctx.value));
@@ -158,7 +166,7 @@ const viewLine = computed(() => {
     .join(' · ');
 });
 const mainMove = computed(() => gameMove(d.value, props.species, 100));
-const myMove = computed(() => (props.mine ? gameMove(d.value, props.species, props.mine.level) : null));
+const myMove = computed(() => (myCopy.value ? gameMove(d.value, props.species, myCopy.value.level) : null));
 const move = (k: string | null) => (k ? d.value.moves[k] : null);
 /** Every move it learns that the game uses in battle (runtime learnset, pre-evolution moves included), by level. */
 const moves = computed(() =>
@@ -216,8 +224,8 @@ const RAINBOW_LV = (() => {
 })();
 const pctStr = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(1)}%`;
 const myTaste = computed(() => {
-  const t = props.mine?.taste;
-  if (!props.mine || !t?.h || !mineCtx.value) return null;
+  const t = myCopy.value?.taste;
+  if (!myCopy.value || !t?.h || !mineCtx.value) return null;
   const full = battleStats(base.value, mineCtx.value, rankStat.value);
   const plain = battleStats(base.value, { ...mineCtx.value, taste: undefined }, rankStat.value);
   const likes = Object.entries(t.up ?? {})
@@ -272,7 +280,7 @@ const fitName = async () => {
   if (el && el.scrollWidth > el.clientWidth)
     nameSize.value = Math.max(NAME_MIN_PX, Math.floor((NAME_PX * el.clientWidth) / el.scrollWidth));
 };
-watch(() => [props.species.id, shiny.value, props.mine?.rank], fitName);
+watch(() => [props.species.id, shiny.value, myCopy.value?.rank], fitName);
 
 // ---- Where to find it: the game's dex card, plus one-off encounters, zones, evolutions and forms.
 const where = computed(() => {
@@ -353,7 +361,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
           >
             ✦
           </button>
-          <div class="art" :class="{ missing: !mine }">
+          <div class="art">
             <img
               :key="`${species.id}-${shiny}`"
               :src="artFailed ? spriteUrl(species.id, shiny) : artUrl(species.id, shiny)"
@@ -367,7 +375,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             >
             <h2 ref="nameEl" :title="species.name" :style="{ fontSize: `${nameSize}px` }">
               <span v-if="shiny" class="gold">✦</span> {{ species.name }}
-              <span v-if="mine?.rank" class="rank">{{ roman(mine.rank) }}</span>
+              <span v-if="myCopy?.rank" class="rank">{{ roman(myCopy.rank) }}</span>
             </h2>
             <div class="tags">
               <TypeChip v-for="t in species.types" :key="t" :type="t" />
@@ -432,7 +440,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             </p>
 
             <h3>Taste</h3>
-            <p v-if="!mine" class="muted tline">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
+            <p v-if="!myCopy" class="muted tline">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
             <p v-else-if="!myTaste" class="tline">
               Not set yet (<b>???</b> in the game).
               <span class="muted">A rainbow block draws one: a stat hated at −20%, one liked at +10%.</span>
@@ -467,7 +475,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             </p>
 
             <h3>
-              Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="mine"> · yours</template></small>
+              Moves <small class="muted">{{ moves.length }} · main at Lv100<template v-if="myCopy"> · yours</template></small>
             </h3>
             <div class="moves scroll">
               <div class="mvrow mhead muted"><span>Lv</span><span>Move</span><span>Pow</span><span>Acc</span><span>Cat</span></div>
@@ -475,7 +483,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                 v-for="x in moves"
                 :key="x.k"
                 class="mvrow"
-                :class="{ main: x.k === mainMove, yours: mine && x.k === myMove, locked: mine && x.lv > mine.level }"
+                :class="{ main: x.k === mainMove, yours: myCopy && x.k === myMove, locked: myCopy && x.lv > myCopy.level }"
               >
                 <span class="muted">{{ x.lv || '–' }}</span>
                 <span class="mvname"
@@ -484,7 +492,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                     FX_TAGS[x.m.fx[0]] ?? x.m.fx[0]
                   }}</span
                   ><span v-if="x.k === mainMove" class="mtag">Main</span
-                  ><span v-if="mine && x.k === myMove && myMove !== mainMove" class="mtag yours">Yours</span></span
+                  ><span v-if="myCopy && x.k === myMove && myMove !== mainMove" class="mtag yours">Yours</span></span
                 >
                 <span>{{ x.m.power || '–' }}</span>
                 <span>{{ x.m.acc }}%</span>
@@ -661,9 +669,6 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
   min-height: 70%;
   object-fit: contain;
   image-rendering: pixelated;
-}
-.art.missing img {
-  filter: grayscale(1) brightness(0.6);
 }
 /* Fixed width, so the family doesn't shift when switching between its members. */
 .id {
