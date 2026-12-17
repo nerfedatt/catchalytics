@@ -115,6 +115,14 @@ const per100 = (n: number) => (n * 100).toFixed(n * 100 >= 10 ? 0 : n * 100 >= 1
 // ---- Money ----
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
 const lansat = ref(true);
+/** Away (page closed): the offline catch-up skips every leader. Page open: they're fought. */
+const away = ref(true);
+const AWAY_TIP =
+  'Away: the game catches up when you come back, and skips every leader (gym leaders, Elite Four, Champion). Untick it for a page left open, where they are fought.';
+const AWAY_NOTE =
+  "A League is one loop: its Elite Four and Champion chapters play one after another, then start again (a loss sends you back to the first). Away (page closed), the game skips every leader, here and in every chapter; before a region's League is won, its loop then restarts the first chapter.";
+const leagueTag = (r: { league: boolean; chapters?: number[] }) =>
+  r.league ? `League${r.chapters ? ` · ${r.chapters.length} chapters` : ''}` : '';
 const lansatOn = computed(() => (buffs.value.money?.until ?? 0) > now.value);
 const lansatStock = computed(() => save.value?.items?.['lansat-berry'] ?? 0);
 const MONEY_SORT: PixelOption<'fight' | 'lap' | 'hour'>[] = [
@@ -125,7 +133,7 @@ const MONEY_SORT: PixelOption<'fight' | 'lap' | 'hour'>[] = [
 const moneySort = ref<'fight' | 'lap' | 'hour'>('fight');
 const money = computed(() => {
   if (!data.value?.hunt || !save.value) return [];
-  const rows = moneyFarm(data.value, save.value, { lansat: lansat.value, msPerKo: msPerKo.value }).filter(
+  const rows = moneyFarm(data.value, save.value, { lansat: lansat.value, msPerKo: msPerKo.value, away: away.value }).filter(
     (r) => showLocked.value || !r.locked,
   );
   const key = {
@@ -146,7 +154,7 @@ const XP_SORT: PixelOption<'ko' | 'lap' | 'hour'>[] = [
 ];
 const xpSort = ref<'ko' | 'lap' | 'hour'>('ko');
 const xpf = computed(() =>
-  data.value?.hunt && save.value ? xpFarm(data.value, save.value, { pinap: pinap.value, msPerKo: msPerKo.value }) : null,
+  data.value?.hunt && save.value ? xpFarm(data.value, save.value, { pinap: pinap.value, msPerKo: msPerKo.value, away: away.value }) : null,
 );
 const xpRows = computed(() => {
   const rows = (xpf.value?.rows ?? []).filter((r) => showLocked.value || !r.locked);
@@ -251,6 +259,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
       <template v-if="tab === 'money'">
         <div class="strip">
           <CheckBox v-model="lansat" class="chip">Lansat berry (money ×{{ data.hunt.money?.lansat }})</CheckBox>
+          <CheckBox v-model="away" class="chip" :title="AWAY_TIP">Away (page closed)</CheckBox>
           <label class="muted small"
             >Rank by
             <PixelSelect v-model="moneySort" :options="MONEY_SORT" />
@@ -268,13 +277,14 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
           after it, ×{{ data.hunt.money?.leagueWon }} and {{ pct(data.hunt.money?.replay ?? 0) }}. Regions behind your current one pay ×{{
             data.hunt.money?.behind.join(' / ×')
           }}. Trainer levels are averaged, so a lap is ≈. ₽ per fight ranks loops of different lengths; ₽ per hour uses your pace (above).
+          {{ AWAY_NOTE }}
         </p>
         <div class="rows">
           <div v-for="(r, i) in money.slice(0, 30)" :key="r.chapter" class="row farm" :class="{ dim: r.locked }">
             <div class="rank">#{{ i + 1 }}</div>
             <div class="who">
               <b>{{ r.name }}</b>
-              <small class="muted"><RegionChip :region="r.region" />{{ r.league ? 'League' : '' }}</small>
+              <small class="muted"><RegionChip :region="r.region" />{{ leagueTag(r) }}</small>
             </div>
             <div class="where">
               <div class="small">
@@ -297,6 +307,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
       <template v-else-if="tab === 'xp'">
         <div class="strip">
           <CheckBox v-model="pinap" class="chip">Pinap berry (XP ×{{ data.hunt.berries?.buffs['pinap-berry']?.mult }})</CheckBox>
+          <CheckBox v-model="away" class="chip" :title="AWAY_TIP">Away (page closed)</CheckBox>
           <label class="muted small"
             >Rank by
             <PixelSelect v-model="xpSort" :options="XP_SORT" />
@@ -317,7 +328,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
             num(xpf?.bigXp ?? 0)
           }}
           XP each there). A Pokémon at Lv100 gains nothing: put the ones you want to level in the team. Levels and species are averaged, so
-          a lap is ≈. Events, the Tower and Elite fights give no XP.
+          a lap is ≈. Events, the Tower and Elite fights give no XP. {{ AWAY_NOTE }}
         </p>
         <div v-if="xpTeam.best" class="team-xp">
           <span class="muted small"
@@ -335,12 +346,12 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
             <div class="rank">#{{ i + 1 }}</div>
             <div class="who">
               <b>{{ r.name }}</b>
-              <small class="muted"><RegionChip :region="r.region" />{{ r.league ? 'League' : '' }}</small>
+              <small class="muted"><RegionChip :region="r.region" />{{ leagueTag(r) }}</small>
             </div>
             <div class="where">
               <div class="small">
                 <b class="pct">≈ {{ num(r.perLap) }} XP</b> a lap each ({{ num(r.fromTrainers) }} trainers + {{ num(r.fromWild) }} wild) ·
-                <b>{{ big(r.bigPerLap) }}</b> Big candies · {{ r.kos }} KOs
+                <b>{{ big(r.bigPerLap) }}</b> Big candies · {{ Math.round(r.kos * 10) / 10 }} KOs
                 <template v-if="r.lapMs">
                   · lap ≈ {{ mins(r.lapMs) }} → <b class="pct">{{ num(r.perHour ?? 0) }} XP/h</b></template
                 >
