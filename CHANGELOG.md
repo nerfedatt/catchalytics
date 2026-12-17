@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-17
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
 ### Changed
 
 - **Overall Ranking is now Ranking**, with the game's red tab bar (Overall · Meta) under the header, like the Underground page. The Meta tab's long explanation is gone.
