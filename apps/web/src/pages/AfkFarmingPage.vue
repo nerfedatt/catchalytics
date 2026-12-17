@@ -426,12 +426,16 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
           <p v-if="!dayCare?.families.length" class="muted small">No boarders: the Day Care gives no family candy right now.</p>
         </div>
         <template v-if="dayCare?.hints.length">
-          <p class="muted small">Shinies you could board next (their family has the most members still below Lv100):</p>
+          <p class="muted small">
+            Shinies you could board next: families with a high-rank member below Lv100 first (a level costs ×1.5 per rank, and a candy gives
+            the same XP whatever the rank), then the most members still levelling:
+          </p>
           <div class="team-xp">
             <span v-for="h in dayCare.hints" :key="h.uid" class="chip mon-chip"
-              ><img :src="spriteUrl(h.id)" alt="" loading="lazy" />{{ nameOf(h.id) }} ✨ · {{ h.members }} below Lv100 (lowest Lv{{
-                h.lowest
-              }})</span
+              ><img :src="spriteUrl(h.id)" alt="" loading="lazy" />{{ nameOf(h.id) }} ✨<b v-if="h.rank" class="pct">
+                · R{{ h.rank }} at Lv{{ h.rankLevel }}</b
+              >
+              · {{ h.members }} below Lv100 (lowest Lv{{ h.lowest }})</span
             >
           </div>
         </template>
