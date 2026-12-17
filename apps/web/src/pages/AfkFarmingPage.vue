@@ -15,6 +15,7 @@ import {
   shinyFarm,
   skyContext,
   slotOf,
+  type RegionKey,
 } from '@pokecatch/core';
 import CheckBox from '../components/CheckBox.vue';
 import ClockStrip from '../components/ClockStrip.vue';
@@ -205,6 +206,49 @@ const bestXp = computed(
   () => (xpf.value?.rows ?? []).filter((r) => !r.locked && r.perHour).sort((a, b) => (b.perHour ?? 0) - (a.perHour ?? 0))[0] ?? null,
 );
 const bigOf = (xp: number) => xp / (xpf.value?.bigXp ?? 810000);
+/**
+ * Best loop for both at once, in Big candies an hour: battle XP for each team member still levelling (buddy ×1.3) plus the
+ * loop's money spent on Big for one Pokémon. `w` is the levelling members' XP weight (one each, the buddy 1.3).
+ */
+const bestFor = (w: number) => {
+  const xpBy = new Map((xpf.value?.rows ?? []).filter((r) => !r.locked && r.perHour).map((r) => [r.chapter, r]));
+  const moneyBy = new Map(money.value.filter((r) => !r.locked && r.perHour).map((r) => [r.chapter, r]));
+  let best: { name: string; region: RegionKey; xpBig: number; moneyBig: number; total: number } | null = null;
+  for (const ch of new Set([...xpBy.keys(), ...moneyBy.keys()])) {
+    const x = xpBy.get(ch),
+      m = moneyBy.get(ch);
+    const xpBig = bigOf(x?.perHour ?? 0),
+      moneyBig = (m?.perHour ?? 0) / bigPrice.value;
+    const total = w * xpBig + moneyBig;
+    const r = (x ?? m)!;
+    if (!best || total > best.total) best = { name: r.name, region: r.region, xpBig, moneyBig, total };
+  }
+  return best;
+};
+const buddyXp = computed(() => data.value?.rules.xp?.buddy ?? 1.3);
+/** Your team's levelling members (below Lv100), and the best loop for them. */
+const mixTeam = computed(() => {
+  const lv = xpTeam.value.mons.filter((m) => m.level < 100);
+  const w = lv.reduce((a, m) => a + (m.buddy ? buddyXp.value : 1), 0);
+  return { n: lv.length, buddy: lv.some((m) => m.buddy), best: bestFor(w) };
+});
+const berriesOn = computed(() => {
+  const on = [pinap.value && 'Pinap', lansat.value && 'Lansat'].filter(Boolean);
+  return on.length ? ` (${on.join(' + ')})` : '';
+});
+/** The best loop for 1 to 6 levelling members (no buddy), grouped where it doesn't change. */
+const mixByCount = computed(() => {
+  const out: { from: number; to: number; name: string }[] = [];
+  for (let n = 1; n <= 6; n++) {
+    const b = bestFor(n),
+      name = b && `${b.name} (${b.region[0].toUpperCase()}${b.region.slice(1)})`;
+    if (!name) continue;
+    const last = out[out.length - 1];
+    if (last?.name === name && last.to === n - 1) last.to = n;
+    else out.push({ from: n, to: n, name });
+  }
+  return out;
+});
 /** Rare Candy vs Big candies: one level at (level, rank) in Big candies (the region cancels out). */
 const RC_LEVELS = [70, 75, 80, 85, 90, 95, 99];
 const rcValue = (L: number, r: number) =>
@@ -455,7 +499,8 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
         <p class="muted small">
           Big Exp. Candies cost {{ yen(bigPrice) }} at the Poké Mart for {{ num(xpf?.bigXp ?? 0) }} XP here: the cheapest XP money buys
           (sell S candies, buy Big). Candy XP goes to one Pokémon of your choice; battle XP goes in full to each of your 6 team members
-          below Lv100.
+          below Lv100. So the best loop for both depends on how many team members still level: with several, battle XP wins; with one, a
+          loop that pays well in both.
         </p>
         <div class="rows">
           <div v-if="bestMoney" class="row cmp">
@@ -475,6 +520,25 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
               {{ num(bestXp.perHour ?? 0) }} XP/h at your pace{{ pinap ? ' (Pinap)' : '' }}, for each team member
             </div>
             <div class="score">{{ big(bigOf(bestXp.perHour ?? 0)) }}<small class="muted"> Big/h each</small></div>
+          </div>
+          <div v-if="mixTeam.best" class="row cmp">
+            <div class="who">
+              <b>Both, for your team</b><small class="muted"><RegionChip :region="mixTeam.best.region" />{{ mixTeam.best.name }}</small>
+            </div>
+            <div class="where small">
+              <div>
+                {{ mixTeam.n }} team member{{ mixTeam.n === 1 ? '' : 's' }} below Lv100{{ mixTeam.buddy ? ` (buddy ×${buddyXp})` : '' }} ×
+                {{ big(mixTeam.best.xpBig) }} Big/h of battle XP each + {{ big(mixTeam.best.moneyBig) }} Big/h in money{{ berriesOn }}
+              </div>
+              <div class="muted">
+                Best loop by members levelling:
+                <template v-for="(g, i) in mixByCount" :key="g.from"
+                  >{{ i ? ' · ' : '' }}<b>{{ g.from === g.to ? g.from : `${g.from}–${g.to}` }}</b
+                  >: {{ g.name }}</template
+                >
+              </div>
+            </div>
+            <div class="score">{{ big(mixTeam.best.total) }}<small class="muted"> Big/h</small></div>
           </div>
           <div class="row cmp">
             <div class="who"><b>Your money now</b></div>
