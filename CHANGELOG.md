@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **Overall Ranking is now Ranking**, with the game's red tab bar (Overall · Meta) under the header, like the Underground page. The Meta tab's long explanation is gone.
+- **The Meta tab is fast after the first time.** Its grades (species and your copies) are computed in a background worker, so the page never freezes, and kept in this browser until the next game update or Underground option change. They start computing as soon as the Ranking page opens.
+
 ## [0.6.0] - 2026-12-17
 
 **Game:** v0.6.251, build `app.c76e4027d8`

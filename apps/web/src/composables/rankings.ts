@@ -5,9 +5,6 @@ import {
   legendMatchups,
   letter,
   megaRaidMatchups,
-  metaGrade,
-  metaMatchups,
-  type MetaGrade,
   matchupId,
   matchups,
   DEFAULT_MATCHUP_OPTIONS,
@@ -22,6 +19,7 @@ import {
   type Species,
   type StatContext,
 } from '@pokecatch/core';
+import { metaGrades } from './meta.ts';
 import { useSave } from './save.ts';
 
 export interface RankRow {
@@ -67,33 +65,6 @@ export function speciesGrades(data: GameData, mu: Matchup, shinyBonus: number) {
 export const META_KEY = 'meta';
 const META: Matchup = { key: META_KEY, label: 'Meta', group: 'general', foes: [] };
 
-const metaCache = new Map<string, Map<number, { grade: number; bestMove: string | null; meta: MetaGrade }>>();
-/**
- * Every listed species' Meta grade at Lv100, rank 0 (see core/meta.ts), from the cached grades of each boss. The move
- * shown is the one it uses against the most bosses.
- */
-export function metaSpeciesGrades(data: GameData, list: Matchup[], shinyBonus: number) {
-  const key = `${data.build}|${list.map(matchupId).join(',')}|${shinyBonus}`;
-  let out = metaCache.get(key);
-  if (!out) {
-    const per = new Map(list.map((m) => [m.key, speciesGrades(data, m, shinyBonus)]));
-    out = new Map(
-      listedSpecies(data).map((s) => {
-        const votes = new Map<string, number>();
-        const meta = metaGrade(list, (m) => {
-          const g = per.get(m.key)!.get(s.id)!;
-          if (g.bestMove) votes.set(g.bestMove, (votes.get(g.bestMove) ?? 0) + 1);
-          return g.grade;
-        });
-        const bestMove = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-        return [s.id, { grade: meta.grade, bestMove, meta }];
-      }),
-    );
-    metaCache.set(key, out);
-  }
-  return out;
-}
-
 /** Without a save, shiny mode assumes a flat +10% shiny bonus. */
 export const GENERIC_SHINY_BONUS = 0.1;
 
@@ -108,39 +79,63 @@ const underOpts = ref<Required<MatchupOptions>>({ ...DEFAULT_MATCHUP_OPTIONS, ..
 watch(underOpts, (v) => localStorage.setItem(OPTS_KEY, JSON.stringify(v)), { deep: true });
 export const useUndergroundOptions = () => underOpts;
 
-export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>, shiny: Ref<boolean>) {
+/**
+ * One ranking page's rows. The Meta tab's grades come from a background worker and are kept in this browser
+ * (composables/meta.ts): `metaLoading` while they're computed. `prefetchMeta` starts them before the tab is opened.
+ */
+export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>, shiny: Ref<boolean>, prefetchMeta = false) {
   const { owned } = useSave();
   const all = computed(() => {
     if (!data.value) return [];
     const [overall, ...rest] = matchups(data.value, underOpts.value);
     return [overall, META, ...rest];
   });
-  const metaList = computed(() => (data.value ? metaMatchups(data.value, underOpts.value) : []));
   const matchup = computed(() => all.value.find((m) => m.key === matchupKey.value) ?? all.value[0]);
   const bonus = useShinyBonus(data);
+  const mineMap = computed(() => (shiny.value ? owned.value?.shiny : owned.value?.normal));
+
+  const meta = computed(() => {
+    const d = data.value;
+    if (!d || (matchupKey.value !== META_KEY && !prefetchMeta)) return null;
+    const b = bonus.value;
+    const copies = b
+      ? listedSpecies(d).flatMap((s) => {
+          const mon = mineMap.value?.get(s.id);
+          return mon ? [{ id: s.id, ctx: statContextOf(mon, b) }] : [];
+        })
+      : [];
+    return metaGrades(d, underOpts.value, shiny.value ? GENERIC_SHINY_BONUS : 0, copies);
+  });
+  const metaLoading = computed(() => matchupKey.value === META_KEY && !meta.value?.species);
 
   const rows = computed<RankRow[]>(() => {
     const d = data.value,
       mu = matchup.value;
     if (!d || !mu) return [];
-    const isMeta = mu.key === META_KEY;
-    const generic = isMeta
-      ? metaSpeciesGrades(d, metaList.value, shiny.value ? GENERIC_SHINY_BONUS : 0)
-      : speciesGrades(d, mu, shiny.value ? GENERIC_SHINY_BONUS : 0);
-    const mineMap = shiny.value ? owned.value?.shiny : owned.value?.normal;
-    const gradeAt = (s: Species, ctx: StatContext) =>
-      isMeta
-        ? metaGrade(metaList.value, (m) => scaleFor(d, m)(scoreIn(d, s, m, ctx).score)).grade
-        : scaleFor(d, mu)(scoreIn(d, s, mu, ctx).score);
+    const b = bonus.value;
+    if (mu.key === META_KEY) {
+      const m = meta.value;
+      if (!m?.species) return [];
+      const byId = new Map(m.species.map(([id, grade, move]) => [id, { grade, move }]));
+      return listedSpecies(d).flatMap((s) => {
+        const base = byId.get(s.id);
+        if (!base) return [];
+        const mine = mineMap.value?.get(s.id) ?? null;
+        const myGrade = mine && b ? m.copy(s.id, statContextOf(mine, b)) : null;
+        return [{ species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.move, mine, myGrade }];
+      });
+    }
+    const generic = speciesGrades(d, mu, shiny.value ? GENERIC_SHINY_BONUS : 0);
+    const scale = scaleFor(d, mu);
     return listedSpecies(d).map((s) => {
       const base = generic.get(s.id)!;
-      const mine = mineMap?.get(s.id) ?? null;
-      const myGrade = mine && bonus.value ? gradeAt(s, statContextOf(mine, bonus.value)) : null;
+      const mine = mineMap.value?.get(s.id) ?? null;
+      const myGrade = mine && b ? scale(scoreIn(d, s, mu, statContextOf(mine, b)).score) : null;
       return { species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.bestMove, mine, myGrade };
     });
   });
 
-  return { matchups: all, matchup, rows, bonus, metaList };
+  return { matchups: all, matchup, rows, bonus, metaLoading };
 }
 
 export interface MatchupGrade {
