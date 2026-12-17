@@ -7,14 +7,35 @@ import TypeTooltip from './components/TypeTooltip.vue';
 import { startMegaWatch } from './composables/alerts.ts';
 import { usePace } from './composables/pace.ts';
 import { useGameData } from './composables/gameData.ts';
+import { extensionPresent } from './composables/extension.ts';
 import { syncFromExtension, useSave } from './composables/save.ts';
 
 const route = useRoute();
 /** This build's release, so a phone can tell whether it has loaded the latest deploy. */
 const appVersion = import.meta.env.APP_VERSION;
 const { data, error } = useGameData();
-const { save } = useSave();
+const { save, loadExtension } = useSave();
 onMounted(() => void syncFromExtension());
+// The Dashboard's "From extension" button, in the header of the other pages.
+const syncing = ref(false);
+const syncMsg = ref<string | null>(null);
+const syncErr = ref(false);
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+async function pullFromExtension() {
+  syncing.value = true;
+  clearTimeout(syncTimer);
+  try {
+    await loadExtension();
+    syncErr.value = false;
+    syncMsg.value = 'Save loaded';
+  } catch (e) {
+    syncErr.value = true;
+    syncMsg.value = (e as Error).message;
+  } finally {
+    syncing.value = false;
+    syncTimer = setTimeout(() => (syncMsg.value = null), syncErr.value ? 8000 : 2500);
+  }
+}
 // Mega raid and stone alerts, on every page.
 startMegaWatch();
 // Keep a snapshot of each save loaded, on any page, to measure your adventure pace.
@@ -113,6 +134,16 @@ watch(
           <span class="pill" title="Battle Points">BP {{ fmt(save.tower?.bp) }}</span>
           <span class="pill" title="Shards">💠 {{ fmt(items['event-shard']) }}</span>
         </div>
+        <span v-if="syncMsg" class="sync-msg" :class="{ err: syncErr }">{{ syncMsg }}</span>
+        <button
+          v-if="extensionPresent"
+          class="btn primary sync"
+          title="Read by the Catchalytics extension from the game's page"
+          :disabled="syncing"
+          @click="pullFromExtension"
+        >
+          {{ syncing ? 'Syncing…' : 'From extension' }}
+        </button>
         <NotificationBell />
       </header>
       <p v-if="error" class="panel panel-body err">{{ error }}</p>
@@ -272,6 +303,22 @@ main {
 }
 .pill.money {
   color: var(--yellow);
+}
+/* The sync button takes the bell's place on the right; the bell follows it. */
+.top .sync,
+.top .sync-msg {
+  margin-left: auto;
+}
+.top .sync-msg + .sync,
+.top .sync + .bell {
+  margin-left: 0;
+}
+.sync-msg {
+  font-size: var(--fs-sm);
+  color: var(--green);
+}
+.sync-msg.err {
+  color: #ff8a93;
 }
 .err {
   color: #ff8a93;
