@@ -654,7 +654,9 @@ function chapterMoney(
     gymTrainers = 0,
     items = 0,
     xp = 0,
-    kos = 0;
+    kos = 0,
+    leaderXp = 0,
+    leaderKos = 0;
   /** Foe sample for sims: [id, level, KOs a lap]; `ids` weighted, the top 4 kept. */
   const foes: [number, number, number][] = [];
   /** League and gym trainers: no species in the data (drawn at runtime from the leader's type): [level, KOs]. */
@@ -742,11 +744,16 @@ function chapterMoney(
       kos += team.length;
     } else if (s.kind === 'gym') {
       gyms.push({ key: `${ci}:${s.leader}`, ...(s.badge ? { badge: s.badge } : {}), reward: s.reward ?? 0 });
-      for (const [id, lv] of (s.team ?? []) as [number, number][]) {
-        xp += koXp(lv, spOf(id), true);
+      // The game's own leader levels: the team scaled so its top Pokémon sits at the chapter's ace (`gymTeam`).
+      // Leaders don't get the League XP factor (only League trainers' battles carry it).
+      for (const [id, lv] of (s.team?.length ? STORY.gymTeam(ci, s) : []) as [number, number][]) {
+        const x = koXp(lv, spOf(id), true);
+        xp += x;
+        leaderXp += x;
         foes.push([id, lv, 1]);
       }
       kos += (s.team ?? []).length;
+      leaderKos += (s.team ?? []).length;
       const G = CONFIG.GYM_TRAINERS;
       const gAce = s.ace ?? (ace != null ? ace + (s.aceOffset || 0) : null);
       if (!s.badge || s.champion || c.league || gAce == null) continue;
@@ -778,7 +785,7 @@ function chapterMoney(
       );
   return [
     { trainers: Math.round(trainers), league, gymTrainers, gyms, items },
-    { xp, kos, foes },
+    { xp, kos, foes, leaderXp, leaderKos },
   ] as const;
 }
 
@@ -938,6 +945,7 @@ function huntData(): HuntData {
         wild: Math.round(wildXp),
         trainers: Math.round(tx.xp),
         kos: Math.round((wildKos + tx.kos) * 10) / 10,
+        ...(tx.leaderKos ? { leader: Math.round(tx.leaderXp), leaderKos: tx.leaderKos } : {}),
         foes: [...wildFoes, ...tx.foes],
       },
       routes,

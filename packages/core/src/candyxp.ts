@@ -98,6 +98,9 @@ export interface DayCareHint {
   members: number;
   /** Its family's lowest level below 100. */
   lowest: number;
+  /** The highest rank among those members, and that member's level (its lowest, on a tie). */
+  rank: number;
+  rankLevel: number;
 }
 
 /** Family of a species: everything reachable from its root through evolutions; a form counts as its base species. */
@@ -209,8 +212,17 @@ export function dayCareCandy(game: GameData, save: RawSave): { families: DayCare
     const below = (byFam.get(k) ?? []).filter((m) => m.mon.level < 100);
     if (!below.length) continue;
     seen.add(k);
-    hints.push({ uid: x.mon.uid, id: x.mon.id, members: below.length, lowest: Math.min(...below.map((m) => m.mon.level)) });
+    const top = [...below].sort((a, b) => (b.mon.rank ?? 0) - (a.mon.rank ?? 0) || a.mon.level - b.mon.level)[0].mon;
+    hints.push({
+      uid: x.mon.uid,
+      id: x.mon.id,
+      members: below.length,
+      lowest: Math.min(...below.map((m) => m.mon.level)),
+      rank: top.rank ?? 0,
+      rankLevel: top.level,
+    });
   }
-  hints.sort((a, b) => b.members - a.members || a.lowest - b.lowest);
+  // Ranked members first: their levels cost ×1.5 per rank, so they need the free candies most.
+  hints.sort((a, b) => b.rank - a.rank || b.members - a.members || a.lowest - b.lowest);
   return { families, hints: hints.slice(0, 12), regionXp };
 }
