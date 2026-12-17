@@ -30,7 +30,7 @@ interface NavItem {
 }
 const nav: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '🏠', short: 'Home' },
-  { to: '/ranking', label: 'Overall Ranking', icon: '🏆', short: 'Ranking' },
+  { to: '/ranking', label: 'Ranking', icon: '🏆', short: 'Ranking' },
   { to: '/underground', label: 'Underground', icon: '⛏️', short: 'Underground' },
   { to: '/pokeblock', label: 'Pokéblock Boss', icon: '🥊', short: 'Pokéblock' },
   { to: '/candy', label: 'Candy Factory', icon: '🍬', short: 'Candy' },
