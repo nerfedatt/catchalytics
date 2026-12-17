@@ -355,6 +355,9 @@ export interface ChapterXp {
   trainers: number;
   /** Expected KOs a lap (wild and trainers' Pokémon). */
   kos: number;
+  /** The leaders' share of `trainers` and `kos`: skipped while you're away (the offline catch-up never fights them). */
+  leader?: number;
+  leaderKos?: number;
   /** A sample of the lap's foes for battle sims: [species, level, KOs a lap]. Trainers' species are drawn from their area. */
   foes?: [number, number, number][];
 }
