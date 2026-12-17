@@ -54,13 +54,37 @@ export function legendMatchup(d: GameData, zone: LegendZone, foe: number, tier: 
   return { key: `legend:${foe}@${level}`, label: sp.name, group: 'legend', foes: [sp.types], foeMoves: [...moves] };
 }
 
+const zoneOrder = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
+
 /** Every legend zone's boss as a matchup (Elite level when it has Elite, else its Base fight), by region. No Mega raid bosses. */
 export function legendMatchups(d: GameData): Matchup[] {
-  const reg = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
   return (d.rules.legend?.zones ?? [])
     .filter((z) => !z.mega)
-    .sort((a, b) => reg(a) - reg(b))
+    .sort((a, b) => zoneOrder(a) - zoneOrder(b))
     .flatMap((z) => legendMatchup(d, z, z.id, z.noElite ? 0 : 1) ?? []);
+}
+
+/**
+ * Mega raid bosses as matchups (group `mega`): the Legendary Mega raid's (Tuesdays, Elite engine, rage move included),
+ * then the chapter Mega raids' (`MegaChapters`: the Mega at the roaming level, 100, with its learnset). By type, like
+ * the legend bosses: the raids' HP and damage knobs are shared by every Pokémon, so they don't move the grade.
+ */
+export function megaRaidMatchups(d: GameData): Matchup[] {
+  const legendary = (d.rules.legend?.zones ?? [])
+    .filter((z) => z.mega)
+    .sort((a, b) => zoneOrder(a) - zoneOrder(b))
+    .flatMap((z) => {
+      const m = legendMatchup(d, z, z.id, 1);
+      return m ? [{ ...m, key: `mega:${z.id}`, group: 'mega' as const }] : [];
+    });
+  const chapter = (d.hunt?.megaRaids ?? []).flatMap((r): Matchup[] => {
+    const sp = legendSpecies(d, r.mega);
+    if (!sp) return [];
+    const moves = [...new Set(sp.learn.filter(([lv, k]) => lv <= 100 && (d.moves[k]?.power ?? 0) > 0).map(([, k]) => k))];
+    return [{ key: `mega:${r.mega}`, label: sp.name, group: 'mega', foes: [sp.types], foeMoves: moves, region: r.region }];
+  });
+  const seen = new Set<string>();
+  return [...legendary, ...chapter].filter((m) => !seen.has(m.key) && !!seen.add(m.key));
 }
 
 /** The zone fight's knobs: [hp, power] multipliers (`knobs`, `eliteKnobs`). */

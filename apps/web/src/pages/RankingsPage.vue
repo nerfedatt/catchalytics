@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { familyIndex, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
+import { familyIndex, META_CONTENTS, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
 import CheckBox from '../components/CheckBox.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qList, qNum, qNumList, qStr, useQueryState } from '../composables/queryState.ts';
-import { useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
+import { META_KEY, useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
 import { live, liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
@@ -32,7 +32,12 @@ const { data } = useGameData();
 const { save } = useSave();
 const matchupKey = ref(props.scope === 'general' ? 'overall' : '');
 const shiny = ref(false);
-const { matchups, matchup, rows, bonus } = useRankings(data, matchupKey, shiny);
+const { matchups, matchup, rows, bonus, metaList } = useRankings(data, matchupKey, shiny);
+const isMeta = computed(() => matchupKey.value === META_KEY);
+/** What the Meta tab counts right now: each content and its number of bosses. */
+const metaCounts = computed(() =>
+  META_CONTENTS.map((c) => ({ ...c, n: metaList.value.filter((m) => m.group === c.key).length })).filter((c) => c.n),
+);
 const underOpts = useUndergroundOptions();
 const FLOORS = [50, 80, 100, 110, 150, 200, 250].map((f) => ({ value: f, label: String(f) }));
 /** The wild pool grows with the regions you've finished (the game's `regionDone`). */
@@ -272,7 +277,10 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
           <span class="boss-types"><TypeChip v-for="t in bossTypes" :key="t" :type="t" /></span>
         </template>
         <p class="note muted grow">
-          <template v-if="scope === 'general'"
+          <template v-if="scope === 'general' && isMeta"
+            >This season's endgame: the bosses and biomes the game has now, not every type equally. It moves when new bosses come.</template
+          >
+          <template v-else-if="scope === 'general'"
             >Every type equally: how a Pokémon does against anything. Event pages rank by their own foes.</template
           >
           <template v-else-if="scope === 'candy'"
@@ -292,6 +300,32 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         </button>
       </div>
 
+      <div v-if="scope === 'general'" class="row sub">
+        <button
+          v-for="m in inGroup"
+          :key="m.key"
+          class="chip"
+          :class="{ on: m.key === matchupKey }"
+          :title="m.key === META_KEY ? 'This season\'s bosses and biomes' : 'Every type equally'"
+          @click="matchupKey = m.key"
+        >
+          {{ m.label }}
+        </button>
+      </div>
+      <template v-if="scope === 'general' && isMeta">
+        <p class="note muted">
+          Game v{{ data?.version }}:
+          <template v-for="(c, i) in metaCounts" :key="c.key">{{ i ? ' · ' : '' }}{{ c.n }} {{ c.label }}</template
+          >. Each boss's grade is mapped to 0–200 (200·xᵏ / (xᵏ + 100ᵏ), k = log₂3, as the old PokeCatch Scorer did), so a boss it crushes
+          can't carry it. Bosses are averaged per content, the {{ metaCounts.length }} contents count equally, and the result is mapped back
+          to the usual scale (median 100). Legend bosses at Elite level, Mega raid bosses with their own moves, Underground at the floor
+          below.
+        </p>
+        <div class="row ug">
+          <span class="opt">Underground floor <PixelSelect v-model="floor" :options="FLOORS" /></span>
+          <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
+        </div>
+      </template>
       <div v-if="scope === 'raid' && !fixedKey" class="row sub">
         <button
           v-for="r in REGIONS.filter((x) => data?.rules.raid?.pools[x.key]?.length)"

@@ -10,7 +10,7 @@ import { raidBoss } from './raid.ts';
 import type { GameData, RegionKey, Species, Stats, TypeKey } from './types.ts';
 import { foeFighter, undergroundFoes, type FoeSpec } from './underground.ts';
 
-export type MatchupGroup = 'general' | 'underground' | 'bloc' | 'candy' | 'raid' | 'legend';
+export type MatchupGroup = 'general' | 'underground' | 'bloc' | 'candy' | 'raid' | 'legend' | 'mega';
 
 export interface Matchup {
   key: string;
