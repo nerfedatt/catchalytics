@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-18
+
+**Game:** v0.6.252, build `app.7babe62851`
+
+### Added
+
+- **AFK Farming: the best loop for both money and XP.** A new row under "Money into Big candies, or battle XP?" picks the loop that gives the most in Big candies an hour for your team: battle XP for each member still below Lv100 (buddy ×1.3) plus the loop's money spent on Big. It also lists the best loop for 1 to 6 members levelling, so you know when to switch.
+
 ## [0.6.4] - 2026-12-17
 
 **Game:** v0.6.252, build `app.7babe62851`
