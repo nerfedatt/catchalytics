@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-17
+
+**Game:** v0.6.251, build `app.c76e4027d8`
+
+### Added
+
+- **From extension in every page's header.** With the Catchalytics extension installed, the header of each page (not just the Dashboard) has a From extension button to pull the latest save in one click.
+
 ## [0.6.2] - 2026-12-17
 
 **Game:** v0.6.251, build `app.c76e4027d8`
