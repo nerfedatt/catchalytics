@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.252, build `app.7babe62851`
+
+### Changed
+
+- **AFK Farming: a League is one loop.** The game has a single loop button per League: its Elite Four and Champion chapters play one after another, then start again. The Money and XP tabs now show one row per League (all its chapters) instead of ranking each Elite Four member as if it could be looped alone.
+- **AFK Farming: Away (page closed).** A new toggle on the Money and XP tabs, on by default. While you're away, the game's catch-up skips every leader (gym leaders, Elite Four, Champion) in every chapter, and before a region's League is won its loop restarts the first chapter. Untick it for a page left open, where leaders are fought.
+- **Day Care: shinies to board next put ranked families first.** A family with a high-rank member below Lv100 comes first (a level costs ×1.5 per rank, and a candy gives the same XP whatever the rank), and the chip shows that member's rank and level.
+- **Rare Candy vs Big:** the table also shows Lv70, 75 and 85.
+
+### Fixed
+
+- **Leader XP used the leaders' base levels.** The game scales a leader's team so its top Pokémon sits at the chapter's ace level; the extractor now does the same, so leader XP and the lap sim's leader fights match the game.
+
 ## [0.6.3] - 2026-12-17
 
 **Game:** v0.6.251, build `app.c76e4027d8`
