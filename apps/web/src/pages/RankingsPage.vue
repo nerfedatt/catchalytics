@@ -238,7 +238,6 @@ const moveName = (k: string | null) => (k ? data.value?.moves[k]?.name : null);
 // ---- Detail ----
 const opened = ref<RankRow | null>(null);
 const rowById = computed(() => new Map(rows.value.map((r) => [r.species.id, r])));
-const isOwned = (id: number) => !!rowById.value.get(id)?.mine;
 const openSpecies = (id: number) => {
   const r = rowById.value.get(id);
   if (r) opened.value = r;
@@ -489,7 +488,6 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
     :mine="opened.mine"
     :bonus="bonus"
     :matchup-key="matchupKey"
-    :is-owned="save ? isOwned : undefined"
     :has-prev="openedAt > 0"
     :has-next="openedAt >= 0 && openedAt < list.length - 1"
     @open="openSpecies"

@@ -58,7 +58,6 @@ const openedSpecies = computed(() => (data.value && opened.value ? allSpecies(da
 const openedMon = computed(() =>
   opened.value ? (owned.value?.shiny.get(opened.value) ?? owned.value?.normal.get(opened.value) ?? null) : null,
 );
-const isOwnedShiny = (id: number) => !!owned.value?.shiny.has(id);
 function openSpecies(id: number) {
   opened.value = id;
 }
@@ -268,7 +267,6 @@ const today = computed(() => (todayBoss.value?.id ? valueOf(todayBoss.value.id) 
     :mine="openedMon"
     :bonus="bonus"
     :matchup-key="valueOf(openedSpecies.id) ? `raid:${openedSpecies.id}` : 'overall'"
-    :is-owned="save ? isOwnedShiny : undefined"
     @open="openSpecies"
     @close="opened = null"
   />

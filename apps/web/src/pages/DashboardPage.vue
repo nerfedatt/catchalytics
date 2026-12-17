@@ -55,7 +55,6 @@ const items = computed(() => save.value?.items ?? {});
 
 const opened = ref<{ species: Species; mon: SaveMon | null; shiny: boolean } | null>(null);
 const byIdAll = computed(() => (data.value ? speciesById(data.value) : new Map<number, Species>()));
-const ownedIds = computed(() => new Set(save.value ? allMons(save.value).map((x) => x.mon.id) : []));
 /** A family member from the card, in the card's normal/shiny mode: your copy of that variant if you have one. */
 const openSpecies = (id: number, shiny = false) => {
   const sp = byIdAll.value.get(id);
@@ -202,7 +201,6 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
     :mine="opened.mon"
     :bonus="bonus"
     matchup-key="overall"
-    :is-owned="(id: number) => ownedIds.has(id)"
     @open="openSpecies"
     @close="opened = null"
   />
