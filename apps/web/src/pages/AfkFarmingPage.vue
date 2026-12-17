@@ -198,7 +198,7 @@ const bestXp = computed(
 );
 const bigOf = (xp: number) => xp / (xpf.value?.bigXp ?? 810000);
 /** Rare Candy vs Big candies: one level at (level, rank) in Big candies (the region cancels out). */
-const RC_LEVELS = [80, 90, 95, 99];
+const RC_LEVELS = [70, 75, 80, 85, 90, 95, 99];
 const rcValue = (L: number, r: number) =>
   data.value
     ? xpNext(data.value, L, r) / ((data.value.rules.xp?.candies['exp-candy-big'] ?? 1e6) * (data.value.rules.xp?.candyMult ?? 0.6))
