@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-17
+
 **Game:** v0.6.252, build `app.7babe62851`
 
 ### Changed
