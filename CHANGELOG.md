@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-20
+
+**Game:** v0.6.252, build `app.7babe62851`
+
 ### Fixed
 
 - **Fight sim: two battle rules were missing.** As in the game, a Pokémon (yours or the foe) that can KO even on the lowest damage roll now uses its most accurate move that does, instead of its strongest move or a status move, and an attack never misses twice in a row. Foe damage is rounded like the game's. Underground and Candy Factory estimates and the lap sim use it; for the Underground team checked, results move by about a point.
