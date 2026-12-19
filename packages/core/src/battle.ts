@@ -183,6 +183,8 @@ export interface Member {
   f: Fighter;
   hp: number;
   st?: StatusState;
+  /** Its last attack missed: the next one can't (the game never misses twice in a row, across fights too). */
+  missed?: boolean;
 }
 
 const cutsOf = (data: GameData, att: StatusState, def: StatusState): StatusCuts => {
@@ -198,9 +200,10 @@ const cutsOf = (data: GameData, att: StatusState, def: StatusState): StatusCuts 
 /**
  * One fight against one foe, as the game runs Underground fights, turn by turn with its random rolls (`rand` is our
  * own generator, never the game's): 1v1, the auto-switch sends the living member with the best `Tn`, the next best
- * takes over when it faints. Each round both act, faster first (paralysis ×0.25, random ties): status checks, a status
- * move 30% of the time when one can land, else the best move with accuracy, crits and the 0.85–1 roll; then burn or
- * poison damage. Foe damage × `foeMult` (CONFIG.ENEMY_DAMAGE). After 8 rounds without damage (or 200 rounds) the
+ * takes over when it faints. Each round both act, faster first (paralysis ×0.25, random ties): status checks, then the
+ * most accurate move that KOs even on the lowest roll (`zn`); without one, a status move 30% of the time when one can
+ * land, else the best move. Attacks roll accuracy (never two misses in a row), crits and 0.85–1; then burn or poison
+ * damage. Foe damage × `foeMult` (CONFIG.ENEMY_DAMAGE). After 8 rounds without damage (or 200 rounds) the
  * fight ends without a KO and the run goes on. Mutates the members' HP and statuses.
  * `survived`: the team still stands (the run goes on); `won`: the foe was KO'd or out-lasted. `actions`: moves taken by
  * both sides (the adventure spends one step on each).
@@ -218,6 +221,7 @@ export function simFight(
     m.st.confused = 0;
   }
   const fs: StatusState = cleanStatus();
+  const foeMiss: { missed?: boolean } = {};
   let foeHp = foe.hp;
   const landed = new Map<object, Record<string, number>>(); // resist counters per target, this battle
   const tnCache = new Map<Fighter, number>();
@@ -234,6 +238,21 @@ export function simFight(
     const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
     if (!moveCache.has(k)) moveCache.set(k, battleMove(data, a, d, cuts));
     return moveCache.get(k)!;
+  };
+  // Moves by accuracy then power, with their lowest damage roll: the first that covers the target's HP is the KO move (`zn`).
+  const finishers = new Map<string, { key: string; min: number }[]>();
+  const finisher = (a: Fighter, d: Fighter, cuts: StatusCuts, hp: number) => {
+    const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
+    let list = finishers.get(k);
+    if (!list) {
+      list = movesAt(a.sp, a.level)
+        .map((key) => ({ key, min: hitDamage(data, a, d, key, 0.85, cuts) }))
+        .filter((x) => x.min > 0)
+        .map((x) => (a === foe ? { ...x, min: Math.max(1, Math.round(x.min * foeMult)) } : x))
+        .sort((x, y) => data.moves[y.key].acc - data.moves[x.key].acc || data.moves[y.key].power - data.moves[x.key].power);
+      finishers.set(k, list);
+    }
+    return list.find((x) => x.min >= hp)?.key ?? null;
   };
   const inflict = (target: object, st: StatusState, status: string) => {
     if (status === 'confusion') {
@@ -262,9 +281,11 @@ export function simFight(
     d: Fighter,
     dst: StatusState,
     hurtD: (n: number) => void,
-    dAlive: () => boolean,
+    dHp: () => number,
     isFoe: boolean,
+    miss: { missed?: boolean },
   ) => {
+    const dAlive = () => dHp() > 0;
     let dealt = 0;
     // Before acting (`Gn`).
     let skip = false;
@@ -289,16 +310,19 @@ export function simFight(
       }
     }
     if (!skip && aHp() > 0 && dAlive()) {
-      const sm = statusMoveFor(data, statusMovesAt(a.sp, a.level), d.sp.types, !!dst.status, !!dst.confused);
+      const ko = finisher(a, d, cutsOf(data, ast, dst), dHp());
+      const sm = ko ? null : statusMoveFor(data, statusMovesAt(a.sp, a.level), d.sp.types, !!dst.status, !!dst.confused);
       if (sm && rand() < r.moveChance) {
         if (rand() * 100 < sm.chance * resist(dst, sm.status) && canGet(d.sp.types, dst, sm.status)) inflict(dst, dst, sm.status);
       } else {
-        const key = chooseMove(a, d, cutsOf(data, ast, dst));
+        const key = ko ?? chooseMove(a, d, cutsOf(data, ast, dst));
         const m = key ? data.moves[key] : undefined;
-        if (m && rand() * 100 <= m.acc) {
+        const hit = !!m && (miss.missed || rand() * 100 <= m.acc);
+        if (m) miss.missed = !hit;
+        if (m && hit) {
           const crit = rand() < r.critChance;
           let n = hitDamage(data, a, d, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1), cutsOf(data, ast, dst));
-          if (n > 0 && isFoe) n = Math.max(1, Math.floor(n * foeMult));
+          if (n > 0 && isFoe) n = Math.max(1, Math.round(n * foeMult));
           if (n > 0) {
             hurtD(n);
             dealt += n;
@@ -351,8 +375,9 @@ export function simFight(
         foe,
         fs,
         (n) => (foeHp -= n),
-        () => foeHp > 0,
+        () => foeHp,
         false,
+        me,
       );
     const theirs = () =>
       act(
@@ -363,8 +388,9 @@ export function simFight(
         me.f,
         mst,
         (n) => (me.hp -= n),
-        () => me.hp > 0,
+        () => me.hp,
         true,
+        foeMiss,
       );
     for (const step of meFirst ? [mine, theirs] : [theirs, mine]) {
       if (foeHp <= 0 || me.hp <= 0) break;
