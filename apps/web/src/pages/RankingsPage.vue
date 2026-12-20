@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { familyIndex, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
+import { familyIndex, isLegend, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
 import CheckBox from '../components/CheckBox.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
@@ -35,6 +35,8 @@ const matchupKey = ref(props.scope === 'general' ? 'overall' : '');
 const shiny = ref(false);
 const { matchups, matchup, rows, bonus, metaLoading } = useRankings(data, matchupKey, shiny, props.scope === 'general');
 const isMeta = computed(() => matchupKey.value === META_KEY);
+/** The grades depend on the Underground floor and the regions finished. */
+const usesUnderground = computed(() => isMeta.value || matchup.value?.group === 'underground');
 const generalTabs = [
   { key: 'overall', label: 'Overall', title: 'Every type equally' },
   { key: META_KEY, label: 'Meta', title: "This season's bosses and biomes" },
@@ -100,6 +102,9 @@ const typesAll = ref(false); // false: at least one selected type (the game's ru
 const regions = ref<RegionKey[]>([]);
 const rarities = ref<number[]>([]);
 const show = ref<'all' | 'owned' | 'missing'>('all');
+/** A team holds one Mega, and one legendary in Elite: unticking these leaves the rest of the team's candidates. */
+const withMega = ref(true);
+const withLegend = ref(true);
 type SortKey = 'species' | 'mine' | 'dex' | 'name' | 'rarity' | 'bst' | 'level';
 const sortBy = ref<SortKey>('species');
 const sortDesc = ref(true);
@@ -138,6 +143,8 @@ useQueryState({
   regions: qList(regions),
   rarity: qNumList(rarities),
   show: qEnum(show, 'all', ['all', 'owned', 'missing'] as const),
+  mega: qBool(withMega, true),
+  legend: qBool(withLegend, true),
   sort: qEnum(sortBy, 'species', ['species', 'mine', 'dex', 'name', 'rarity', 'bst', 'level'] as const),
   asc: { ...qBool(sortDesc, true), enc: (v: boolean) => (v ? '0' : '1'), dec: (x: string) => x !== '1' },
   // Floor and regions default to your last choice (kept in localStorage), so they're only in the URL once changed.
@@ -190,6 +197,8 @@ const list = computed(() => {
     }
     if (regions.value.length && !regions.value.includes(s.region)) return false;
     if (rarities.value.length && !rarities.value.includes(s.tier)) return false;
+    if (!withMega.value && s.mega) return false;
+    if (!withLegend.value && isLegend(s)) return false;
     if (show.value === 'owned' && !r.mine) return false;
     if (show.value === 'missing' && r.mine) return false;
     return true;
@@ -302,12 +311,6 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         </button>
       </div>
 
-      <template v-if="scope === 'general' && isMeta">
-        <div class="row ug">
-          <span class="opt">Underground floor <PixelSelect v-model="floor" :options="FLOORS" /></span>
-          <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
-        </div>
-      </template>
       <div v-if="scope === 'raid' && !fixedKey" class="row sub">
         <button
           v-for="r in REGIONS.filter((x) => data?.rules.raid?.pools[x.key]?.length)"
@@ -332,10 +335,6 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
           {{ m.label }}
         </button>
       </div>
-      <div v-if="scope === 'candy'" class="row ug">
-        <span class="opt">Floor <PixelSelect v-model="candyFloor" :options="CANDY_FLOORS" /></span>
-        <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
-      </div>
       <div v-if="scope === 'underground'" class="row sub">
         <button
           v-for="m in inGroup"
@@ -351,19 +350,28 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
           </span>
         </button>
       </div>
-      <template v-if="matchup?.group === 'underground'">
-        <div class="row ug">
-          <span class="note muted">Foe types: <TypeChip v-for="t in matchup.themeTypes" :key="t" :type="t" /></span>
-          <span class="opt">Floor <PixelSelect v-model="floor" :options="FLOORS" /></span>
-          <span class="opt">Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS" /></span>
-        </div>
-        <div class="note muted guards">
-          Guards (half the score, ×2 stats, the floor's higher rank):
-          <span v-for="id in guards" :key="id" class="guard" :title="data?.species.find((s) => s.id === id)?.name"
-            ><img :src="spriteUrl(id)" alt="" />{{ data?.species.find((s) => s.id === id)?.name }}</span
-          >
-        </div>
-      </template>
+      <div class="row ug">
+        <span v-if="matchup?.group === 'underground'" class="note muted"
+          >Foe types: <TypeChip v-for="t in matchup.themeTypes" :key="t" :type="t"
+        /></span>
+        <span v-if="scope === 'candy'" class="opt">Floor <PixelSelect v-model="candyFloor" :options="CANDY_FLOORS" /></span>
+        <span v-else-if="usesUnderground" class="opt"
+          >{{ isMeta ? 'Underground floor' : 'Floor' }} <PixelSelect v-model="floor" :options="FLOORS"
+        /></span>
+        <span v-if="scope === 'candy' || usesUnderground" class="opt"
+          >Regions finished up to <PixelSelect v-model="dexMax" :options="DEX_BOUNDS"
+        /></span>
+        <CheckBox v-model="withMega" class="opt" title="Megas and Primals: a team holds one">Include Mega</CheckBox>
+        <CheckBox v-model="withLegend" class="opt" title="Legendaries and mythicals, their Megas too: an Elite team holds one"
+          >Include Legendary</CheckBox
+        >
+      </div>
+      <div v-if="matchup?.group === 'underground'" class="note muted guards">
+        Guards (half the score, ×2 stats, the floor's higher rank):
+        <span v-for="id in guards" :key="id" class="guard" :title="data?.species.find((s) => s.id === id)?.name"
+          ><img :src="spriteUrl(id)" alt="" />{{ data?.species.find((s) => s.id === id)?.name }}</span
+        >
+      </div>
       <p v-else-if="matchup?.group === 'bloc'" class="note muted">
         The boss attacks with its real moves:
         <span v-for="k in matchup.foeMoves" :key="k">

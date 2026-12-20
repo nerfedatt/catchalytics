@@ -18,6 +18,7 @@ import {
   type SaveMon,
   type Species,
 } from '@pokecatch/core';
+import CheckBox from '../components/CheckBox.vue';
 import PageTabs from '../components/PageTabs.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
@@ -25,7 +26,7 @@ import PixelSelect from '../components/PixelSelect.vue';
 import TeamGrid, { type TeamChip } from '../components/TeamGrid.vue';
 import WorldBossPanel from '../components/WorldBossPanel.vue';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
+import { qBool, qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
 import { speciesGrades, useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { simulate, useCandidates, type OwnedMon } from '../composables/sim.ts';
@@ -50,6 +51,9 @@ const formPick = ref(0);
 /** '' = no weather; only used where the arena follows the live weather. */
 const weatherPick = ref('');
 const timePick = ref<'auto' | 'day' | 'night'>('auto');
+/** Our picks: with Megas and legendaries, or only the rest of the team's candidates (a team holds one of each). */
+const picksMega = ref(true);
+const picksLegend = ref(true);
 useQueryState({
   tab: qEnum(tab, 'bosses', TABS),
   zone: qNum(zoneId, 0),
@@ -57,6 +61,8 @@ useQueryState({
   form: qNum(formPick, 0),
   weather: qStr(weatherPick, ''),
   time: qEnum(timePick, 'auto', ['auto', 'day', 'night'] as const),
+  mega: qBool(picksMega, true),
+  legend: qBool(picksLegend, true),
 });
 
 // ---- Your progress per zone ----
@@ -364,14 +370,18 @@ const picks = computed(() => {
     z = zone.value;
   const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
   if (!d || !mu) return [];
-  const names = new Map(allSpecies(d).map((s) => [s.id, s.name]));
+  const dex = new Map(allSpecies(d).map((s) => [s.id, s]));
   return [...speciesGrades(d, mu, 0)]
-    .filter(([id]) => !picksOwned.value || ownedIds.value.has(id))
+    .filter(([id]) => {
+      const sp = dex.get(id);
+      if (picksOwned.value && !ownedIds.value.has(id)) return false;
+      return (picksMega.value || !sp?.mega) && (picksLegend.value || !sp || !isLegend(sp));
+    })
     .sort((a, b) => b[1].grade - a[1].grade)
     .slice(0, PICKS)
     .map(([id, g]) => ({
       id,
-      name: names.get(id) ?? nameOf(id),
+      name: dex.get(id)?.name ?? nameOf(id),
       grade: Math.round(g.grade),
       move: moveName(g.bestMove ?? ''),
       owned: ownedIds.value.has(id),
@@ -433,7 +443,7 @@ const megaNote = computed(() => {
       <WorldBossPanel @open="openUid" />
     </template>
     <template v-else>
-      <div class="opts pickers">
+      <div class="opts pickers" :class="{ three: formOptions.length }">
         <PixelSelect
           class="boss-pick"
           :model-value="zoneId"
@@ -444,6 +454,14 @@ const megaNote = computed(() => {
           @update:model-value="changeZone"
         />
         <PixelSelect
+          v-if="formOptions.length"
+          v-model="formPick"
+          class="form-pick"
+          :options="[{ value: 0, label: 'This week’s (pick)' }, ...formOptions]"
+          big
+          aria-label="Form"
+        />
+        <PixelSelect
           v-if="tierOptions.length > 1"
           class="tier-pick"
           :model-value="tier"
@@ -452,15 +470,6 @@ const megaNote = computed(() => {
           big
           aria-label="Tier"
           @update:model-value="(t: number) => (tierPick = t)"
-        />
-      </div>
-      <div v-if="formOptions.length" class="opts">
-        <PixelSelect
-          v-model="formPick"
-          class="form-pick"
-          :options="[{ value: 0, label: 'This week’s (pick)' }, ...formOptions]"
-          big
-          aria-label="Form"
         />
       </div>
       <p v-if="megaNote" class="muted note how">{{ megaNote }}</p>
@@ -583,13 +592,17 @@ const megaNote = computed(() => {
           </div>
         </div>
         <div>
-          <h4>
-            Our picks <small class="muted">(ranking grade vs this boss)</small>
+          <h4>Our picks <small class="muted">(ranking grade vs this boss)</small></h4>
+          <div class="pick-opts">
             <span v-if="save" class="seg mini"
               ><button class="btn" :class="{ on: !picksOwned }" @click="picksOwned = false">All</button
               ><button class="btn" :class="{ on: picksOwned }" @click="picksOwned = true">Owned</button></span
             >
-          </h4>
+            <CheckBox v-model="picksMega" title="Megas and Primals: a team holds one">Include Mega</CheckBox>
+            <CheckBox v-model="picksLegend" title="Legendaries and mythicals, their Megas too: an Elite team holds one"
+              >Include Legendary</CheckBox
+            >
+          </div>
           <div class="tips">
             <button
               v-for="p in picks"
@@ -650,7 +663,20 @@ const megaNote = computed(() => {
   min-width: 120px;
 }
 .form-pick {
-  flex: 0 1 220px;
+  flex: 0 1 260px;
+}
+/* With a form picker too, a phone has no room for one line: the boss takes the first. */
+@media (max-width: 640px) {
+  .pickers.three {
+    flex-wrap: wrap;
+  }
+  .three .boss-pick {
+    flex-basis: 100%;
+  }
+  .three .form-pick {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }
 .how {
   margin: 10px 0;
@@ -663,9 +689,14 @@ const megaNote = computed(() => {
 .grade {
   color: var(--muted);
 }
-.seg.mini {
-  margin-left: 8px;
-  vertical-align: middle;
+.pick-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 .seg.mini .btn {
   padding: 2px 8px;
