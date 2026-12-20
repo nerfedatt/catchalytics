@@ -204,8 +204,11 @@ const species = POKEDEX.map((p) => toSpecies(p, LEARN));
 const formsSrc = literalAfter(src, 'a.FORMS=function()');
 const SPECIALS: Loose[] = (() => {
   try {
-    return evalLoose(literalAfter(src, 'a.SPECIALS=function(){const t=')) as Loose[];
+    // The variable's minified name changes from build to build.
+    const marker = /a\.SPECIALS=function\(\)\{const [\w$]+=/.exec(src)?.[0] ?? 'a.SPECIALS=';
+    return evalLoose(literalAfter(src, marker)) as Loose[];
   } catch {
+    console.warn('SPECIALS not read: event Pokémon fall back to their base name.');
     return [];
   }
 })();
