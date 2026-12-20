@@ -3,6 +3,8 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import {
   allSpecies,
   CHROMA_TIER,
+  chromaRun,
+  eliteForm,
   fixedWeather,
   isLegend,
   legendKnobs,
@@ -11,6 +13,7 @@ import {
   REGIONS,
   teamApart,
   teamKey,
+  towerWeek,
   type LegendEstimate,
   type LegendRole,
   type LegendTier,
@@ -46,7 +49,7 @@ const tab = ref<(typeof TABS)[number]>('bosses');
 const zoneId = ref(0);
 /** -1: your next tier. */
 const tierPick = ref(-1);
-/** 0: the zone's own boss (or this week's form, unknown to us). */
+/** 0: the zone's own boss, or this week's form. */
 const formPick = ref(0);
 /** '' = no weather; only used where the arena follows the live weather. */
 const weatherPick = ref('');
@@ -71,10 +74,13 @@ const elite = computed(() => save.value?.elite ?? {});
 const caught = (id: number) => !!save.value?.dex?.[id]?.caught;
 /** Best Elite tier beaten since the v0.6 rework (older wins don't count). */
 const best = (id: number) => elite.value[id]?.r?.t ?? 0;
-const chromaStage = (id: number) => {
-  const cx = elite.value[id]?.cx;
-  return cx?.caught ? 'caught' : cx?.won ? 'won' : null;
+const chromaStage = (z: LegendZone, form: number) => {
+  const run = chromaRun(save.value, z, form);
+  return run?.caught ? 'caught' : run?.won ? 'won' : null;
 };
+/** The ✦ state in the boss list: how many forms' shinies you have when each has its own (Deoxys). */
+const chromaLabel = (z: LegendZone) =>
+  z.forms ? `${z.forms.filter((f) => chromaStage(z, f) === 'caught').length}/${z.forms.length}` : (chromaStage(z, z.id) ?? 'open');
 /** A Mega raid boss is caught once its capture step is done (`MegaRaid.capDone`), not when its dex entry is. */
 const megaCaught = (id: number) => {
   const e = elite.value[id];
@@ -106,7 +112,7 @@ const zoneOptions = computed<PixelOption<number>[]>(() =>
         : !zoneCaught(z) && !z.roam
           ? ' · to catch'
           : t === CHROMA_TIER
-            ? ` · ✦ ${chromaStage(z.id) ?? 'open'}`
+            ? ` · ✦ ${chromaLabel(z)}`
             : ` · Elite ${roman(best(z.id)) || '–'}/V`;
       return {
         value: z.id,
@@ -177,7 +183,7 @@ const tiers = computed(() => {
         state: t <= b ? 'done' : t === b + 1 && got ? 'next' : 'later',
         title: t <= b ? 'Beaten since the v0.6 rework' : t === b + 1 ? 'Your next tier' : 'Beat the tiers before it first',
       });
-    const cx = chromaStage(z.id);
+    const cx = chromaStage(z, foe.value);
     out.push({
       t: CHROMA_TIER,
       label: 'Elite ✦',
@@ -195,11 +201,29 @@ const tierOptions = computed<PixelOption<number>[]>(() =>
 const foe = computed(() => {
   const z = zone.value;
   if (!z) return 0;
-  return z.forms?.includes(formPick.value) ? formPick.value : z.id;
+  return z.forms?.includes(formPick.value) ? formPick.value : (weekForm.value ?? z.id);
 });
-const formOptions = computed<PixelOption<number>[]>(() =>
-  (zone.value?.forms ?? []).map((id) => ({ value: id, label: nameOf(id), img: spriteUrl(id) })),
-);
+/**
+ * The form a rotating zone (Deoxys) runs this week: the Elite rotation once every form is caught, else the one the game
+ * picked when you opened the zone (undefined until then).
+ */
+const weekForm = computed(() => {
+  const z = zone.value;
+  if (!z?.forms) return undefined;
+  if (z.forms.every(caught)) return eliteForm(z);
+  const pick = (save.value as { aurora?: { id?: number; week?: string } } | null)?.aurora;
+  return pick?.week === towerWeek() ? pick.id : undefined;
+});
+const formOptions = computed<PixelOption<number>[]>(() => {
+  const z = zone.value;
+  if (!z?.forms) return [];
+  const label = (id: number) => `${nameOf(id)}${chromaStage(z, id) === 'caught' ? ' ✦' : ''}`;
+  const week = weekForm.value;
+  return [
+    week ? { value: 0, label: `This week: ${label(week)}`, img: spriteUrl(week) } : { value: 0, label: 'This week’s (pick)' },
+    ...z.forms.map((id) => ({ value: id, label: label(id), img: spriteUrl(id) })),
+  ];
+});
 const bossSp = computed(() => (data.value ? legendSpecies(data.value, foe.value) : undefined));
 const knobs = computed(() => (data.value && zone.value ? legendKnobs(data.value, zone.value, foe.value, simTier.value) : null));
 const fixed = computed(() => (zone.value ? fixedWeather(zone.value) : null));
@@ -229,7 +253,11 @@ const reward = computed(() => {
   if (!z || !sp || !L.value) return null;
   const ball = `${Math.round(L.value.ELITE.CHROMA_CATCH * 100)}% per Ball`;
   if (!t) return z.mega ? { text: `Catch ${sp.name}: ${ball}, one Ball per win`, icon: '' } : null;
-  if (t === CHROMA_TIER) return { text: `Catch the shiny: ${ball}, one per legend`, icon: '' };
+  if (t === CHROMA_TIER)
+    return {
+      text: `Catch the shiny: ${ball}, one per ${z.forms ? 'form' : 'legend'}${chromaStage(z, foe.value) === 'caught' ? ' (already caught)' : ''}`,
+      icon: '',
+    };
   const kind = (z.mega ? L.value.MEGA_RAID?.REWARDS : L.value.ELITE.REWARDS)?.[t] ?? '';
   const paid = !!elite.value[z.id]?.got?.[t];
   if (kind === 'gem') {
@@ -453,14 +481,7 @@ const megaNote = computed(() => {
           aria-label="Boss"
           @update:model-value="changeZone"
         />
-        <PixelSelect
-          v-if="formOptions.length"
-          v-model="formPick"
-          class="form-pick"
-          :options="[{ value: 0, label: 'This week’s (pick)' }, ...formOptions]"
-          big
-          aria-label="Form"
-        />
+        <PixelSelect v-if="formOptions.length" v-model="formPick" class="form-pick" :options="formOptions" big aria-label="Form" />
         <PixelSelect
           v-if="tierOptions.length > 1"
           class="tier-pick"
@@ -663,7 +684,7 @@ const megaNote = computed(() => {
   min-width: 120px;
 }
 .form-pick {
-  flex: 0 1 260px;
+  flex: 0 1 340px;
 }
 /* With a form picker too, a phone has no room for one line: the boss takes the first. */
 @media (max-width: 640px) {
