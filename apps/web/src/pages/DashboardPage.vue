@@ -360,19 +360,21 @@ code {
 .done .state {
   color: var(--green);
 }
+/* The rows share the panel's columns, so the bars and figures line up whatever the text's width. */
 .dex {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 76px minmax(60px, 1fr) auto auto;
   gap: 10px;
 }
 .dexrow {
   display: grid;
-  grid-template-columns: 76px minmax(60px, 1fr) auto auto;
-  gap: 10px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
 }
 .num {
   text-align: right;
+  white-space: nowrap;
   font-size: var(--fs-sm);
 }
 .strong {
@@ -393,6 +395,7 @@ code {
 }
 .mini b {
   font-weight: 400;
+  text-align: center;
 }
 .mini img {
   width: 72px;

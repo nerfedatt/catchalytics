@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-20
+
+**Game:** v0.6.29, build `app.3e8639af06`
+
+### Fixed
+
+- **Dashboard:** the Pokédex panel's bars, counts and shiny figures line up across regions, and a long name in "Your strongest" stays centred when it wraps.
+
 ## [0.6.8] - 2026-12-20
 
 **Game:** v0.6.29, build `app.3e8639af06`
