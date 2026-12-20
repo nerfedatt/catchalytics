@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Include Mega and Include Legendary** checkboxes on every ranking (Overall, Meta, Underground, Pokéblock, Candy Factory, raids) and on the Legendary Bosses page's "Our picks". Both are on by default. A team holds one Mega, and an Elite team one legendary, so untick them to see who fills the other slots.
+
+### Changed
+
+- **Legendary Bosses:** Deoxys's form picker sits on the first line, between the boss and the tier.
+
 ## [0.6.6] - 2026-12-20
 
 **Game:** v0.6.252, build `app.7babe62851`
