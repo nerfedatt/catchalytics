@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deoxys: each form's shiny counts.** The game keeps one Elite ✦ per Deoxys form, which the tool didn't read, so a caught shiny still showed as open. The Legendary Bosses page now shows how many of the 4 you have and marks each caught form, and the Dashboard's weekly row ticks once this week's form is caught as a shiny.
+- **Pika'Squette and Pikachu Illustrator** have their names back: since the game's latest update both showed as "Pikachu".
+
+### Changed
+
+- **Legendary Bosses:** "This week" in the Deoxys form list names the week's form and simulates it, instead of the base form.
+
 ## [0.6.7] - 2026-12-20
 
 **Game:** v0.6.252, build `app.7babe62851`

@@ -15,6 +15,13 @@ export interface SaveMon {
   taste?: { h: StatKey; up?: Partial<Record<StatKey, number>> };
 }
 
+/** An Elite ✦ run: the shiny boss `won` and `caught` (times), and the Balls thrown. */
+export interface ChromaRun {
+  won?: number;
+  caught?: number;
+  tries?: number;
+}
+
 /** The subset of the save we read. Anything else is ignored. */
 export interface RawSave {
   money?: number;
@@ -55,8 +62,9 @@ export interface RawSave {
   };
   /**
    * Elite progress per legend zone. `r.t` is the best tier beaten since the v0.6 rework (`t`, `team` are older),
-   * `got` the reward paid per tier, `cx` the Elite ✦ stage (`won`: shiny boss beaten, `caught`), `mc` a Mega raid
-   * boss's capture step (v0.6.245; `got[1] === 'capture'` before it).
+   * `got` the reward paid per tier, `cx` the Elite ✦ stage (`won`: shiny boss beaten, `caught`), `cxf` the same per
+   * form for a zone with rotating forms (Deoxys, which has no `cx`: read both with `chromaRun`), `mc` a Mega raid boss's
+   * capture step (v0.6.245; `got[1] === 'capture'` before it).
    */
   elite?: Record<
     string,
@@ -64,7 +72,8 @@ export interface RawSave {
       t?: number;
       r?: { t: number; ats?: Record<string, number> };
       got?: Record<string, string>;
-      cx?: { won?: number; caught?: number; tries?: number };
+      cx?: ChromaRun;
+      cxf?: Record<string, ChromaRun>;
       mc?: { caught?: number; tries?: number };
     }
   >;
