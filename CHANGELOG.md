@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-20
+
+**Game:** v0.6.29, build `app.3e8639af06`
+
 ### Fixed
 
 - **Deoxys: each form's shiny counts.** The game keeps one Elite ✦ per Deoxys form, which the tool didn't read, so a caught shiny still showed as open. The Legendary Bosses page now shows how many of the 4 you have and marks each caught form, and the Dashboard's weekly row ticks once this week's form is caught as a shiny.
