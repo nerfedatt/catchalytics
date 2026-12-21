@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-21
+
+**Game:** v0.6.29, build `app.3e8639af06`
+
 ### Added
 
 - **Candy Factory: why each Pokémon is picked**, as on the Legendary Bosses page. Chips on each card explain the pick; hover one for details.
