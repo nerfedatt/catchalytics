@@ -4,15 +4,17 @@ import { BLOC_TASTES, blocLoot, blocSteps, eventExtraRegions, eventRunsToday, ty
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
-import { simulate, useCandidates } from '../composables/sim.ts';
+import { simulate, useCandidates, usePoolOptions } from '../composables/sim.ts';
 import { roman, type PixelOption } from '../ui.ts';
 import type { SimResponse } from '../workers/simTypes.ts';
 import PixelSelect from './PixelSelect.vue';
+import PoolOptions from './PoolOptions.vue';
 import TeamGrid from './TeamGrid.vue';
 
 const { data } = useGameData();
 const { save } = useSave();
-const { free, byUid } = useCandidates(data, 50);
+const { free, byUid, freeByUid } = useCandidates(data, 50);
+const pool = usePoolOptions();
 
 const last = computed(() => save.value?.bloc?.last ?? null);
 /** Today's boss and taste as the game shows them, read by the extension. */
@@ -61,7 +63,7 @@ async function run() {
     busy.value = false;
   }
 }
-watch([boss, taste, () => free.value.length], run, { immediate: true });
+watch([boss, taste, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp], run, { immediate: true });
 
 const stepName = (i: number) => {
   const st = data.value ? blocSteps(data.value, taste.value)[i] : null;
@@ -87,6 +89,7 @@ const suggested = computed(() => {
       sp: x!.sp,
       line: `${Math.round((100 * r.estimate.dmgBy[i]) / total)}% dmg · up ${Math.round(r.estimate.upFor[i])}s`,
       tag: inCurrent.has(x!.mon.uid) ? undefined : 'New',
+      potential: freeByUid.value.get(x!.mon.uid)?.potential,
     }));
 });
 const currentCards = computed(() => current.value.map((x) => ({ mon: x!.mon, sp: x!.sp })));
@@ -110,6 +113,7 @@ const perDay = computed(() => 1 + extra.value.length);
       >Boss<small v-if="fromGame?.id === boss" class="muted"> · today's, from the game</small>
       <PixelSelect v-model="boss" :options="bossOptions" searchable big
     /></span>
+    <PoolOptions />
     <span class="opt"
       >Taste of the day
       <span class="seg">
@@ -119,7 +123,7 @@ const perDay = computed(() => 1 + extra.value.length);
   </div>
   <p class="muted note">
     The game's own fight, ported (BlocBoss.plan): 10 Pokémon hit on their own clocks for 150 s, the boss strikes back every 5 s. Simulated
-    with our own random numbers. Pokémon in the Underground, Day Care or a trade can't join.
+    with our own random numbers. Pokémon in the Underground, Day Care or a trade can't join (tick Include busy to plan with them anyway).
     <template v-if="perDay > 1"
       >{{ perDay }} fights a day (one more for the {{ extra.join(', ') }} League), each paying its Pokéblocks in full.</template
     >

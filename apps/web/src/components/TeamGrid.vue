@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { SaveMon, Species } from '@pokecatch/core';
 import { spriteUrl } from '../composables/gameData.ts';
+import { useSave } from '../composables/save.ts';
 import { roman } from '../ui.ts';
+import PlaceIcon from './PlaceIcon.vue';
 
 /** A short reason on a card; the tip shows on hover. */
 export interface TeamChip {
@@ -10,13 +12,18 @@ export interface TeamChip {
   tone: 'good' | 'warn' | 'info';
 }
 
-/** A team as cards, at least a sixth of the row each: sprite, name, rank, level, an optional line and reason chips. */
+/**
+ * A team as cards, at least a sixth of the row each: sprite, name, rank, level, an optional line and reason chips. A
+ * Pokémon out of the PC (Day Care, Underground) gets the game's icon for where it is; `potential` marks one weighed at Lv100.
+ */
 defineProps<{
-  members: { mon: SaveMon; sp: Species; line?: string; tag?: string; dim?: boolean; chips?: TeamChip[] }[];
+  members: { mon: SaveMon; sp: Species; line?: string; tag?: string; dim?: boolean; chips?: TeamChip[]; potential?: boolean }[];
   /** Cards open the Pokémon's detail (emits `open` with its save uid). */
   clickable?: boolean;
 }>();
 const emit = defineEmits<{ open: [uid: string] }>();
+const { places } = useSave();
+const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
 </script>
 
 <template>
@@ -25,7 +32,7 @@ const emit = defineEmits<{ open: [uid: string] }>();
       v-for="m in members"
       :key="m.mon.uid"
       class="tmon"
-      :class="{ dim: m.dim, click: clickable }"
+      :class="{ dim: m.dim, click: clickable, busy: placeOf(m.mon.uid) !== 'pc' }"
       :role="clickable ? 'button' : undefined"
       :tabindex="clickable ? 0 : undefined"
       @click="clickable && emit('open', m.mon.uid)"
@@ -33,9 +40,13 @@ const emit = defineEmits<{ open: [uid: string] }>();
     >
       <span v-if="m.mon.rank" class="rank">{{ roman(m.mon.rank) }}</span>
       <span v-if="m.tag" class="tag">{{ m.tag }}</span>
+      <PlaceIcon v-if="placeOf(m.mon.uid) !== 'pc'" class="where" :where="placeOf(m.mon.uid)" />
       <img :src="spriteUrl(m.mon.id, !!m.mon.shiny)" :alt="m.sp.name" loading="lazy" />
       <b><span v-if="m.mon.shiny" class="gold">✦</span> {{ m.sp.name }}</b>
-      <small class="muted">Lv. {{ m.mon.level }}</small>
+      <small class="muted"
+        >Lv. {{ m.mon.level
+        }}<span v-if="m.potential && m.mon.level < 100" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
+      >
       <small v-if="m.line" class="line">{{ m.line }}</small>
       <span v-if="m.chips?.length" class="chips">
         <span v-for="c in m.chips" :key="c.label" class="chip" :class="c.tone" :title="c.tip">{{ c.label }}</span>
@@ -69,6 +80,17 @@ const emit = defineEmits<{ open: [uid: string] }>();
 .tmon.click:hover,
 .tmon.click:focus-visible {
   border-color: var(--line-hover);
+}
+.tmon.busy {
+  border-style: dashed;
+}
+.where {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+}
+.up {
+  color: var(--green);
 }
 .tmon.dim {
   opacity: 0.55;

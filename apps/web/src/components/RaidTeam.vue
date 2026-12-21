@@ -6,6 +6,8 @@ import { scaleFor, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates } from '../composables/sim.ts';
 import { gradeColor } from '../ui.ts';
+import PlaceIcon from './PlaceIcon.vue';
+import PoolOptions from './PoolOptions.vue';
 import TeamGrid from './TeamGrid.vue';
 
 /** The boss picked on the page (today's when the game has tied you to it). */
@@ -36,7 +38,7 @@ const ranked = computed(() => {
 const top = computed(() =>
   ranked.value
     .slice(0, data.value?.rules.raid?.MINE ?? 2)
-    .map((x) => ({ mon: x.mon, sp: x.sp, line: `${letter(x.grade)} ${Math.round(x.grade)}` })),
+    .map((x) => ({ mon: x.mon, sp: x.sp, line: `${letter(x.grade)} ${Math.round(x.grade)}`, potential: x.potential })),
 );
 const moveName = (k: string | null) => (k ? (data.value?.moves[k]?.name ?? k) : '–');
 const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
@@ -54,6 +56,7 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
   </p>
   <p v-if="!save" class="muted">Load your save to get a team.</p>
   <template v-else-if="mu">
+    <div class="opts"><PoolOptions /></div>
     <h4>Suggested for {{ mu.label }}</h4>
     <TeamGrid :members="top" />
     <h4>Your best against it</h4>
@@ -63,9 +66,12 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
         <span class="who"
           ><img :src="spriteUrl(x.mon.id, !!x.mon.shiny)" alt="" /><span
             ><span v-if="x.mon.shiny" class="gold">✦</span>{{ x.sp.name }}
-            <small class="muted">Lv{{ x.mon.level }}{{ x.mon.rank ? ` R${x.mon.rank}` : '' }}</small></span
-          ></span
-        >
+            <small class="muted"
+              >Lv{{ x.mon.level }}{{ x.mon.rank ? ` R${x.mon.rank}` : ''
+              }}<span v-if="x.potential" class="up" title="Weighed at Lv100"> ⇡100</span></small
+            >
+            <PlaceIcon v-if="x.where !== 'pc'" :where="x.where" /></span
+        ></span>
         <span :style="{ color: gradeColor(letter(x.grade)) }">{{ letter(x.grade) }} {{ Math.round(x.grade) }}</span>
         <span>{{ moveName(x.move) }}</span>
         <span>{{ rounds(x.kill) }}</span>
@@ -82,6 +88,9 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
 <style scoped>
 .risk {
   color: var(--red);
+}
+.up {
+  color: var(--green);
 }
 .opts {
   display: flex;

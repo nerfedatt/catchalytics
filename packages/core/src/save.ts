@@ -143,6 +143,28 @@ export function allMons(s: RawSave): { mon: SaveMon; where: MonPlace }[] {
   ];
 }
 
+/** Where a Pokémon sits while it's busy: everywhere but the PC. A trade offer can't join a team. */
+export const BUSY_PLACES: readonly MonPlace[] = ['daycare', 'underground'];
+
+/**
+ * The copies worth weighing once levelling counts: in each group (`keyOf`, e.g. species with shinies apart), a copy is
+ * dropped when another one matches or beats it on rank, level and shininess (ties keep one). Tastes are ignored.
+ */
+export function undominated<T>(items: T[], monOf: (x: T) => SaveMon, keyOf: (x: T) => string | number): T[] {
+  const groups = new Map<string | number, SaveMon[]>();
+  for (const x of items) {
+    const k = keyOf(x);
+    const g = groups.get(k);
+    if (g) g.push(monOf(x));
+    else groups.set(k, [monOf(x)]);
+  }
+  const covers = (a: SaveMon, b: SaveMon) => (a.rank ?? 0) >= (b.rank ?? 0) && a.level >= b.level && (!!a.shiny || !b.shiny);
+  return items.filter((x) => {
+    const m = monOf(x);
+    return !groups.get(keyOf(x))!.some((o) => o !== m && covers(o, m) && (!covers(m, o) || o.uid < m.uid));
+  });
+}
+
 /** `keyOf` picks the id each Pokémon is filed under: `listedIdOf(data)` keeps Megas and real forms apart. */
 export function ownedSpecies(s: RawSave, keyOf: (id: number) => number = baseSpeciesId): Owned {
   const normal = new Map<number, SaveMon>(),

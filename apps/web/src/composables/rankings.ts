@@ -1,6 +1,9 @@
 import { computed, ref, watch, type Ref } from 'vue';
 import {
+  allMons,
+  listedIdOf,
   listedSpecies,
+  undominated,
   gradeScale,
   legendMatchups,
   letter,
@@ -28,10 +31,16 @@ export interface RankRow {
   grade: number;
   letter: string;
   bestMove: string | null;
-  /** Your best copy in this mode (normal or shiny), if owned. */
+  /** Your copy in this mode (normal or shiny) that grades best as it is now, if owned. */
   mine: SaveMon | null;
   /** Grade of your copy: its level, rank, shiny bonus and taste. */
   myGrade: number | null;
+  /**
+   * Your best copy's grade once levelled to 100 (same rank, shiny and taste), when that beats `myGrade`. Fights weigh
+   * levels (×1.06 per level of gap on damage dealt and taken), so a ranked copy below Lv100 grades far under its stats.
+   */
+  potential: number | null;
+  potentialMon: SaveMon | null;
 }
 
 const scaleCache = new Map<string, (raw: number) => number>();
@@ -84,7 +93,7 @@ export const useUndergroundOptions = () => underOpts;
  * (composables/meta.ts): `metaLoading` while they're computed. `prefetchMeta` starts them before the tab is opened.
  */
 export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>, shiny: Ref<boolean>, prefetchMeta = false) {
-  const { owned } = useSave();
+  const { save } = useSave();
   const all = computed(() => {
     if (!data.value) return [];
     const [overall, ...rest] = matchups(data.value, underOpts.value);
@@ -92,17 +101,57 @@ export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>,
   });
   const matchup = computed(() => all.value.find((m) => m.key === matchupKey.value) ?? all.value[0]);
   const bonus = useShinyBonus(data);
-  const mineMap = computed(() => (shiny.value ? owned.value?.shiny : owned.value?.normal));
+  /** Your copies in this mode by listed id: those no other copy matches on rank and level (the rest can't grade higher). */
+  const copiesOf = computed(() => {
+    const d = data.value,
+      s = save.value;
+    const out = new Map<number, SaveMon[]>();
+    if (!d || !s) return out;
+    const keyOf = listedIdOf(d);
+    const mons = allMons(s)
+      .map((x) => x.mon)
+      .filter((m) => !!m.shiny === shiny.value);
+    for (const m of undominated(
+      mons,
+      (x) => x,
+      (x) => keyOf(x.id),
+    )) {
+      const k = keyOf(m.id);
+      out.set(k, [...(out.get(k) ?? []), m]);
+    }
+    return out;
+  });
+  /** Contexts to grade per copy: as it is, and at Lv100 when below it. */
+  const at100 = (c: StatContext): StatContext => ({ ...c, level: 100 });
+  /** Best copy now, and the best grade one could reach at Lv100 when that's higher. */
+  const pickCopies = (list: SaveMon[], b: NonNullable<typeof bonus.value>, gradeOf: (ctx: StatContext) => number | null) => {
+    let mine: SaveMon | null = null,
+      myGrade: number | null = null,
+      potential: number | null = null,
+      potentialMon: SaveMon | null = null;
+    for (const m of list) {
+      const ctx = statContextOf(m, b);
+      const g = gradeOf(ctx);
+      if (g != null && (myGrade == null || g > myGrade)) [mine, myGrade] = [m, g];
+      const p = m.level < 100 ? gradeOf(at100(ctx)) : null;
+      if (p != null && (potential == null || p > potential)) [potentialMon, potential] = [m, p];
+    }
+    if (!mine) mine = list[0] ?? null;
+    if (potential != null && myGrade != null && potential < myGrade + 0.5) [potential, potentialMon] = [null, null];
+    return { mine, myGrade, potential, potentialMon };
+  };
 
   const meta = computed(() => {
     const d = data.value;
     if (!d || (matchupKey.value !== META_KEY && !prefetchMeta)) return null;
     const b = bonus.value;
     const copies = b
-      ? listedSpecies(d).flatMap((s) => {
-          const mon = mineMap.value?.get(s.id);
-          return mon ? [{ id: s.id, ctx: statContextOf(mon, b) }] : [];
-        })
+      ? listedSpecies(d).flatMap((s) =>
+          (copiesOf.value.get(s.id) ?? []).flatMap((mon) => {
+            const ctx = statContextOf(mon, b);
+            return [{ id: s.id, ctx }, ...(mon.level < 100 ? [{ id: s.id, ctx: at100(ctx) }] : [])];
+          }),
+        )
       : [];
     return metaGrades(d, underOpts.value, shiny.value ? GENERIC_SHINY_BONUS : 0, copies);
   });
@@ -120,18 +169,22 @@ export function useRankings(data: Ref<GameData | null>, matchupKey: Ref<string>,
       return listedSpecies(d).flatMap((s) => {
         const base = byId.get(s.id);
         if (!base) return [];
-        const mine = mineMap.value?.get(s.id) ?? null;
-        const myGrade = mine && b ? m.copy(s.id, statContextOf(mine, b)) : null;
-        return [{ species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.move, mine, myGrade }];
+        const list = copiesOf.value.get(s.id) ?? [];
+        const own = b
+          ? pickCopies(list, b, (ctx) => m.copy(s.id, ctx))
+          : { mine: list[0] ?? null, myGrade: null, potential: null, potentialMon: null };
+        return [{ species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.move, ...own }];
       });
     }
     const generic = speciesGrades(d, mu, shiny.value ? GENERIC_SHINY_BONUS : 0);
     const scale = scaleFor(d, mu);
     return listedSpecies(d).map((s) => {
       const base = generic.get(s.id)!;
-      const mine = mineMap.value?.get(s.id) ?? null;
-      const myGrade = mine && b ? scale(scoreIn(d, s, mu, statContextOf(mine, b)).score) : null;
-      return { species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.bestMove, mine, myGrade };
+      const list = copiesOf.value.get(s.id) ?? [];
+      const own = b
+        ? pickCopies(list, b, (ctx) => scale(scoreIn(d, s, mu, ctx).score))
+        : { mine: list[0] ?? null, myGrade: null, potential: null, potentialMon: null };
+      return { species: s, grade: base.grade, letter: letter(base.grade), bestMove: base.bestMove, ...own };
     });
   });
 

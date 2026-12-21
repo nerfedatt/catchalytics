@@ -26,13 +26,14 @@ import PageTabs from '../components/PageTabs.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import PixelSelect from '../components/PixelSelect.vue';
+import PoolOptions from '../components/PoolOptions.vue';
 import TeamGrid, { type TeamChip } from '../components/TeamGrid.vue';
 import WorldBossPanel from '../components/WorldBossPanel.vue';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qNum, qStr, useQueryState } from '../composables/queryState.ts';
 import { speciesGrades, useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
-import { simulate, useCandidates, type OwnedMon } from '../composables/sim.ts';
+import { simulate, useCandidates, usePoolOptions, type OwnedMon } from '../composables/sim.ts';
 import { badgeBg, roman, type PixelOption } from '../ui.ts';
 import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
 
@@ -40,7 +41,8 @@ type SimMargin = Extract<SimResponse, { kind: 'legend' }>['margins'][number];
 
 const { data } = useGameData();
 const { save } = useSave();
-const { free, byUid } = useCandidates(data, 30);
+const { free, byUid, freeByUid } = useCandidates(data, 30);
+const pool = usePoolOptions();
 const L = computed(() => data.value?.rules.legend ?? null);
 
 // ---- Page state (in the URL) ----
@@ -317,7 +319,21 @@ async function run() {
     if (id === runId) busy.value = false;
   }
 }
-watch([zoneId, simTier, foe, weather, night, () => free.value.length, () => current.value.team.length], run, { immediate: true });
+watch(
+  [
+    zoneId,
+    simTier,
+    foe,
+    weather,
+    night,
+    () => free.value.length,
+    () => current.value.team.length,
+    () => pool.value.busy,
+    () => pool.value.levelUp,
+  ],
+  run,
+  { immediate: true },
+);
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const inCurrent = computed(() => new Set(current.value.team.map((x) => x.mon.uid)));
@@ -343,6 +359,7 @@ const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendR
         sp: x.sp,
         line: est ? `${pct(est.dmgShare[i] ?? 0)} dmg · KO ${pct(est.koRate[i] ?? 0)}` : undefined,
         tag: tagNew && !inCurrent.value.has(x.mon.uid) ? 'New' : undefined,
+        potential: tagNew ? freeByUid.value.get(x.mon.uid)?.potential : undefined,
         chips: [...(mc ? [mc] : []), ...(roles?.[i] ?? [])],
       };
     });
@@ -541,8 +558,10 @@ const megaNote = computed(() => {
         counters one Pokémon at ×{{ L?.LEGEND_ZONE.COUNTER }} and, at {{ L?.LEGEND_ZONE.RAGE }}, hits everyone with its rage move. In Elite,
         ranks above the tier count ×{{ L?.ELITE.OVER }} and only {{ L?.ELITE.LEGENDS }} legendary may join. In Base fights the boss grows
         with your team's level and ranks (shinies don't count). Simulated with our own random numbers; the suggestion starts from the game's
-        own Optimize pick and keeps swaps that win more often. Pokémon in the Underground, Day Care or a trade can't join.
+        own Optimize pick and keeps swaps that win more often. Pokémon in the Underground, Day Care or a trade can't join (tick Include busy
+        to plan with them anyway).
       </p>
+      <div class="pool-opts"><PoolOptions /></div>
 
       <p v-if="!save" class="muted">Load your save to get a team.</p>
       <p v-else-if="busy && !res" class="muted">Simulating…</p>
@@ -768,6 +787,9 @@ const megaNote = computed(() => {
 .note {
   font-size: var(--fs-caption);
   line-height: 1.3;
+}
+.pool-opts {
+  margin: 6px 0 10px;
 }
 .tiles {
   display: grid;
