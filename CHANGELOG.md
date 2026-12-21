@@ -6,6 +6,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-21
+
+**Game:** v0.6.29, build `app.3e8639af06`
+
+### Added
+
+- **Candy Factory: why each Pokémon is picked**, as on the Legendary Bosses page. Chips on each card explain the pick; hover one for details.
+  - **+N floors** is what the team loses if the best replacement took the slot. **Swappable** means a rival does about as well.
+  - Type chips: Hardest hitter, Bulkiest, Super effective, Resisted, and Weak to N foes, with the foes and the moves they use.
+  - **Immune** or **Resists** to the day's type tells how many foes still hit it hard with their other moves. Each foe picks its best move against the Pokémon it faces.
+  - A level below 100 gets a chip too.
+  - Your current team gets the same chips. A replacement's name with **+N** means it would do better in that slot, and **Out** marks who the suggestion leaves out.
+  - The chips appear a few seconds after the team.
+
 ## [0.6.10] - 2026-12-21
 
 **Game:** v0.6.29, build `app.3e8639af06`

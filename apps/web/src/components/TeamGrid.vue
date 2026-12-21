@@ -17,7 +17,17 @@ export interface TeamChip {
  * Pokémon out of the PC (Day Care, Underground) gets the game's icon for where it is; `potential` marks one weighed at Lv100.
  */
 defineProps<{
-  members: { mon: SaveMon; sp: Species; line?: string; tag?: string; dim?: boolean; chips?: TeamChip[]; potential?: boolean }[];
+  members: {
+    mon: SaveMon;
+    sp: Species;
+    line?: string;
+    tag?: string;
+    /** The tag's colour: green by default ("New"), orange for a warning ("Out"). */
+    tagTone?: 'warn';
+    dim?: boolean;
+    chips?: TeamChip[];
+    potential?: boolean;
+  }[];
   /** Cards open the Pokémon's detail (emits `open` with its save uid). */
   clickable?: boolean;
 }>();
@@ -39,7 +49,7 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
       @keydown.enter="clickable && emit('open', m.mon.uid)"
     >
       <span v-if="m.mon.rank" class="rank">{{ roman(m.mon.rank) }}</span>
-      <span v-if="m.tag" class="tag">{{ m.tag }}</span>
+      <span v-if="m.tag" class="tag" :class="m.tagTone">{{ m.tag }}</span>
       <PlaceIcon v-if="placeOf(m.mon.uid) !== 'pc'" class="where" :where="placeOf(m.mon.uid)" />
       <img :src="spriteUrl(m.mon.id, !!m.mon.shiny)" :alt="m.sp.name" loading="lazy" />
       <b><span v-if="m.mon.shiny" class="gold">✦</span> {{ m.sp.name }}</b>
@@ -122,6 +132,9 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
   background: var(--green);
   color: var(--ink);
   font-size: var(--fs-micro);
+}
+.tag.warn {
+  background: var(--orange);
 }
 .line {
   color: var(--text-2);
