@@ -105,12 +105,13 @@ const show = ref<'all' | 'owned' | 'missing'>('all');
 /** A team holds one Mega, and one legendary in Elite: unticking these leaves the rest of the team's candidates. */
 const withMega = ref(true);
 const withLegend = ref(true);
-type SortKey = 'species' | 'mine' | 'dex' | 'name' | 'rarity' | 'bst' | 'level';
+type SortKey = 'species' | 'mine' | 'potential' | 'dex' | 'name' | 'rarity' | 'bst' | 'level';
 const sortBy = ref<SortKey>('species');
 const sortDesc = ref(true);
 const sortOptions = computed<PixelOption<SortKey>[]>(() => [
   { value: 'species', label: 'Species grade', group: 'Grade' },
   { value: 'mine', label: 'Your copy', group: 'Grade', disabled: !save.value },
+  { value: 'potential', label: 'Your copy at Lv100', group: 'Grade', disabled: !save.value },
   { value: 'dex', label: 'Pokédex No.', group: 'Collection' },
   { value: 'name', label: 'Name', group: 'Collection' },
   { value: 'rarity', label: 'Rarity', group: 'Collection' },
@@ -145,7 +146,7 @@ useQueryState({
   show: qEnum(show, 'all', ['all', 'owned', 'missing'] as const),
   mega: qBool(withMega, true),
   legend: qBool(withLegend, true),
-  sort: qEnum(sortBy, 'species', ['species', 'mine', 'dex', 'name', 'rarity', 'bst', 'level'] as const),
+  sort: qEnum(sortBy, 'species', ['species', 'mine', 'potential', 'dex', 'name', 'rarity', 'bst', 'level'] as const),
   asc: { ...qBool(sortDesc, true), enc: (v: boolean) => (v ? '0' : '1'), dec: (x: string) => x !== '1' },
   // Floor and regions default to your last choice (kept in localStorage), so they're only in the URL once changed.
   floor: qNum(floor, underOpts.value.floor),
@@ -209,6 +210,8 @@ const list = computed(() => {
     switch (sortBy.value) {
       case 'mine':
         return r.myGrade ?? -1;
+      case 'potential':
+        return r.potential ?? r.myGrade ?? -1;
       case 'dex':
         // A form (Mega, Rotom form…) right after its base species.
         return r.species.base != null ? r.species.base + (r.species.id % 1000) / 1e4 + 0.5 : r.species.id;
@@ -227,6 +230,11 @@ const list = computed(() => {
 });
 const ownedCount = computed(() => rows.value.filter((r) => r.mine).length);
 const letterOf = (g: number) => (g >= 160 ? 'S' : g >= 130 ? 'A' : g >= 105 ? 'B' : g >= 85 ? 'C' : 'D');
+const potentialTip = (r: RankRow) => {
+  const m = r.potentialMon;
+  const who = m ? `Your ${m.rank ? `rank ${roman(m.rank)} ` : ''}Lv${m.level} copy` : 'Your copy';
+  return `${who} at Lv100 (same rank, shiny and taste): ${Math.round(r.potential ?? 0)}. Fights weigh levels: every level below the foe costs ×1.06 on damage dealt and on damage taken (the game's LEVEL_GAP), on top of lower stats, so a ranked Pokémon only shows its rank once levelled.`;
+};
 
 // ---- Cards ----
 const tierOf = (t: number) => data.value!.tiers[t];
@@ -478,6 +486,13 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         <span class="grade" :style="{ background: gradeColor(r.letter) }">{{ r.letter }} {{ Math.round(r.grade) }}</span>
         <span v-if="r.myGrade != null" class="grade mine" :style="{ borderColor: gradeColor(letterOf(r.myGrade)) }"
           >You {{ Math.round(r.myGrade) }}</span
+        >
+        <span
+          v-if="r.potential != null"
+          class="grade mine up"
+          :style="{ borderColor: gradeColor(letterOf(r.potential)) }"
+          :title="potentialTip(r)"
+          >⇡{{ Math.round(r.potential) }}</span
         >
       </div>
       <img :src="spriteUrl(r.species.id, shiny)" :alt="r.species.name" loading="lazy" />
@@ -757,6 +772,9 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
   font-size: var(--fs-sm);
   line-height: 22px;
   box-shadow: inset 0 -2px rgba(0, 0, 0, 0.2);
+}
+.grade.up {
+  cursor: help;
 }
 .grade.mine {
   background: var(--sunken);

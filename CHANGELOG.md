@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Include busy** and **Include level-ups** on every team suggestion (Underground, Legendary Bosses, Pokéblock, Candy Factory, shiny raids). They're shared across pages and kept in this browser.
+  - **Include busy** also picks Pokémon in the Day Care or on an Underground expedition. Team cards mark them with the game's own icon and a dashed border.
+  - **Include level-ups** weighs Pokémon below Lv100 at Lv100, with the same rank, shiny and taste. Use it to see which ranked Pokémon are worth levelling. They're marked ⇡100.
+- **Rankings: your copy at Lv100.** When your copy is below Lv100, a ⇡ grade next to "You" shows what it reaches at Lv100. A new sort, "Your copy at Lv100", ranks by it.
+
+### Fixed
+
+- **Underground: the right bays when expeditions run short.** With fewer expeditions left than free bays, the suggestion filled the first bays. It now fills the bays whose themes suit your Pokémon best and marks the others as left out.
+- **Rankings: "You" is your best copy as it is now.** It used to take your highest-rank copy, even when a higher-level copy of the same species graded better.
+
 ## [0.6.9] - 2026-12-20
 
 **Game:** v0.6.29, build `app.3e8639af06`
