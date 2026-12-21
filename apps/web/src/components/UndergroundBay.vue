@@ -18,6 +18,7 @@ import { live } from '../composables/extension.ts';
 import type { Bay, UnderMon } from '../composables/underPlan.ts';
 import { badgeBg, gradeColor, roman, type PixelOption } from '../ui.ts';
 import PixelSelect from './PixelSelect.vue';
+import PlaceIcon from './PlaceIcon.vue';
 
 const props = defineProps<{
   bay: Bay;
@@ -45,11 +46,12 @@ const options = computed<PixelOption<string>[]>(() =>
       const g = m.grade[props.bay.theme] ?? 0;
       return {
         value: m.mon.uid,
-        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${props.elsewhere.has(m.mon.uid) ? ' · other bay' : ''}`,
+        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}${props.elsewhere.has(m.mon.uid) ? ' · other bay' : ''}`,
         img: spriteUrl(m.mon.id, !!m.mon.shiny),
       };
     }),
 );
+const PLACE: Partial<Record<UnderMon['where'], string>> = { daycare: ' · Day Care', underground: ' · Underground' };
 /** Slot `i`'s choices: what the other slots rule out (a 2nd Mega, a 2nd Arceus or Kyurem…) is greyed out. */
 const optionsFor = (i: number): PixelOption<string>[] => {
   const d = data.value;
@@ -247,15 +249,26 @@ const bagGems = computed(() => {
       </div>
     </div>
     <template v-else>
-      <p v-if="!bay.recommended.length && !team.length" class="muted">No expedition left today for this bay.</p>
+      <p v-if="bay.skipped && !team.length" class="muted">
+        Left out: fewer expeditions left today than free bays, and the other bays' themes suit your Pokémon better. Pick a team to send one
+        here anyway.
+      </p>
+      <p v-else-if="!bay.recommended.length && !team.length" class="muted">No expedition left today for this bay.</p>
       <div class="slots">
         <div v-for="i in 3" :key="i" class="slot">
           <template v-if="members[i - 1]">
-            <button class="mon" :title="`Open ${members[i - 1].sp.name}`" @click="emit('open', members[i - 1].mon)">
+            <button
+              class="mon"
+              :class="{ busy: members[i - 1].where !== 'pc' }"
+              :title="`Open ${members[i - 1].sp.name}`"
+              @click="emit('open', members[i - 1].mon)"
+            >
+              <PlaceIcon v-if="members[i - 1].where !== 'pc'" class="where" :where="members[i - 1].where" />
               <img :src="spriteUrl(members[i - 1].mon.id, !!members[i - 1].mon.shiny)" alt="" />
               <b>{{ members[i - 1].mon.shiny ? '✦' : '' }}{{ members[i - 1].sp.name }}</b>
               <small class="muted"
-                >Lv{{ members[i - 1].mon.level }}{{ members[i - 1].mon.rank ? ` R${members[i - 1].mon.rank}` : '' }}</small
+                >Lv{{ members[i - 1].mon.level }}{{ members[i - 1].mon.rank ? ` R${members[i - 1].mon.rank}` : ''
+                }}<span v-if="members[i - 1].potential" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
               >
               <small v-if="members[i - 1].grade[bay.theme]" :style="{ color: gradeColor(letter(members[i - 1].grade[bay.theme])) }"
                 >{{ letter(members[i - 1].grade[bay.theme]) }} {{ Math.round(members[i - 1].grade[bay.theme]) }}</small
@@ -378,6 +391,18 @@ header b {
   color: inherit;
   font: inherit;
   cursor: pointer;
+  position: relative;
+}
+.mon.busy {
+  border-style: dashed;
+}
+.mon .where {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.mon .up {
+  color: var(--green);
 }
 .running .slot {
   align-items: center;

@@ -3,11 +3,13 @@ import { computed, ref, watch } from 'vue';
 import { speciesOf, type SaveMon, type Species } from '@pokecatch/core';
 import PageTabs from '../components/PageTabs.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
+import PoolOptions from '../components/PoolOptions.vue';
 import UndergroundBay from '../components/UndergroundBay.vue';
 import { speciesById, useGameData } from '../composables/gameData.ts';
 import { qEnum, useQueryState } from '../composables/queryState.ts';
 import { useShinyBonus, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
+import { usePoolOptions } from '../composables/sim.ts';
 import { useUndergroundPlan } from '../composables/underPlan.ts';
 import RankingsPage from './RankingsPage.vue';
 
@@ -30,6 +32,9 @@ watch(
 );
 const elsewhere = (i: number) => new Set(teams.value.flatMap((t, j) => (j === i ? [] : t)));
 const resetAll = () => (teams.value = bays.value.map((b) => [...b.recommended]));
+const pool = usePoolOptions();
+// A new pool means new suggestions: show them.
+watch(() => [pool.value.busy, pool.value.levelUp], resetAll);
 
 const opened = ref<{ species: Species; mon: SaveMon; theme: string } | null>(null);
 const open = (mon: SaveMon, theme: string) => {
@@ -58,14 +63,19 @@ const running = computed(() => bays.value.filter((b) => b.running && !b.running.
             >Expeditions left today: <b class="gold">{{ left }}</b> / 10</span
           >
           <span v-if="running" class="muted">· {{ running }} running</span>
-          <span class="muted">· {{ available.length }} Pokémon free (PC, Lv50+, not sent today)</span>
+          <span class="muted"
+            >· {{ available.length }} Pokémon to pick from ({{ pool.busy ? 'PC, Day Care, Underground' : 'PC'
+            }}{{ pool.levelUp ? ', any level' : ', Lv50+' }}, not sent today)</span
+          >
           <span class="grow" />
+          <PoolOptions />
           <button class="btn" @click="resetAll">⚡ Optimize all</button>
         </div>
         <p class="muted note">
           Today's bays from your save. Suggestions split your Pokémon across all open bays at once for the best total (no Pokémon twice), so
-          no bay gets only the leftovers; the guard check runs by itself (floors 100 and 150, rank I and II guards ×2). Click a Pokémon for
-          its stats and grades; change it from the list to try another.
+          no bay gets only the leftovers. With fewer expeditions left than free bays, it fills the bays whose themes suit your Pokémon best;
+          the guard check runs by itself (floors 100 and 150, rank I and II guards ×2). Click a Pokémon for its stats and grades; change it
+          from the list to try another.
         </p>
         <p v-if="!bays.length" class="muted">No bay found in your save.</p>
         <div class="grid">

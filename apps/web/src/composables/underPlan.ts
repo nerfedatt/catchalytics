@@ -9,6 +9,7 @@ import {
   teamFits,
   UNDER_PER_DAY,
   type GameData,
+  type MonPlace,
   type RawSave,
   type SaveMon,
   type Species,
@@ -17,6 +18,7 @@ import {
 import { speciesById } from './gameData.ts';
 import { scaleFor, useShinyBonus, useUndergroundOptions } from './rankings.ts';
 import { gameDay } from './save.ts';
+import { suggestionPool, usePoolOptions } from './sim.ts';
 
 export interface UnderMon {
   mon: SaveMon;
@@ -24,6 +26,10 @@ export interface UnderMon {
   ctx: StatContext;
   /** Grade of this copy in each theme (Underground matchup). */
   grade: Record<string, number>;
+  /** Where it is now: busy ones only come with the "Include busy" pool option. */
+  where: MonPlace;
+  /** Weighed at Lv100 ("Include level-ups"): `ctx` is at Lv100 too, so the guard check and run estimate assume it. */
+  potential?: boolean;
 }
 
 /** An expedition under way in a bay. Only its team, theme, start floor and whether it's over are read, never its result. */
@@ -47,13 +53,55 @@ export interface Bay {
   recommended: string[];
   /** Your preset team for this bay in the game (uids). */
   preset: string[];
+  /** Free but left out today: fewer expeditions left than free bays, and the others' themes suit your Pokémon better. */
+  skipped?: boolean;
 }
 
 /** How many strong copies are scored per theme (by Overall grade first, to keep it fast). */
 const SHORTLIST = 48;
 
+/** Every way to choose `k` items out of `list`, in order. */
+function combinations<T>(list: T[], k: number): T[][] {
+  if (k <= 0) return [[]];
+  const out: T[][] = [];
+  list.forEach((x, i) => {
+    for (const rest of combinations(list.slice(i + 1), k - 1)) out.push([x, ...rest]);
+  });
+  return out;
+}
+
+/**
+ * The best disjoint teams of 3 for these bays (exact assignment on theme grades), within the team rules: a bay keeps
+ * its best Mega, Arceus, Kyurem…, the others are barred from that bay and the bays are assigned again.
+ */
+function assignTeams(d: GameData, available: UnderMon[], bays: Bay[]): { teams: string[][]; total: number } {
+  const cands = available.filter((m) => bays.some((b) => (m.grade[b.theme] ?? 0) > 0));
+  const weight = cands.map((m) => bays.map((b) => m.grade[b.theme] ?? 0));
+  const sizes = bays.map(() => 3);
+  let picks = assignToGroups(weight, sizes);
+  for (let pass = 0; pass < 20; pass++) {
+    let clash = false;
+    picks.forEach((ps, g) => {
+      const kept: UnderMon[] = [];
+      for (const c of ps) {
+        if (teamFits(d, kept, cands[c].sp)) kept.push(cands[c]);
+        else {
+          weight[c][g] = -1e6;
+          clash = true;
+        }
+      }
+    });
+    if (!clash) break;
+    picks = assignToGroups(weight, sizes);
+  }
+  const teams = picks.map((ps, g) => ps.filter((c) => weight[c][g] >= 0));
+  const total = teams.reduce((t, ps, g) => t + ps.reduce((u, c) => u + weight[c][g], 0), 0);
+  return { teams: teams.map((ps) => ps.map((c) => cands[c].mon.uid)), total };
+}
+
 export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave | null>) {
   const opts = useUndergroundOptions();
+  const pool = usePoolOptions();
   const bonus = useShinyBonus(data);
   const today = gameDay();
 
@@ -66,7 +114,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
       .map((k) => next[k]);
   });
 
-  /** Your Pokémon that can go today: in the PC, Lv50+, not sent yet today. Best Overall first. */
+  /** Your Pokémon that can go today: in the PC, Lv50+, not sent yet today (the pool options widen this). Best Overall first. */
   const available = computed<UnderMon[]>(() => {
     const d = data.value,
       s = save.value,
@@ -77,20 +125,24 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     const overall = matchups(d)[0];
     const all = matchups(d, opts.value);
     const mus = themes.value.map((t) => all.find((m) => m.key === `under:${t}`)).filter((m) => !!m);
-    const pool = allMons(s)
-      .filter(({ mon, where }) => where === 'pc' && mon.level >= 50 && !used.has(mon.uid) && !!speciesOf(byId, mon.id))
-      .map(({ mon }) => {
-        const sp = speciesOf(byId, mon.id)!;
-        const ctx = statContextOf(mon, b);
-        return { mon, sp, ctx, overall: scoreIn(d, sp, overall, ctx).score };
+    const po = pool.value;
+    const mine = allMons(s)
+      .filter(({ mon }) => !used.has(mon.uid))
+      .map(({ mon, where }) => ({ mon, where, sp: speciesOf(byId, mon.id)! }))
+      .filter((x) => !!x.sp);
+    const list = suggestionPool(mine, 50, po)
+      .map(({ mon, where, sp }) => {
+        const potential = po.levelUp && mon.level < 100;
+        const ctx = { ...statContextOf(mon, b), ...(potential ? { level: 100 } : {}) };
+        return { mon, where, sp, ctx, potential, overall: scoreIn(d, sp, overall, ctx).score };
       })
       .sort((x, y) => y.overall - x.overall);
-    const short = pool.slice(0, SHORTLIST);
-    return pool.map((x, i) => {
+    const short = list.slice(0, SHORTLIST);
+    return list.map((x, i) => {
       const grade: Record<string, number> = {};
       // Outside the shortlist, a cheap stand-in (Overall rank order) keeps them pickable without scoring every theme.
       for (const mu of mus) grade[mu.key.slice(6)] = i < short.length ? scaleFor(d, mu)(scoreIn(d, x.sp, mu, x.ctx).score) : 0;
-      return { mon: x.mon, sp: x.sp, ctx: x.ctx, grade };
+      return { mon: x.mon, sp: x.sp, ctx: x.ctx, grade, where: x.where, ...(x.potential ? { potential: true } : {}) };
     });
   });
 
@@ -102,7 +154,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     const slots = s?.under?.slots ?? [];
     const byId = d ? speciesById(d) : new Map<number, Species>();
     const now = Date.now();
-    const base = themes.value.map((next, index) => {
+    const base = themes.value.map((next, index): Bay => {
       // Slots only hold the bays in use, each naming its bay.
       const slot = slots.find((x) => x?.bay === index);
       const mons = slot?.mons ?? [];
@@ -125,30 +177,17 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
         preset: s?.eventTeams?.[`under:${index}`] ?? [],
       };
     });
-    // All open bays at once: the disjoint teams with the highest total theme grade, so no bay is left the scraps.
-    const open = base.filter((b) => !b.running).slice(0, Math.max(0, left.value));
-    const cands = available.value.filter((m) => open.some((b) => (m.grade[b.theme] ?? 0) > 0));
-    const weight = cands.map((m) => open.map((b) => m.grade[b.theme] ?? 0));
-    const sizes = open.map(() => 3);
-    let picks = assignToGroups(weight, sizes);
-    // Team rules (one Mega, one Arceus, one Kyurem…): a bay keeps its best of each, the others are barred from it, and
-    // the bays are assigned again.
-    for (let pass = 0; pass < 20 && d; pass++) {
-      let clash = false;
-      picks.forEach((ps, g) => {
-        const kept: UnderMon[] = [];
-        for (const c of ps) {
-          if (teamFits(d, kept, cands[c].sp)) kept.push(cands[c]);
-          else {
-            weight[c][g] = -1e6;
-            clash = true;
-          }
-        }
-      });
-      if (!clash) break;
-      picks = assignToGroups(weight, sizes);
+    // Disjoint teams with the highest total theme grade over the bays filled, so no bay is left the scraps. With fewer
+    // expeditions left than free bays, every choice of bays is tried and the best total wins: themes differ by bay.
+    const free = base.filter((b) => !b.running);
+    const n = Math.min(free.length, Math.max(0, left.value));
+    let best: { bays: Bay[]; teams: string[][]; total: number } | null = null;
+    for (const pick of combinations(free, n)) {
+      const plan = d ? assignTeams(d, available.value, pick) : { teams: pick.map(() => []), total: 0 };
+      if (!best || plan.total > best.total + 1e-9) best = { bays: pick, ...plan };
     }
-    open.forEach((b, i) => (b.recommended = picks[i].filter((c) => weight[c][i] >= 0).map((c) => cands[c].mon.uid)));
+    best?.bays.forEach((b, i) => (b.recommended = best.teams[i]));
+    if (n > 0 && n < free.length) for (const b of free) b.skipped = !best?.bays.includes(b);
     return base;
   });
 
