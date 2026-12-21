@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { eventExtraRegions, eventRunsToday, type CandyFloorEstimate } from '@pokecatch/core';
+import { eventExtraRegions, eventRunsToday, type CandyFloorEstimate, type SlotMargin, type TeamReason } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
 import { useUndergroundOptions } from '../composables/rankings.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { simulate, useCandidates, usePoolOptions } from '../composables/sim.ts';
-import { badgeBg } from '../ui.ts';
+import { badgeBg, roman } from '../ui.ts';
 import type { SimResponse } from '../workers/simTypes.ts';
 import PoolOptions from './PoolOptions.vue';
-import TeamGrid from './TeamGrid.vue';
+import TeamGrid, { type TeamChip } from './TeamGrid.vue';
 
 const { data } = useGameData();
 const { save } = useSave();
@@ -32,13 +32,39 @@ const types = computed(() => Object.entries(data.value?.types ?? {}).map(([k, t]
 
 const current = computed(() => (save.value?.eventTeams?.candy ?? []).map((u) => byUid.value.get(u)).filter((x) => !!x));
 const res = shallowRef<Extract<SimResponse, { kind: 'candy' }> | null>(null);
+/** Why each member is there: asked once the team is in (a few seconds of extra runs), so the team shows first. */
+const why = shallowRef<Extract<SimResponse, { kind: 'candyWhy' }> | null>(null);
+const whyBusy = ref(false);
 const busy = ref(false);
 const error = ref('');
+let runId = 0;
+async function explain(id: number, team: SimResponse & { kind: 'candy' }) {
+  const d = data.value;
+  if (!d) return;
+  whyBusy.value = true;
+  try {
+    const r = await simulate(d, {
+      kind: 'candyWhy',
+      pool: free.value.map((x) => x.wire),
+      team: team.team,
+      current: current.value.map((x) => x!.wire),
+      type: type.value,
+      dexMax: opts.value.dexMax,
+    });
+    if (id === runId && r.kind === 'candyWhy') why.value = r;
+  } catch {
+    /* the reasons are extras: the team stands without them */
+  } finally {
+    if (id === runId) whyBusy.value = false;
+  }
+}
 async function run() {
   const d = data.value;
   if (!d || !free.value.length) return;
+  const id = ++runId;
   busy.value = true;
   error.value = '';
+  why.value = null;
   try {
     const r = await simulate(d, {
       kind: 'candy',
@@ -47,33 +73,73 @@ async function run() {
       type: type.value,
       dexMax: opts.value.dexMax,
     });
-    if (r.kind === 'candy') res.value = r;
+    if (id !== runId) return;
+    if (r.kind === 'candy') {
+      res.value = r;
+      void explain(id, r);
+    }
   } catch (e) {
-    error.value = (e as Error).message;
+    if (id === runId) error.value = (e as Error).message;
   } finally {
-    busy.value = false;
+    if (id === runId) busy.value = false;
   }
 }
 watch([type, () => opts.value.dexMax, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp], run, {
   immediate: true,
 });
 
+/** Short name of a Pokémon in a chip: shiny star, rank and level when below 100. */
+const short = (uid: string | null) => {
+  const x = uid ? byUid.value.get(uid) : undefined;
+  if (!x) return '?';
+  return `${x.mon.shiny ? '✦' : ''}${x.sp.name}${x.mon.rank ? ' ' + roman(x.mon.rank) : ''}${x.mon.level < 100 ? ` Lv${x.mon.level}` : ''}`;
+};
+/** What a member is worth: the floors lost if its best replacement took the slot (as on the Legendary Bosses page). */
+function marginChip(m: SlotMargin | undefined): TeamChip | null {
+  if (!m?.alt) return null;
+  const alt = short(m.alt),
+    f = Math.abs(m.delta).toFixed(1);
+  if (m.delta >= 0.5)
+    return {
+      label: `+${f} floors`,
+      tip: `Its best replacement, ${alt}, would clear ${f} floors less (≈${m.value.toFixed(1)})`,
+      tone: 'good',
+    };
+  if (m.delta <= -0.5)
+    return { label: `${alt} +${f}`, tip: `${alt} in its place may clear ${f} floors more (≈${m.value.toFixed(1)})`, tone: 'warn' };
+  return { label: 'Swappable', tip: `${alt} does about as well (≈${m.value.toFixed(1)} floors)`, tone: 'info' };
+}
+const chips = (margin: SlotMargin | undefined, reasons: TeamReason[] | undefined): TeamChip[] => {
+  const mc = marginChip(margin);
+  return [...(mc ? [mc] : []), ...(reasons ?? [])];
+};
 const fl = (e: CandyFloorEstimate | null) => (e ? `Floor ${e.median} · ≈${e.expected.toFixed(1)}` : '–');
 const suggested = computed(() => {
   const r = res.value;
   if (!r) return [];
   const inCurrent = new Set(current.value.map((x) => x!.mon.uid));
+  const w = why.value;
   return r.team
-    .map((w) => byUid.value.get(w.key))
-    .filter((x) => !!x)
-    .map((x) => ({
+    .map((m, i) => ({ x: byUid.value.get(m.key), i }))
+    .filter((y) => !!y.x)
+    .map(({ x, i }) => ({
       mon: x!.mon,
       sp: x!.sp,
       tag: inCurrent.has(x!.mon.uid) ? undefined : 'New',
       potential: freeByUid.value.get(x!.mon.uid)?.potential,
+      chips: w ? chips(w.margins[i], w.reasons[i]) : undefined,
     }));
 });
-const currentCards = computed(() => current.value.map((x) => ({ mon: x!.mon, sp: x!.sp })));
+const inSuggested = computed(() => new Set(res.value?.team.map((m) => m.key) ?? []));
+const currentCards = computed(() =>
+  current.value.map((x, i) => ({
+    mon: x!.mon,
+    sp: x!.sp,
+    tag: res.value && !inSuggested.value.has(x!.mon.uid) ? 'Out' : undefined,
+    tagTone: 'warn' as const,
+    chips: why.value ? chips(why.value.currentMargins[i], why.value.currentReasons[i]) : undefined,
+  })),
+);
 const lastMatch = computed(() => (last.value && last.value.type === type.value ? last.value : null));
 const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? '?') : '');
 </script>
@@ -144,7 +210,14 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
         <small class="muted">{{ s.from }}</small>
       </div>
     </div>
-    <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
+    <h4>
+      Suggested team <span v-if="busy" class="muted">· updating…</span><span v-else-if="whyBusy" class="muted">· weighing each pick…</span>
+    </h4>
+    <p class="muted note">
+      Chips say why each Pokémon is there (hover for details). <b>+N floors</b> is what the team loses if its best replacement took the
+      slot; <b>Swappable</b> means a rival does about as well. On your current team, a name with <b>+N</b> would do better in that slot, and
+      <b>Out</b> marks who the suggestion leaves out.
+    </p>
     <TeamGrid :members="suggested" />
     <template v-if="res.picks.length">
       <h4>Level-ups that help</h4>

@@ -1,4 +1,13 @@
-import type { BlocEstimate, CandyFloorEstimate, LegendEstimate, LegendRole, LegendTier, StatContext } from '@pokecatch/core';
+import type {
+  BlocEstimate,
+  CandyFloorEstimate,
+  LegendEstimate,
+  LegendRole,
+  LegendTier,
+  SlotMargin,
+  StatContext,
+  TeamReason,
+} from '@pokecatch/core';
 
 /** A candidate sent to the worker: species id, battle context and save uid (`shiny` only matters for legend zones). */
 export interface WireCandidate {
@@ -20,6 +29,8 @@ export interface WireLegendSetup {
 export type SimRequest =
   | { kind: 'bloc'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string }
   | { kind: 'candy'; pool: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
+  /** Why each Candy Factory member is there (or not): reasons and margins for the suggested and the current team. */
+  | { kind: 'candyWhy'; pool: WireCandidate[]; team: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
   | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup }
   | { kind: 'lap'; team: WireCandidate[] };
 
@@ -34,6 +45,7 @@ export type SimResponse =
   | { kind: 'lap'; actions: (number | null)[] }
   | { kind: 'bloc'; team: WireCandidate[]; estimate: BlocEstimate; current: BlocEstimate | null; picks: WirePick[] }
   | { kind: 'candy'; team: WireCandidate[]; estimate: CandyFloorEstimate; current: CandyFloorEstimate | null; picks: WirePick[] }
+  | { kind: 'candyWhy'; reasons: TeamReason[][]; margins: SlotMargin[]; currentReasons: TeamReason[][]; currentMargins: SlotMargin[] }
   | {
       kind: 'legend';
       team: WireCandidate[];

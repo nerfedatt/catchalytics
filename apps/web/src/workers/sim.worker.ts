@@ -1,6 +1,9 @@
 // Heavy event simulations off the main thread: team suggestions, current-team estimates and level-up picks.
 import {
   allSpecies,
+  candyBench,
+  candyMargins,
+  candyReasons,
   candyScore,
   chapterActions,
   estimateBloc,
@@ -63,6 +66,22 @@ function run(req: SimRequest): SimResponse {
         hydrate(req.team).map((c) => fighter(d, c.sp, c.ctx)),
       ),
     };
+  if (req.kind === 'candyWhy') {
+    const type = req.type as TypeKey;
+    const team = hydrate(req.team),
+      current = hydrate(req.current);
+    const bench = candyBench(d, hydrate(req.pool), type, req.dexMax).map((x) => x.c);
+    // The current team's alternatives: the suggestion's picks first, so "why not" names what replaces it.
+    const inCurrent = new Set(current.map((c) => c.key));
+    const curAlts = [...team.filter((c) => !inCurrent.has(c.key)), ...bench];
+    return {
+      kind: 'candyWhy',
+      reasons: candyReasons(d, team, type, req.dexMax),
+      margins: candyMargins(d, team, bench, type, req.dexMax).margins,
+      currentReasons: current.length ? candyReasons(d, current, type, req.dexMax) : [],
+      currentMargins: current.length ? candyMargins(d, current, curAlts, type, req.dexMax).margins : [],
+    };
+  }
   if (req.kind === 'bloc') {
     const pool = hydrate(req.pool);
     const boss = byId().get(req.boss)!;
