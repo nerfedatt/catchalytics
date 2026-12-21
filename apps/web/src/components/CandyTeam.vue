@@ -5,14 +5,16 @@ import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
 import { useUndergroundOptions } from '../composables/rankings.ts';
 import { gameDay, useSave } from '../composables/save.ts';
-import { simulate, useCandidates } from '../composables/sim.ts';
+import { simulate, useCandidates, usePoolOptions } from '../composables/sim.ts';
 import { badgeBg } from '../ui.ts';
 import type { SimResponse } from '../workers/simTypes.ts';
+import PoolOptions from './PoolOptions.vue';
 import TeamGrid from './TeamGrid.vue';
 
 const { data } = useGameData();
 const { save } = useSave();
-const { free, byUid } = useCandidates(data, 60);
+const { free, byUid, freeByUid } = useCandidates(data, 60);
+const pool = usePoolOptions();
 const opts = useUndergroundOptions();
 
 const last = computed(() => save.value?.candy?.last ?? null);
@@ -52,7 +54,9 @@ async function run() {
     busy.value = false;
   }
 }
-watch([type, () => opts.value.dexMax, () => free.value.length], run, { immediate: true });
+watch([type, () => opts.value.dexMax, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp], run, {
+  immediate: true,
+});
 
 const fl = (e: CandyFloorEstimate | null) => (e ? `Floor ${e.median} · ≈${e.expected.toFixed(1)}` : '–');
 const suggested = computed(() => {
@@ -62,7 +66,12 @@ const suggested = computed(() => {
   return r.team
     .map((w) => byUid.value.get(w.key))
     .filter((x) => !!x)
-    .map((x) => ({ mon: x!.mon, sp: x!.sp, tag: inCurrent.has(x!.mon.uid) ? undefined : 'New' }));
+    .map((x) => ({
+      mon: x!.mon,
+      sp: x!.sp,
+      tag: inCurrent.has(x!.mon.uid) ? undefined : 'New',
+      potential: freeByUid.value.get(x!.mon.uid)?.potential,
+    }));
 });
 const currentCards = computed(() => current.value.map((x) => ({ mon: x!.mon, sp: x!.sp })));
 const lastMatch = computed(() => (last.value && last.value.type === type.value ? last.value : null));
@@ -83,6 +92,7 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
       {{ t.name }}
     </button>
   </div>
+  <div class="opts"><PoolOptions /></div>
   <p class="muted note">
     The game's rules (CandyRun): 6 foes of the type per floor, Lv80 on floor 1 to Lv100 on floor 56, ranks from floor 60, +4% per floor from
     80, a full heal every 5 floors. Fights use our Underground battle model with our own random numbers. Regions finished: set on the

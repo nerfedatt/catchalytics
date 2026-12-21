@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue';
-import { listedIdOf, ownedSpecies, parseSave, type RawSave } from '@pokecatch/core';
+import { allMons, listedIdOf, ownedSpecies, parseSave, type MonPlace, type RawSave } from '@pokecatch/core';
 import { requestExtensionSave } from './extension.ts';
 import { useGameData } from './gameData.ts';
 import { copyLater, fromPasted, toSaveCode } from './saveCode.ts';
@@ -34,6 +34,9 @@ function setSave(text: string) {
   }
 }
 
+/** Where each Pokémon is (PC, Day Care, Underground, trade), by uid. One map for every page. */
+const places = computed(() => new Map<string, MonPlace>(save.value ? allMons(save.value).map((x) => [x.mon.uid, x.where]) : []));
+
 /** Save time as the game wrote it (ms), for comparing two copies. */
 const savedAt = (s: RawSave | null) => Number(s?.updatedAt) || 0;
 
@@ -58,6 +61,7 @@ export function useSave() {
   return {
     save,
     owned,
+    places,
     loadedAt,
     /** Pasted text: the save JSON or a save code. */
     async loadText(text: string) {
