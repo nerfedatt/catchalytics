@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-21
+
+**Game:** v0.6.29, build `app.3e8639af06`
+
 ### Added
 
 - **Include busy** and **Include level-ups** on every team suggestion (Underground, Legendary Bosses, Pokéblock, Candy Factory, shiny raids). They're shared across pages and kept in this browser.
