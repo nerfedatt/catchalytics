@@ -22,8 +22,9 @@ import {
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { allGrades, GENERIC_SHINY_BONUS, scaleFor } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
-import { gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
+import { FLAVORS, gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
 import FamilyTree from './FamilyTree.vue';
+import FlavorText from './FlavorText.vue';
 import TypeChip from './TypeChip.vue';
 
 const props = defineProps<{
@@ -209,19 +210,7 @@ watch(
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 // ---- Taste: hated stat −20%, liked stats from fed levels (0 … 25 → +0 … +20%, front-loaded).
-const FLAVOR: Record<string, string> = { atk: 'spicy', def: 'sour', spa: 'dry', spd: 'bitter', spe: 'sweet' };
 const TASTE_MAX = 25;
-/** Level a rainbow block starts a liked stat at: where the curve gives +10% (about 9.04). */
-const RAINBOW_LV = (() => {
-  let lo = 0,
-    hi = TASTE_MAX;
-  for (let i = 0; i < 40; i++) {
-    const m = (lo + hi) / 2;
-    if (tasteEffect(m) < 0.1) lo = m;
-    else hi = m;
-  }
-  return lo;
-})();
 const pctStr = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(1)}%`;
 const myTaste = computed(() => {
   const t = myCopy.value?.taste;
@@ -232,7 +221,6 @@ const myTaste = computed(() => {
     .filter(([, lv]) => lv)
     .map(([k, lv]) => ({
       k,
-      lv: lv!,
       eff: tasteEffect(lv!),
       blocks: Math.max(0, Math.ceil(TASTE_MAX - lv! - 1e-6)),
       from: plain[k as StatKey],
@@ -249,11 +237,6 @@ const tastePlan = computed(() => {
   const current = myTaste.value ? scale(scoreIn(d.value, props.species, mu, c).score) : null;
   return { ...plan, label: mu.label, mine: !!mineCtx.value, best: plan.grade, current };
 });
-const levelHint = computed(
-  () =>
-    `Taste level: a rainbow block starts the liked stat at level ${RAINBOW_LV.toFixed(2)} (+10%), and each flavour block adds 1, ` +
-    `up to ${TASTE_MAX} (+20%). The curve is front-loaded, and two liked stats share the +20% cap.`,
-);
 const nextHint =
   'Runner-up: the best pair that likes a different stat. Within 2 points it is a near tie: pick by use ' +
   '(the attack stat for raids and fast KOs, the weaker defence to last longer).';
@@ -262,7 +245,9 @@ const planHint = computed(
     `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
     `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: every liked (+20%) and hated (−20%) pair is graded. ` +
     `No grade counts Speed (it only sets turn order), so hating it is free. ` +
-    `The main attack stat wins when its best pair is within 1 point of the best.`,
+    `The main attack stat wins when its best pair is within 1 point of the best. ` +
+    `Grade with no taste → with the best one` +
+    (tastePlan.value.current != null ? `; your current taste gives ${Math.round(tastePlan.value.current)}.` : '.'),
 );
 
 const glow = computed(() => {
@@ -450,35 +435,35 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             </p>
             <template v-else>
               <p class="tline">
-                Hates <b class="bad">{{ STAT_LABELS[myTaste.h] }}</b> −20%
+                <span class="bad">Hates</span> <FlavorText :stat="myTaste.h" /> −20%
                 <span class="muted">· {{ myTaste.hFrom }} → {{ myTaste.hTo }}</span>
               </p>
               <p v-for="l in myTaste.likes" :key="l.k" class="tline">
-                Likes <b class="good">{{ STAT_LABELS[l.k] }}</b> {{ pctStr(l.eff) }}
+                <span class="good">Likes</span> <FlavorText :stat="l.k" /> {{ pctStr(l.eff) }}
                 <span class="muted"
-                  >· {{ l.from }} → {{ l.to }} · <span class="hint" :title="levelHint">Lv {{ l.lv.toFixed(1) }}/{{ TASTE_MAX }}</span
-                  ><template v-if="l.blocks">
+                  >· {{ l.from }} → {{ l.to
+                  }}<template v-if="l.blocks">
                     · {{ l.blocks
-                    }}<img class="blk" :src="itemUrl(`taste-${FLAVOR[l.k]}`)" :alt="FLAVOR[l.k]" :title="`${FLAVOR[l.k]} blocks`" />to
-                    +20%</template
+                    }}<img
+                      class="blk"
+                      :src="itemUrl(`taste-${FLAVORS[l.k].key}`)"
+                      :alt="FLAVORS[l.k].name"
+                      :title="`${FLAVORS[l.k].name} blocks`"
+                    />to +20%</template
                   ><template v-else> · full</template></span
                 >
               </p>
             </template>
             <p class="tline">
-              <span class="hint" :title="planHint">Best</span>: likes <b class="good">{{ STAT_LABELS[tastePlan.like] }}</b>, hates
-              <b class="bad">{{ STAT_LABELS[tastePlan.hate] }}</b>
+              <span class="hint" :title="planHint">Best</span>: <span class="good">likes</span> <FlavorText :stat="tastePlan.like" />,
+              <span class="bad">hates</span> <FlavorText :stat="tastePlan.hate" />
               <span class="muted"
-                >· {{ tastePlan.label }} {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b><template
-                  v-if="tastePlan.current != null"
-                >
-                  · now {{ Math.round(tastePlan.current) }}</template
-                ></span
+                >· {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b></span
               >
             </p>
             <p v-if="tastePlan.next" class="tline muted">
-              <span class="hint" :title="nextHint">Next</span>: likes {{ STAT_LABELS[tastePlan.next.like] }}, hates
-              {{ STAT_LABELS[tastePlan.next.hate] }} · {{ Math.round(tastePlan.next.grade) }}
+              <span class="hint" :title="nextHint">Next</span>: likes <FlavorText :stat="tastePlan.next.like" />, hates
+              <FlavorText :stat="tastePlan.next.hate" /> · {{ Math.round(tastePlan.next.grade) }}
               <template v-if="Math.round(tastePlan.best) - Math.round(tastePlan.next.grade) <= 2">· near tie</template>
             </p>
 

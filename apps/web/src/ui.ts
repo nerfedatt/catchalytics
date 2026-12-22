@@ -24,6 +24,15 @@ export const STAT_COLORS: Record<string, string> = {
   spe: '#ff6b9a',
 };
 
+/** Taste flavours by the stat they raise, with the game's colours (its taste tile). */
+export const FLAVORS: Record<string, { key: string; name: string; color: string; stat: string }> = {
+  atk: { key: 'spicy', name: 'Spicy', color: '#ff5a4e', stat: 'Attack' },
+  def: { key: 'sour', name: 'Sour', color: '#ffd23f', stat: 'Defense' },
+  spa: { key: 'dry', name: 'Dry', color: '#4ea3ff', stat: 'Sp. Atk' },
+  spd: { key: 'bitter', name: 'Bitter', color: '#4fd16b', stat: 'Sp. Def' },
+  spe: { key: 'sweet', name: 'Sweet', color: '#ff8ad1', stat: 'Speed' },
+};
+
 /** Rarity tiers shown in filters (the game's colours): Common … Legendary, Unique (event Pokémon), Supreme (legendary Megas). */
 export const tiersOf = (d: GameData) => d.tiers.map((t, i) => ({ ...t, index: i }));
 
