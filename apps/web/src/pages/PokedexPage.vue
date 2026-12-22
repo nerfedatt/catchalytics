@@ -7,15 +7,17 @@ import PixelSelect from '../components/PixelSelect.vue';
 import RegionChip from '../components/RegionChip.vue';
 import type { PixelOption } from '../ui.ts';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
-import { qEnum, useQueryState } from '../composables/queryState.ts';
+import { qBool, qEnum, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 
 // Pokédex: species still missing from your dex (Dex hunt) and the forms you lack (Variants), where and when to get them.
+// Dex hunt's shiny mode lists what your shiny dex lacks instead.
 const { data } = useGameData();
 const { save } = useSave();
 const TABS = ['hunt', 'variants'] as const;
 const tab = ref<(typeof TABS)[number]>('hunt');
-useQueryState({ tab: qEnum(tab, 'hunt', TABS) });
+const shiny = ref(false);
+useQueryState({ tab: qEnum(tab, 'hunt', TABS), shiny: qBool(shiny) });
 
 // The clock ticks each minute: timings follow it.
 const now = ref(Date.now());
@@ -37,7 +39,7 @@ const inHours = (t: number) => {
 // ---- Hunt ----
 const targets = computed<HuntTarget[]>(() => {
   void hour.value; // recompute on the hour
-  return data.value?.hunt && save.value ? huntTargets(data.value, save.value, now.value) : [];
+  return data.value?.hunt && save.value ? huntTargets(data.value, save.value, now.value, 'species', { shiny: shiny.value }) : [];
 });
 type Group = 'now' | 'soon' | 'check' | 'later' | 'none';
 const groupOf = (t: HuntTarget): Group => {
@@ -59,10 +61,19 @@ const GROUPS: { key: Group; title: string; hint: string }[] = [
     hint: 'Not found in the chapter data: Megas aside, check the in-game dex (event, item or form change).',
   },
 ];
+const SHINY_HINTS: Partial<Record<Group, string>> = {
+  now: 'A shiny pre-evolution to evolve, a Day Care egg to breed, or a wild spot whose conditions hold right now.',
+  later: 'Locked (chapter, Elite V, a shiny pre-evolution or an item missing), or nothing opens within 24 h.',
+  none: 'No egg, wild spot or Elite ✦ gives it: an event, the Shiny Raid or a trade, if any.',
+};
 const region = ref<string>('all');
 const grouped = computed(() => {
   const list = targets.value.filter((t) => region.value === 'all' || t.species.region === region.value);
-  return GROUPS.map((g) => ({ ...g, items: list.filter((t) => groupOf(t) === g.key) })).filter((g) => g.items.length);
+  return GROUPS.map((g) => ({
+    ...g,
+    hint: (shiny.value && SHINY_HINTS[g.key]) || g.hint,
+    items: list.filter((t) => groupOf(t) === g.key),
+  })).filter((g) => g.items.length);
 });
 const regions = computed(() => [...new Set(targets.value.map((t) => t.species.region))]);
 const regionOptions = computed<PixelOption<string>[]>(() => [
@@ -139,14 +150,29 @@ const variantCount = computed(() => ({
       <template v-if="tab === 'hunt'">
         <div class="strip">
           <span
-            ><b>{{ targets.length }}</b> <span class="muted">species missing from your dex (forms are under Variants)</span></span
+            ><b>{{ targets.length }}</b>
+            <span class="muted">species missing from your {{ shiny ? 'shiny dex' : 'dex' }} (forms are under Variants)</span></span
           >
           <span class="grow" />
+          <button
+            class="btn"
+            :class="{ on: shiny }"
+            :aria-pressed="shiny"
+            :title="shiny ? 'Showing your shiny dex: click for the normal dex' : 'Show what your shiny dex lacks'"
+            @click="shiny = !shiny"
+          >
+            ✨ Shiny
+          </button>
           <label class="muted small"
             >Region
             <PixelSelect v-model="region" :options="regionOptions" />
           </label>
         </div>
+        <p v-if="shiny" class="muted small">
+          Every non-legendary shiny can also come from a shiny trade of the same rarity. Legends are shiny only in Elite ✦, and Arceus never
+          is. Odds are shown, never predicted.
+        </p>
+        <p v-if="!targets.length" class="muted">Nothing missing: your {{ shiny ? 'shiny dex' : 'dex' }} is complete.</p>
         <section v-for="g in grouped" :key="g.key" class="group">
           <h3>
             {{ g.title }} <span class="muted">({{ g.items.length }})</span>
@@ -154,12 +180,12 @@ const variantCount = computed(() => ({
           <p class="muted small">{{ g.hint }}</p>
           <div v-if="g.key === 'none'" class="chips">
             <span v-for="t in g.items" :key="t.species.id" class="mini"
-              ><img :src="spriteUrl(t.species.id)" alt="" loading="lazy" />{{ t.species.name }}</span
+              ><img :src="spriteUrl(t.species.id, shiny)" alt="" loading="lazy" />{{ t.species.name }}</span
             >
           </div>
           <div v-else class="rows">
             <div v-for="t in g.items" :key="t.species.id" class="row" :class="{ open: open.has(t.species.id) }">
-              <img class="sprite" :src="spriteUrl(t.species.id)" alt="" loading="lazy" />
+              <img class="sprite" :src="spriteUrl(t.species.id, shiny)" alt="" loading="lazy" />
               <div class="who">
                 <b>{{ t.species.name }}</b>
                 <small class="muted"><RegionChip :region="t.species.region" /></small>

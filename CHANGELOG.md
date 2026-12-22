@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Pokédex → Dex hunt: ✨ Shiny toggle.** Lists the species your shiny dex still lacks (shiny sprites, `?shiny=1` in the URL) and where a shiny can come from: a shiny pre-evolution to evolve, a Day Care egg of the family's base form (1/512, or 1/16 from a shiny parent, Belue doubling either), wild spots with the region's shiny rate per fight, including the stages a spawn shows up evolved as, and Elite ✦ for legends (locked until Elite V). Statics and one-off gifts aren't listed, and Arceus never is.
+
 ## [0.6.16] - 2026-12-22
 
 **Game:** v0.6.292, build `app.34dfb8a4eb`
