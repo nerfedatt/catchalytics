@@ -1,6 +1,7 @@
-import { shallowRef, toRaw } from 'vue';
+import { shallowRef } from 'vue';
 import type { GameData, MatchupOptions, StatContext } from '@pokecatch/core';
-import type { MetaRequest, MetaResponse } from '../workers/meta.worker.ts';
+import { slice, type MetaRequest, type MetaResponse } from '../workers/jobs.ts';
+import { POOL_SIZE, runJobs } from './pool.ts';
 
 /** Bump when the Meta grade changes, so kept results are dropped. */
 const META_VERSION = 1;
@@ -50,33 +51,49 @@ const storeFor = (d: GameData) => {
   return store.value!;
 };
 
-let worker: Worker | null = null;
-let sentData: GameData | null = null;
-let seq = 0;
-const pending = new Map<number, (r: MetaResponse | null) => void>();
 /** Keys being computed, so a request isn't sent twice. */
 const inFlight = new Set<string>();
+/** Grade medians per game data and options: the first step of every species' grade, computed once. */
+const medians = new WeakMap<GameData, Map<string, Promise<[string, number][]>>>();
 
-function ask(d: GameData, req: MetaRequest): Promise<MetaResponse | null> {
-  if (!worker) {
-    worker = new Worker(new URL('../workers/meta.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent<{ id: number; res?: MetaResponse; error?: string }>) => {
-      const done = pending.get(e.data.id);
-      pending.delete(e.data.id);
-      if (e.data.error) console.error('Meta grades:', e.data.error);
-      done?.(e.data.res ?? null);
+/** Grades on the helper threads: the matchup medians first, then species and copies in slices. */
+async function ask(d: GameData, req: MetaRequest): Promise<MetaResponse | null> {
+  try {
+    const parts = POOL_SIZE * 2;
+    const byOpts = medians.get(d) ?? new Map<string, Promise<[string, number][]>>();
+    medians.set(d, byOpts);
+    const ok = JSON.stringify(req.opts);
+    let m = byOpts.get(ok);
+    if (!m) {
+      m = runJobs(
+        d,
+        Array.from({ length: parts }, (_, part) => ({ kind: 'metaScales' as const, opts: req.opts, part, parts })),
+      ).then((r) => r.flat());
+      byOpts.set(ok, m);
+      m.catch(() => byOpts.delete(ok));
+    }
+    const med = await m;
+    const speciesJobs =
+      req.shinyBonus == null
+        ? []
+        : Array.from({ length: parts }, (_, part) => ({ kind: 'meta' as const, req: { ...req, copies: [] }, medians: med, part, parts }));
+    const copyParts = Math.min(parts, req.copies.length);
+    const copyJobs = Array.from({ length: copyParts }, (_, part) => ({
+      kind: 'meta' as const,
+      req: { ...req, shinyBonus: null, copies: slice(req.copies, part, copyParts) },
+      medians: med,
+      part: 0,
+      parts: 1,
+    }));
+    const res = await runJobs(d, [...speciesJobs, ...copyJobs]);
+    return {
+      species: req.shinyBonus == null ? null : res.slice(0, speciesJobs.length).flatMap((r) => r.species ?? []),
+      copies: Object.assign({}, ...res.map((r) => r.copies)),
     };
+  } catch (err) {
+    console.error('Meta grades:', (err as Error).message);
+    return null;
   }
-  const raw = toRaw(d);
-  if (sentData !== raw) {
-    worker.postMessage({ id: 0, init: raw });
-    sentData = raw;
-  }
-  const id = ++seq;
-  return new Promise((ok) => {
-    pending.set(id, ok);
-    worker!.postMessage({ id, req: JSON.parse(JSON.stringify(req)) });
-  });
 }
 
 export const speciesKey = (o: Required<MatchupOptions>, shinyBonus: number) => `${o.floor}|${o.dexMax}|${shinyBonus}`;

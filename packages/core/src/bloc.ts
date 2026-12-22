@@ -8,6 +8,7 @@
 // We run it with our own random numbers (never the game's seed, which comes from the day and the team).
 import { battleHp, gameMove } from './battle.ts';
 import { fittingTop, teamFits } from './forms.ts';
+import { eliteRank, type LegendTier } from './legend.ts';
 import { battleStats, type StatContext } from './stats.ts';
 import type { BlocRules, BlocStep, GameData, Species, Stats, TypeKey } from './types.ts';
 
@@ -86,7 +87,47 @@ export interface BlocResult {
 }
 
 /** One simulated fight. `rand` is our own generator. */
-export function simulateBloc(d: GameData, team: BlocMember[], boss: Species, taste: BlocTaste, rand: () => number): BlocResult {
+/**
+ * Where you are in the adventure when you start a Pokéblock fight. The game computes your team's stats there as in any
+ * fight (`statsOf`, `maxHp`): levels count up to a zone's or event's cap, ranks above an Elite zone's or League's
+ * tier count ×ELITE.OVER, and inside a zone (but a Mega challenge) the HP boost is lost. The damage formula keeps the
+ * real level. Code `BlocBoss.plan`, checked on build 34dfb8a4eb (2026-12-22).
+ */
+export interface FightPlace {
+  /** Level cap of the zone or event. */
+  level?: number;
+  /** Elite zone or League tier. */
+  tier?: number;
+  /** Inside a zone that isn't a Mega challenge: no HP boost. */
+  noHpBoost?: boolean;
+}
+
+/** The fight place from the save's adventure state; empty when nothing caps your team. */
+export function fightPlaceOf(adv: SaveAdvPlace | null | undefined): FightPlace {
+  const level = adv?.event?.level ?? adv?.zone?.level;
+  const tier = adv?.zone?.elite || adv?.league?.tier;
+  return {
+    ...(level ? { level } : {}),
+    ...(tier ? { tier } : {}),
+    ...(adv?.zone && !adv.zone.mch ? { noHpBoost: true } : {}),
+  };
+}
+
+/** The parts of the save's `adv` that set the fight place. */
+export interface SaveAdvPlace {
+  zone?: { level?: number; elite?: number; mch?: boolean } | null;
+  event?: { level?: number } | null;
+  league?: { tier?: number } | null;
+}
+
+export function simulateBloc(
+  d: GameData,
+  team: BlocMember[],
+  boss: Species,
+  taste: BlocTaste,
+  rand: () => number,
+  place: FightPlace = {},
+): BlocResult {
   const R = blocRules(d);
   const steps = blocSteps(d, taste);
   const n = team.length;
@@ -96,10 +137,16 @@ export function simulateBloc(d: GameData, team: BlocMember[], boss: Species, tas
     total = 0;
   const mem = team.map((t) => {
     const lv = Math.min(100, t.ctx.level);
-    const st = battleStats(t.sp.stats, t.ctx, d.rules.rankStat);
+    // Stats where the fight starts (see FightPlace); the damage formula keeps the real level.
+    const statLv = place.level ? Math.min(t.ctx.level, place.level) : t.ctx.level;
+    const rank = place.tier ? eliteRank(d, t.ctx.rank, place.tier as LegendTier) : t.ctx.rank;
+    const st = battleStats(t.sp.stats, { ...t.ctx, level: statLv, rank }, d.rules.rankStat);
     const key = gameMove(d, t.sp, lv, boss.types);
     const m = key ? d.moves[key] : null;
-    const hp = battleHp(d, st.hp, lv);
+    const b = d.rules.battle;
+    const hp = place.noHpBoost
+      ? Math.floor(st.hp * Math.min(b.hpLevelMax, 1 + (b.hpLevelScale * statLv) / 100))
+      : battleHp(d, st.hp, statLv);
     return {
       st,
       lv,
@@ -225,7 +272,15 @@ export interface BlocEstimate {
 }
 
 /** Monte Carlo over `sims` fights with our own seeds. */
-export function estimateBloc(d: GameData, team: BlocMember[], boss: Species, taste: BlocTaste, sims = 60, seed = 1): BlocEstimate {
+export function estimateBloc(
+  d: GameData,
+  team: BlocMember[],
+  boss: Species,
+  taste: BlocTaste,
+  sims = 60,
+  seed = 1,
+  place: FightPlace = {},
+): BlocEstimate {
   let rnd = seed >>> 0 || 1;
   const rand = () => {
     rnd = (rnd + 0x6d2b79f5) | 0;
@@ -239,7 +294,7 @@ export function estimateBloc(d: GameData, team: BlocMember[], boss: Species, tas
   const dmgBy = team.map(() => 0),
     upFor = team.map(() => 0);
   for (let i = 0; i < sims; i++) {
-    const r = simulateBloc(d, team, boss, taste, rand);
+    const r = simulateBloc(d, team, boss, taste, rand, place);
     stepsSeen.push(r.step);
     prog += r.step + (1 - r.pct);
     dmg += r.dmg;

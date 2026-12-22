@@ -238,13 +238,23 @@ export function scoreIn(data: GameData, sp: Species, mu: Matchup, ctx: StatConte
  * Returns a function so personal scores (level, rank, shiny) use the same scale.
  */
 export function gradeScale(data: GameData, mu: Matchup): (raw: number) => number {
+  return scaleFromMedian(gradeMedian(data, mu));
+}
+
+/** The median raw score `gradeScale` divides by: final non-legendary species in this matchup. */
+export function gradeMedian(data: GameData, mu: Matchup): number {
   const ref = data.species
     .filter((s) => s.final && !s.legendary && !s.mythical)
     .map((s) => scoreIn(data, s, mu).score)
     .sort((a, b) => a - b);
-  const median = ref[Math.floor(ref.length / 2)] || 1;
-  return (raw) => (100 * raw) / median;
+  return ref[Math.floor(ref.length / 2)] || 1;
 }
+
+/** `gradeScale` from a median computed elsewhere (another thread). */
+export const scaleFromMedian =
+  (median: number) =>
+  (raw: number): number =>
+    (100 * raw) / median;
 
 export function letter(grade: number): string {
   return grade >= 160 ? 'S' : grade >= 130 ? 'A' : grade >= 105 ? 'B' : grade >= 85 ? 'C' : 'D';

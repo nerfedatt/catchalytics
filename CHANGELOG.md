@@ -6,6 +6,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.13] - 2026-12-22
+
+**Game:** v0.6.292, build `app.34dfb8a4eb`
+
+### Added
+
+- **Pokéblock: a warning when your fight would be weakened.** The game computes the fight's stats wherever you are in the adventure. In an Elite zone or League, ranks above the tier count ×0.1, so at tier I a rank V Pokémon fights as rank 1.4. In a zone with a level cap, levels count up to that cap. When your save is in such a place, the page says so, and shows how far your team would get from there next to how far it gets from outside. **Leave the zone before you fight.**
+
+### Changed
+
+- **Faster simulations, on several threads.** Heavy simulations now spread over your processor's cores: all but two, at most 16 (4 on devices with 4 GB of memory or less). Threads start only when there's work and stop after a minute idle.
+  - Candy Factory suggestion: about 12 s → 3 s on a 20-core machine. Its "why" chips: about 8 s → 1.4 s.
+  - The Pokéblock level-up check and the Ranking page's Meta grades are split across threads too.
+  - Results are the same as before: every simulated run keeps its own random draws, whichever thread runs it.
+- **Candy Factory search:** each round now tries every swap together and keeps the best one, instead of trying them one by one. On your save it lands on the same teams.
+
+### Fixed
+
+- **0.6.12 didn't deploy** (a removed file was still in use). This release replaces it.
+
 ## [0.6.12] - 2026-12-22
 
 **Game:** v0.6.29, build `app.3e8639af06`
