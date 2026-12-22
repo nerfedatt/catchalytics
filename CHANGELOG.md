@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-22
+
+**Game:** v0.6.292, build `app.34dfb8a4eb`
+
 ### Fixed
 
 - **Busy-Pokémon icon** (Day Care, Underground) on team cards: smaller, in the top-right corner next to the card's tag. It was showing at sprite size.
