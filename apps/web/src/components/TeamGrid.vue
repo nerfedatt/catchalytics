@@ -106,8 +106,8 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
   gap: 4px;
 }
 .tmon .where {
-  width: 16px;
-  height: 16px;
+  width: 32px;
+  height: 32px;
 }
 .up {
   color: var(--green);
