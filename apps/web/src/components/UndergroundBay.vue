@@ -400,6 +400,8 @@ header b {
   position: absolute;
   top: 4px;
   right: 4px;
+  width: 16px;
+  height: 16px;
 }
 .mon .up {
   color: var(--green);
