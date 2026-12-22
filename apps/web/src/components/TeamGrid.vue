@@ -49,8 +49,10 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
       @keydown.enter="clickable && emit('open', m.mon.uid)"
     >
       <span v-if="m.mon.rank" class="rank">{{ roman(m.mon.rank) }}</span>
-      <span v-if="m.tag" class="tag" :class="m.tagTone">{{ m.tag }}</span>
-      <PlaceIcon v-if="placeOf(m.mon.uid) !== 'pc'" class="where" :where="placeOf(m.mon.uid)" />
+      <span v-if="m.tag || placeOf(m.mon.uid) !== 'pc'" class="corner">
+        <span v-if="m.tag" class="tag" :class="m.tagTone">{{ m.tag }}</span>
+        <PlaceIcon v-if="placeOf(m.mon.uid) !== 'pc'" class="where" :where="placeOf(m.mon.uid)" />
+      </span>
       <img :src="spriteUrl(m.mon.id, !!m.mon.shiny)" :alt="m.sp.name" loading="lazy" />
       <b><span v-if="m.mon.shiny" class="gold">✦</span> {{ m.sp.name }}</b>
       <small class="muted"
@@ -94,10 +96,18 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
 .tmon.busy {
   border-style: dashed;
 }
-.where {
+/* Top-right: the tag (Out…) and the icon of where a busy Pokémon is. */
+.corner {
   position: absolute;
-  bottom: 4px;
+  top: 4px;
   right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tmon .where {
+  width: 16px;
+  height: 16px;
 }
 .up {
   color: var(--green);
@@ -124,9 +134,6 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
   color: var(--yellow);
 }
 .tag {
-  position: absolute;
-  top: 4px;
-  right: 4px;
   padding: 0 4px;
   border-radius: var(--r-xs);
   background: var(--green);
