@@ -8,6 +8,8 @@ import {
   effectiveness,
   gameMove,
   letter,
+  META_CONTENTS,
+  metaGrade,
   scoreIn,
   statContextOf,
   tasteEffect,
@@ -20,10 +22,11 @@ import {
   type StatKey,
 } from '@pokecatch/core';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { allGrades, GENERIC_SHINY_BONUS, scaleFor } from '../composables/rankings.ts';
+import { allGrades, GENERIC_SHINY_BONUS, META_KEY, scaleFor } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
-import { gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
+import { FLAVORS, gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
 import FamilyTree from './FamilyTree.vue';
+import FlavorText from './FlavorText.vue';
 import TypeChip from './TypeChip.vue';
 
 const props = defineProps<{
@@ -105,7 +108,28 @@ const groups = computed(() =>
     };
   }),
 );
+/**
+ * The Rankings' Meta grade (this season's bosses and biomes), combined from the grades above: they already cover every
+ * matchup the meta counts. Move: the one that's best in the most of them, like the Meta tab.
+ */
+const meta = computed(() => {
+  const inMeta = new Set<string>(META_CONTENTS.map((c) => c.key));
+  const rows = grades.value.filter((x) => inMeta.has(x.matchup.group));
+  if (!rows.length) return null;
+  const byKey = new Map(rows.map((x) => [x.matchup.key, x]));
+  const list = rows.map((x) => x.matchup);
+  const votes = new Map<string, number>();
+  for (const x of rows) if (x.detail.bestMove) votes.set(x.detail.bestMove, (votes.get(x.detail.bestMove) ?? 0) + 1);
+  const mine = rows.every((x) => x.mine) ? metaGrade(list, (mu) => byKey.get(mu.key)!.mine!.grade) : null;
+  return {
+    species: metaGrade(list, (mu) => byKey.get(mu.key)!.grade),
+    mine,
+    move: [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
+  };
+});
 const selected = ref(props.matchupKey);
+const metaOn = computed(() => selected.value === META_KEY && !!meta.value);
+/** The matchup for the per-opponent panel and the taste plan; Overall while Meta (not a single fight) is picked. */
 const sel = computed(() => grades.value.find((g) => g.matchup.key === selected.value) ?? grades.value[0]);
 
 const base = computed(() => props.species.stats);
@@ -209,19 +233,7 @@ watch(
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 
 // ---- Taste: hated stat −20%, liked stats from fed levels (0 … 25 → +0 … +20%, front-loaded).
-const FLAVOR: Record<string, string> = { atk: 'spicy', def: 'sour', spa: 'dry', spd: 'bitter', spe: 'sweet' };
 const TASTE_MAX = 25;
-/** Level a rainbow block starts a liked stat at: where the curve gives +10% (about 9.04). */
-const RAINBOW_LV = (() => {
-  let lo = 0,
-    hi = TASTE_MAX;
-  for (let i = 0; i < 40; i++) {
-    const m = (lo + hi) / 2;
-    if (tasteEffect(m) < 0.1) lo = m;
-    else hi = m;
-  }
-  return lo;
-})();
 const pctStr = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(1)}%`;
 const myTaste = computed(() => {
   const t = myCopy.value?.taste;
@@ -232,7 +244,6 @@ const myTaste = computed(() => {
     .filter(([, lv]) => lv)
     .map(([k, lv]) => ({
       k,
-      lv: lv!,
       eff: tasteEffect(lv!),
       blocks: Math.max(0, Math.ceil(TASTE_MAX - lv! - 1e-6)),
       from: plain[k as StatKey],
@@ -249,11 +260,6 @@ const tastePlan = computed(() => {
   const current = myTaste.value ? scale(scoreIn(d.value, props.species, mu, c).score) : null;
   return { ...plan, label: mu.label, mine: !!mineCtx.value, best: plan.grade, current };
 });
-const levelHint = computed(
-  () =>
-    `Taste level: a rainbow block starts the liked stat at level ${RAINBOW_LV.toFixed(2)} (+10%), and each flavour block adds 1, ` +
-    `up to ${TASTE_MAX} (+20%). The curve is front-loaded, and two liked stats share the +20% cap.`,
-);
 const nextHint =
   'Runner-up: the best pair that likes a different stat. Within 2 points it is a near tie: pick by use ' +
   '(the attack stat for raids and fast KOs, the weaker defence to last longer).';
@@ -262,7 +268,9 @@ const planHint = computed(
     `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
     `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: every liked (+20%) and hated (−20%) pair is graded. ` +
     `No grade counts Speed (it only sets turn order), so hating it is free. ` +
-    `The main attack stat wins when its best pair is within 1 point of the best.`,
+    `The main attack stat wins when its best pair is within 1 point of the best. ` +
+    `Grade with no taste → with the best one` +
+    (tastePlan.value.current != null ? `; your current taste gives ${Math.round(tastePlan.value.current)}.` : '.'),
 );
 
 const glow = computed(() => {
@@ -311,6 +319,13 @@ const foesHint = computed(() =>
       `Rounds needed to KO each other from full HP, statuses included (expected value); red when the foe KOs first.`
     : `${sel.value.mine ? 'Your copy.' : 'Lv100, rank 0.'} Hit: expected damage of the move the game picks against that opponent. ` +
       `Lasts: how many of its strongest attacks it takes (relative).`,
+);
+
+const metaHint = computed(
+  () =>
+    `${meta.value?.mine ? 'Species at Lv100, rank 0, and your copy.' : 'Lv100, rank 0.'} Each boss's grade goes through ` +
+    `a bounded curve (one crushed boss can't carry the rest), averaged per content, then the contents weigh the same. ` +
+    `Same as the Rankings' Meta tab; the taste plan uses Overall here.`,
 );
 
 const onKey = (e: KeyboardEvent) => {
@@ -450,35 +465,35 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
             </p>
             <template v-else>
               <p class="tline">
-                Hates <b class="bad">{{ STAT_LABELS[myTaste.h] }}</b> −20%
+                <span class="bad">Hates</span> <FlavorText :stat="myTaste.h" /> −20%
                 <span class="muted">· {{ myTaste.hFrom }} → {{ myTaste.hTo }}</span>
               </p>
               <p v-for="l in myTaste.likes" :key="l.k" class="tline">
-                Likes <b class="good">{{ STAT_LABELS[l.k] }}</b> {{ pctStr(l.eff) }}
+                <span class="good">Likes</span> <FlavorText :stat="l.k" /> {{ pctStr(l.eff) }}
                 <span class="muted"
-                  >· {{ l.from }} → {{ l.to }} · <span class="hint" :title="levelHint">Lv {{ l.lv.toFixed(1) }}/{{ TASTE_MAX }}</span
-                  ><template v-if="l.blocks">
+                  >· {{ l.from }} → {{ l.to
+                  }}<template v-if="l.blocks">
                     · {{ l.blocks
-                    }}<img class="blk" :src="itemUrl(`taste-${FLAVOR[l.k]}`)" :alt="FLAVOR[l.k]" :title="`${FLAVOR[l.k]} blocks`" />to
-                    +20%</template
+                    }}<img
+                      class="blk"
+                      :src="itemUrl(`taste-${FLAVORS[l.k].key}`)"
+                      :alt="FLAVORS[l.k].name"
+                      :title="`${FLAVORS[l.k].name} blocks`"
+                    />to +20%</template
                   ><template v-else> · full</template></span
                 >
               </p>
             </template>
             <p class="tline">
-              <span class="hint" :title="planHint">Best</span>: likes <b class="good">{{ STAT_LABELS[tastePlan.like] }}</b>, hates
-              <b class="bad">{{ STAT_LABELS[tastePlan.hate] }}</b>
+              <span class="hint" :title="planHint">Best</span>: <span class="good">likes</span> <FlavorText :stat="tastePlan.like" />,
+              <span class="bad">hates</span> <FlavorText :stat="tastePlan.hate" />
               <span class="muted"
-                >· {{ tastePlan.label }} {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b><template
-                  v-if="tastePlan.current != null"
-                >
-                  · now {{ Math.round(tastePlan.current) }}</template
-                ></span
+                >· {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b></span
               >
             </p>
             <p v-if="tastePlan.next" class="tline muted">
-              <span class="hint" :title="nextHint">Next</span>: likes {{ STAT_LABELS[tastePlan.next.like] }}, hates
-              {{ STAT_LABELS[tastePlan.next.hate] }} · {{ Math.round(tastePlan.next.grade) }}
+              <span class="hint" :title="nextHint">Next</span>: likes <FlavorText :stat="tastePlan.next.like" />, hates
+              <FlavorText :stat="tastePlan.next.hate" /> · {{ Math.round(tastePlan.next.grade) }}
               <template v-if="Math.round(tastePlan.best) - Math.round(tastePlan.next.grade) <= 2">· near tie</template>
             </p>
 
@@ -522,7 +537,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                     @click="toggleFold(g.key)"
                   >
                     <i class="chev" :class="{ shut: g.folded }" />{{ g.label }}
-                    <small class="muted">{{ g.rows.length }}</small>
+                    <small class="muted">{{ g.rows.length + (g.key === 'general' && meta ? 1 : 0) }}</small>
                     <small v-if="g.folded && g.best && g.rows.length > 1" class="muted fbest"
                       >best: {{ g.best.matchup.label }} {{ Math.round(g.best.grade) }}</small
                     >
@@ -550,14 +565,40 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                     <span class="g mine">{{ x.mine ? Math.round(x.mine.grade) : '–' }}</span>
                     <span class="mv muted">{{ move(x.detail.bestMove)?.name ?? '–' }}</span>
                   </button>
+                  <button
+                    v-if="g.key === 'general' && meta"
+                    class="mrow"
+                    :class="{ on: metaOn }"
+                    title="This season's bosses and biomes, as on the Rankings' Meta tab"
+                    @click="selected = META_KEY"
+                  >
+                    <span class="mname">Meta</span>
+                    <span class="g" :style="{ color: gradeColor(letter(meta.species.grade)) }"
+                      >{{ letter(meta.species.grade) }} {{ Math.round(meta.species.grade) }}</span
+                    >
+                    <span class="g mine">{{ meta.mine ? Math.round(meta.mine.grade) : '–' }}</span>
+                    <span class="mv muted">{{ move(meta.move)?.name ?? '–' }}</span>
+                  </button>
                 </div>
               </div>
             </div>
           </div>
 
           <div class="col">
-            <h3>{{ sel.matchup.label }} <small class="muted hint" :title="foesHint">per opponent</small></h3>
-            <div v-if="duels" class="foes scroll">
+            <template v-if="metaOn && meta">
+              <h3>Meta <small class="muted hint" :title="metaHint">per content</small></h3>
+              <div class="foes scroll">
+                <div class="mcrow fhead muted"><span>Content</span><span>Bosses</span><span>Species</span><span>Yours</span></div>
+                <div v-for="(p, i) in meta.species.parts" :key="p.key" class="mcrow">
+                  <span>{{ p.label }}</span>
+                  <span>{{ p.n }}</span>
+                  <span :style="{ color: gradeColor(letter(p.grade)) }">{{ letter(p.grade) }} {{ Math.round(p.grade) }}</span>
+                  <span>{{ meta.mine ? Math.round(meta.mine.parts[i].grade) : '–' }}</span>
+                </div>
+              </div>
+            </template>
+            <h3 v-else>{{ sel.matchup.label }} <small class="muted hint" :title="foesHint">per opponent</small></h3>
+            <div v-if="!metaOn && duels" class="foes scroll">
               <div class="drow fhead muted"><span>Opponent</span><span>Your move</span><span>KO in</span><span>Faints in</span></div>
               <div v-for="(f, i) in duels" :key="i" class="drow" :class="{ lost: (f.die ?? 0) < (f.kill ?? 0) }">
                 <span class="dfoe"
@@ -569,7 +610,7 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                 <span>{{ f.die! >= 1000 ? '∞' : f.die!.toFixed(1) }}</span>
               </div>
             </div>
-            <div v-else class="foes scroll">
+            <div v-else-if="!metaOn" class="foes scroll">
               <div class="frow fhead muted"><span>Opponent</span><span>Move</span><span>×</span><span>Hit</span><span>Lasts</span></div>
               <div v-for="(f, i) in (sel.mine ?? sel).detail.perFoe" :key="i" class="frow">
                 <span class="ftypes"><TypeChip v-for="t in f.foe" :key="t" :type="t" /></span>
@@ -1125,6 +1166,17 @@ h4 {
   border-bottom: 1px solid var(--line);
 }
 .frow > span:nth-child(n + 3) {
+  text-align: right;
+}
+.mcrow {
+  display: grid;
+  grid-template-columns: 1.6fr 56px 70px 56px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mcrow > span:nth-child(n + 2) {
   text-align: right;
 }
 .drow {

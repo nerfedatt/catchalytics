@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import {
+  allSpecies,
   bestTaste,
   gemTierOf,
   SUPREME,
@@ -16,13 +17,15 @@ import {
   type TastePair,
   type StatContext,
 } from '@pokecatch/core';
+import FlavorText from '../components/FlavorText.vue';
+import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qList, useQueryState } from '../composables/queryState.ts';
-import { scaleFor } from '../composables/rankings.ts';
+import { scaleFor, useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
-import { gradeColor, roman, STAT_LABELS } from '../ui.ts';
+import { FLAVORS, gradeColor, roman } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
@@ -173,25 +176,28 @@ const levelUps = computed<Row[]>(() => {
 });
 
 // ---------------------------------------------------------------- Tastes
-const FLAVOR: Partial<Record<StatKey, string>> = { atk: 'spicy', def: 'sour', spa: 'dry', spd: 'bitter', spe: 'sweet' };
 const TASTE_MAX = 25;
 /**
  * A change that gains less than this many grade points (a near tie, as on the detail card) isn't worth it: a reroll
  * costs ≈4 rainbow blocks and wipes the fed ones, and switching the liked stat re-feeds up to 25 blocks.
  */
 const SWITCH_MIN = 2;
-const tasteLabel = (t: SaveMon['taste']) => {
-  if (!t?.h) return 'no taste';
-  const likes = Object.entries(t.up ?? {})
-    .filter(([, lv]) => lv)
-    .map(([k, lv]) => `♥${STAT_LABELS[k]} ${Math.floor(lv!)}`);
-  return [...likes, `✗${STAT_LABELS[t.h]}`].join(' ');
-};
-
-interface TasteRow extends Row {
+interface TasteRow {
+  x: OwnedMon;
+  now: number;
+  after: number;
   step: 'roll' | 'reroll' | 'feed';
-  like: StatKey;
-  hate: StatKey;
+  /** Current liked stats (most fed first) and hated stat; no hate when not rolled yet. */
+  likes: StatKey[];
+  hate?: StatKey;
+  /** Target taste, shown only when it differs from the current pick. */
+  to: { like: StatKey; hate: StatKey };
+  changed: boolean;
+  blocks: number;
+  have: number;
+  rainbow: number;
+  /** Liked stats that feeding the target drains. */
+  drains: StatKey[];
 }
 
 /**
@@ -216,33 +222,32 @@ const tasteUps = computed<TasteRow[]>(() => {
     // Keep the current hate, then the current (most fed) liked stat, unless changing it gains SWITCH_MIN points.
     const close = (p?: TastePair) => !!p && plan.grade - p.grade < SWITCH_MIN;
     const keepHate = t && plan.pairs.find((p) => p.hate === t.h);
-    const mainLike = Object.entries(t?.up ?? {}).sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))[0]?.[0];
-    const keepBoth = t && plan.pairs.find((p) => p.hate === t.h && p.like === mainLike);
+    const likes = (Object.entries(t?.up ?? {}) as [StatKey, number | undefined][])
+      .filter(([, lv]) => lv)
+      .sort(([, a], [, b]) => b! - a!)
+      .map(([k]) => k);
+    const keepBoth = t && plan.pairs.find((p) => p.hate === t.h && p.like === likes[0]);
     const target = close(keepBoth) ? keepBoth! : close(keepHate) ? keepHate! : plan;
     const step = !t ? 'roll' : t.h !== target.hate ? 'reroll' : 'feed';
-    const lv = t?.up?.[target.like] ?? 0;
-    const blocks = Math.max(0, Math.ceil(TASTE_MAX - lv - 1e-6));
+    const blocks = Math.max(0, Math.ceil(TASTE_MAX - (t?.up?.[target.like] ?? 0) - 1e-6));
     if (step === 'feed' && !blocks) continue;
-    const flavor = FLAVOR[target.like]!,
-      have = bagItems[`taste-${flavor}`] ?? 0,
-      rainbow = bagItems['mystery-candy'] ?? 0;
-    const hate = STAT_LABELS[target.hate];
-    const cost =
-      step === 'feed'
-        ? `${blocks} ${flavor} block${blocks > 1 ? 's' : ''} (have ${have})`
-        : `${step === 'roll' ? 'Rainbow blocks' : 'Reroll'} until it hates ${hate}, then ≈16–25 ${flavor} blocks`;
-    const others = Object.entries(t?.up ?? {}).filter(([k, v]) => v && k !== target.like);
-    const note =
-      step === 'feed'
-        ? others.length
-          ? `Feeding ${STAT_LABELS[target.like]} drains ${others.map(([k]) => STAT_LABELS[k]).join(' and ')}`
-          : undefined
-        : `${step === 'roll' ? '1 in 5 on the first draw, then' : 'Wipes the fed blocks;'} 1 in 4 per reroll · have ${rainbow} rainbow, ${have} ${flavor}`;
-    out.push({ x, now: gradeOf(x.sp, x.wire.ctx), after: target.grade, cost, note, step, like: target.like, hate: target.hate });
+    out.push({
+      x,
+      now: gradeOf(x.sp, x.wire.ctx),
+      after: target.grade,
+      step,
+      likes,
+      hate: t?.h,
+      to: { like: target.like, hate: target.hate },
+      changed: step !== 'feed' || likes[0] !== target.like,
+      blocks,
+      have: bagItems[`taste-${FLAVORS[target.like].key}`] ?? 0,
+      rainbow: bagItems['mystery-candy'] ?? 0,
+      drains: step === 'feed' ? likes.filter((k) => k !== target.like) : [],
+    });
   }
   return out.sort((a, b) => b.after - a.after).slice(0, 30);
 });
-const STEP_LABEL = { roll: 'Roll', reroll: 'Reroll', feed: 'Feed' } as const;
 
 /** Evolutions you can do now: unranked copies at the level, or with the item in your bag. Ranked Pokémon can't evolve. */
 const evolutions = computed(() => {
@@ -279,6 +284,20 @@ const evolutions = computed(() => {
 
 const g = (v: number) => ({ text: `${letter(v)} ${Math.round(v)}`, color: gradeColor(letter(v)) });
 const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}` : ''}`;
+
+// ---------------------------------------------------------------- Detail card
+const bonus = useShinyBonus(data);
+const opened = ref<{ id: number; shiny: boolean } | null>(null);
+const openSpecies = (id: number, shiny: boolean) => (opened.value = { id, shiny });
+const openMon = (x: OwnedMon) => openSpecies(x.mon.id, !!x.mon.shiny);
+const openedSpecies = computed(() =>
+  data.value && opened.value ? allSpecies(data.value).find((s) => s.id === opened.value!.id) : undefined,
+);
+/** Your best copy of the opened species, in the card's normal/shiny mode. */
+const openedMon = computed(() => {
+  const o = opened.value;
+  return (o && bestCopies.value.find((x) => x.mon.id === o.id && !!x.mon.shiny === o.shiny)?.mon) || null;
+});
 </script>
 
 <template>
@@ -400,7 +419,8 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
         <div v-for="r in rankUps" :key="r.x.mon.uid" class="urow">
           <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
           <span class="who"
-            ><b><span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</b
+            ><button type="button" class="name" title="Show its detail card" @click="openMon(r.x)">
+              <span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</button
             ><small class="muted">{{ monLabel(r.x.mon) }} → R{{ roman((r.x.mon.rank ?? 0) + 1) }}</small></span
           >
           <span class="gr"
@@ -429,7 +449,8 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
         <div v-for="r in levelUps" :key="r.x.mon.uid" class="urow">
           <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
           <span class="who"
-            ><b><span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</b
+            ><button type="button" class="name" title="Show its detail card" @click="openMon(r.x)">
+              <span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</button
             ><small class="muted">{{ monLabel(r.x.mon) }}</small></span
           >
           <span class="gr"
@@ -457,20 +478,43 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
         <div v-for="r in tasteUps" :key="r.x.mon.uid" class="urow">
           <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
           <span class="who"
-            ><b><span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</b
+            ><button type="button" class="name" title="Show its detail card" @click="openMon(r.x)">
+              <span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</button
             ><small class="muted"
-              >{{ monLabel(r.x.mon) }} · {{ tasteLabel(r.x.mon.taste) }} → ♥{{ STAT_LABELS[r.like] }} ✗{{ STAT_LABELS[r.hate] }}</small
-            ></span
-          >
+              >{{ monLabel(r.x.mon) }} ·
+              <template v-if="r.hate"
+                ><template v-if="r.likes.length"
+                  ><span class="like">Likes</span>
+                  <template v-for="(k, i) in r.likes" :key="k">{{ i ? ', ' : '' }}<FlavorText :stat="k" /></template> · </template
+                ><span class="hate">Hates</span> <FlavorText :stat="r.hate"
+              /></template>
+              <template v-else>no taste</template>
+              <template v-if="r.changed">
+                → <span class="like">Likes</span> <FlavorText :stat="r.to.like" /> · <span class="hate">Hates</span>
+                <FlavorText :stat="r.to.hate" /></template></small
+          ></span>
           <span class="gr"
             ><span :style="{ color: g(r.now).color }">{{ g(r.now).text }}</span> →
             <span :style="{ color: g(r.after).color }">{{ g(r.after).text }}</span></span
           >
-          <span class="cost"
-            ><span
-              ><span class="step" :class="r.step">{{ STEP_LABEL[r.step] }}</span> {{ r.cost }}</span
-            ><small class="muted">{{ r.note }}</small></span
-          >
+          <span class="cost">
+            <span v-if="r.step === 'feed'"
+              ><span class="step feed">Feed</span> {{ r.blocks }} <FlavorText :stat="r.to.like" /> block{{ r.blocks > 1 ? 's' : '' }}
+              <span class="muted">(have {{ r.have }})</span></span
+            >
+            <span v-else
+              ><span class="step" :class="r.step">{{ r.step === 'roll' ? 'Roll' : 'Reroll' }}</span> until it hates
+              <FlavorText :stat="r.to.hate" />, then ≈16–25 <FlavorText :stat="r.to.like" /> blocks</span
+            >
+            <small v-if="r.step !== 'feed'" class="muted"
+              >{{ r.step === 'roll' ? '1 in 5 on the first draw, then' : 'Wipes the fed blocks;' }} 1 in 4 per reroll · have
+              {{ r.rainbow }} rainbow, {{ r.have }} <FlavorText :stat="r.to.like"
+            /></small>
+            <small v-else-if="r.drains.length" class="muted"
+              ><FlavorText :stat="r.to.like" /> blocks drain
+              <template v-for="(k, i) in r.drains" :key="k">{{ i ? ' and ' : '' }}<FlavorText :stat="k" /></template
+            ></small>
+          </span>
         </div>
       </div>
     </section>
@@ -491,7 +535,14 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
         <div v-for="e in evolutions" :key="e.x.mon.uid + e.to.id" class="urow" :class="{ wait: !e.ready }">
           <img :src="spriteUrl(e.x.mon.id, !!e.x.mon.shiny)" alt="" />
           <span class="who"
-            ><b>{{ e.x.sp.name }} → {{ e.to.name }}</b
+            ><span class="name-row"
+              ><button type="button" class="name" title="Show its detail card" @click="openMon(e.x)">
+                <span v-if="e.x.mon.shiny" class="gold">✦</span>{{ e.x.sp.name }}
+              </button>
+              →
+              <button type="button" class="name" title="Show its detail card" @click="openSpecies(e.to.id, !!e.x.mon.shiny)">
+                {{ e.to.name }}
+              </button></span
             ><small class="muted">{{ monLabel(e.x.mon) }} · {{ e.how }}</small></span
           >
           <span class="gr"
@@ -503,6 +554,17 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
       </div>
     </section>
   </template>
+
+  <PokemonDetail
+    v-if="openedSpecies && data"
+    :species="openedSpecies"
+    :shiny="opened!.shiny"
+    :mine="openedMon"
+    :bonus="bonus"
+    matchup-key="overall"
+    @open="openSpecies"
+    @close="opened = null"
+  />
 </template>
 
 <style scoped>
@@ -697,6 +759,22 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
 .who b {
   font-weight: 400;
 }
+.name {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.name:hover {
+  text-decoration: underline;
+}
+.name .gold {
+  margin-right: 4px;
+}
 .new {
   color: var(--green);
 }
@@ -713,5 +791,12 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
 }
 .step.feed {
   color: var(--green);
+}
+/* Same colours as the detail card's taste lines. */
+.like {
+  color: var(--green);
+}
+.hate {
+  color: #ff7a7a;
 }
 </style>
