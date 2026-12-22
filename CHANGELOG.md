@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Runner-up taste** on the Pokémon card, under **Best**: the best pair that likes a different stat, with its grade. **Near tie** marks a gap of 2 points or less: pick by use (the attack stat for raids and fast KOs, the weaker defence to last longer).
+
 ## [0.6.11] - 2026-12-21
 
 **Game:** v0.6.29, build `app.3e8639af06`

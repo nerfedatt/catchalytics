@@ -17,6 +17,8 @@ export interface TastePlan extends TastePair {
   g0: number;
   /** Every pair, best first. */
   pairs: TastePair[];
+  /** Best pair that likes a different stat than the pick, to show how close the call is. */
+  next?: TastePair;
 }
 
 /** Hate preference on an exact tie: Speed (only turn order, no grade counts it), then the unused attack stat. */
@@ -47,5 +49,6 @@ export function bestTaste(
     for (const hate of TASTE_STATS) if (hate !== like) pairs.push({ like, hate, grade: g({ [like]: 1.2, [hate]: 0.8 }) });
   pairs.sort((a, b) => b.grade - a.grade || tie(a.hate) - tie(b.hate));
   const top = pairs.find((p) => p.like === main && p.grade >= pairs[0].grade - 1 - 1e-9) ?? pairs[0];
-  return { ...top, g0: g({}), pairs };
+  const next = pairs.find((p) => p.like !== top.like);
+  return { ...top, g0: g({}), pairs, next };
 }

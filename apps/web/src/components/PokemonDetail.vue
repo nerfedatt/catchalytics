@@ -254,6 +254,9 @@ const levelHint = computed(
     `Taste level: a rainbow block starts the liked stat at level ${RAINBOW_LV.toFixed(2)} (+10%), and each flavour block adds 1, ` +
     `up to ${TASTE_MAX} (+20%). The curve is front-loaded, and two liked stats share the +20% cap.`,
 );
+const nextHint =
+  'Runner-up: the best pair that likes a different stat. Within 2 points it is a near tie: pick by use ' +
+  '(the attack stat for raids and fast KOs, the weaker defence to last longer).';
 const planHint = computed(
   () =>
     `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
@@ -472,6 +475,11 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                   · now {{ Math.round(tastePlan.current) }}</template
                 ></span
               >
+            </p>
+            <p v-if="tastePlan.next" class="tline muted">
+              <span class="hint" :title="nextHint">Next</span>: likes {{ STAT_LABELS[tastePlan.next.like] }}, hates
+              {{ STAT_LABELS[tastePlan.next.hate] }} · {{ Math.round(tastePlan.next.grade) }}
+              <template v-if="Math.round(tastePlan.best) - Math.round(tastePlan.next.grade) <= 2">· near tie</template>
             </p>
 
             <h3>
