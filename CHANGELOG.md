@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 **Game:** v0.6.292, build `app.34dfb8a4eb`
 
+### Added
+
+- **Detail card Meta grade**: General has a Meta row (species, yours, move) that matches the Rankings' Meta tab. Click it for the grade per content (Legend bosses, Mega raids, Underground, Pokéblock bosses).
+
 ### Changed
 
 - **Tastes by flavour name**: the Power-Ups Taste boost rows and the detail card's taste section name tastes by flavour (Spicy, Sour, Dry, Bitter, Sweet) in the game's colours, with the stat on hover. "Likes" is green and "Hates" red, instead of ♥ and ✗.
