@@ -41,6 +41,25 @@ export function estimateCandyFloor(
   sims = 24,
   skipBelow = 41,
 ): CandyFloorEstimate {
+  const g = candyChain(candyRules(d).STEP, skipBelow);
+  let r = g.next();
+  while (!r.done) r = g.next(candyStretchCounts(d, team, type, dexMax, r.value, 0, sims).map((x) => x / sims));
+  return r.value;
+}
+
+/**
+ * Sims `s0`..`s1 - 1` of the stretch starting at floor `from`, from full HP: how many cleared 0..STEP-1 fight floors.
+ * Sim `s` always draws the same foes and fight stream, so a stretch's sims can be split over threads and summed.
+ */
+export function candyStretchCounts(
+  d: GameData,
+  team: Fighter[],
+  type: TypeKey,
+  dexMax: number,
+  from: number,
+  s0: number,
+  s1: number,
+): number[] {
   const c = candyRules(d);
   const pool = candyPool(d, type, dexMax);
   const trainer = d.rules.battle.enemyDamage.trainer ?? 0.9;
@@ -52,39 +71,40 @@ export function estimateCandyFloor(
       cache.set(key, (f = foeFighter(d, sp, { level: candyLevel(d, floor), rank: candyRank(d, floor), statMult: candyMult(d, floor) })));
     return f;
   };
-  /** Distribution of fight floors cleared in the stretch starting at `from` (0..STEP-1). */
-  const stretch = (from: number): number[] => {
-    const n = c.STEP - 1;
-    const dist = new Array(n + 1).fill(0);
-    for (let s = 0; s < sims; s++) {
-      const foeRand = mulberry32(4241 + from * 7919 + s * 104729);
-      const fightRand = mulberry32(9173 + from * 6007 + s * 130363);
-      const foes = Array.from({ length: n * c.SIZE }, () => pool[Math.floor(foeRand() * pool.length)]);
-      const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
-      let cleared = 0,
-        alive = true;
-      for (let fl = from; fl < from + n && alive; fl++) {
-        for (let i = 0; i < c.SIZE && alive; i++)
-          alive = simFight(d, members, foeAt(foes[(fl - from) * c.SIZE + i], fl), trainer, fightRand).survived;
-        if (alive) cleared++;
-      }
-      dist[cleared] += 1 / sims;
+  const n = c.STEP - 1;
+  const counts = new Array<number>(n + 1).fill(0);
+  for (let s = s0; s < s1; s++) {
+    const foeRand = mulberry32(4241 + from * 7919 + s * 104729);
+    const fightRand = mulberry32(9173 + from * 6007 + s * 130363);
+    const foes = Array.from({ length: n * c.SIZE }, () => pool[Math.floor(foeRand() * pool.length)]);
+    const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
+    let cleared = 0,
+      alive = true;
+    for (let fl = from; fl < from + n && alive; fl++) {
+      for (let i = 0; i < c.SIZE && alive; i++)
+        alive = simFight(d, members, foeAt(foes[(fl - from) * c.SIZE + i], fl), trainer, fightRand).survived;
+      if (alive) cleared++;
     }
-    return dist;
-  };
+    counts[cleared]++;
+  }
+  return counts;
+}
+
+/** Chains stretch odds into a run estimate: yields the next stretch's start floor and takes its distribution back. */
+function* candyChain(step: number, skipBelow: number): Generator<number, CandyFloorEstimate, number[]> {
   const stretches: { from: number; clear: number }[] = [];
   let reach = 1,
     ended = 0,
     expected = 0,
     median = -1,
     from = 1;
-  const first = stretch(skipBelow);
-  if (first[c.STEP - 1] >= 0.98) from = skipBelow;
-  for (; from < 400 && reach > 0.003; from += c.STEP) {
-    const dist = from === skipBelow ? first : stretch(from);
-    const clear = dist[c.STEP - 1];
+  const first = yield skipBelow;
+  if (first[step - 1] >= 0.98) from = skipBelow;
+  for (; from < 400 && reach > 0.003; from += step) {
+    const dist = from === skipBelow ? first : yield from;
+    const clear = dist[step - 1];
     stretches.push({ from, clear });
-    for (let k = 0; k < c.STEP - 1; k++) {
+    for (let k = 0; k < step - 1; k++) {
       const p = reach * dist[k];
       expected += p * (from - 1 + k);
       ended += p;
@@ -95,6 +115,66 @@ export function estimateCandyFloor(
   expected += reach * (from - 1);
   if (median < 0) median = from - 1;
   return { expected, median, stretches };
+}
+
+/** A stretch to simulate for `candyEstimator`: all `sims` of the stretch from floor `from`. */
+export interface CandyStretchJob {
+  team: Candidate[];
+  from: number;
+  sims: number;
+}
+/** Runs stretch jobs (the web app spreads them over threads): per job, its counts as `candyStretchCounts` gives them. */
+export type CandyStretchRunner = (jobs: CandyStretchJob[]) => Promise<number[][]>;
+/** A Candy Factory run estimate (as `estimateCandyFloor`), computed by a runner. */
+export type CandyEstimator = (team: Candidate[], sims: number, skipBelow?: number) => Promise<CandyFloorEstimate>;
+
+/**
+ * Collects calls made in one go (until the next macrotask) into one `run`: estimates started together, for instance
+ * with `Promise.all`, reach the runner as one batch it can spread out.
+ */
+export function batched<J, R>(run: (jobs: J[]) => Promise<R[]>): (job: J) => Promise<R> {
+  let queue: { job: J; ok: (r: R) => void; ko: (e: unknown) => void }[] = [];
+  const flush = () => {
+    const q = queue;
+    queue = [];
+    run(q.map((x) => x.job)).then(
+      (r) => q.forEach((x, i) => x.ok(r[i])),
+      (e) => q.forEach((x) => x.ko(e)),
+    );
+  };
+  return (job) =>
+    new Promise<R>((ok, ko) => {
+      if (!queue.length) setTimeout(flush, 0);
+      queue.push({ job, ok, ko });
+    });
+}
+
+/** Candy Factory estimates through `run`: the same results as `estimateCandyFloor`, the stretches batched across calls. */
+export function candyEstimator(d: GameData, run: CandyStretchRunner): CandyEstimator {
+  const step = candyRules(d).STEP;
+  const stretch = batched(run);
+  return async (team, sims, skipBelow = 41) => {
+    const g = candyChain(step, skipBelow);
+    let r = g.next();
+    while (!r.done) r = g.next((await stretch({ team, from: r.value, sims })).map((x) => x / sims));
+    return r.value;
+  };
+}
+
+/** A runner on this thread, for scripts and tests. */
+export function localCandyRunner(d: GameData, type: TypeKey, dexMax: number): CandyStretchRunner {
+  return async (jobs) =>
+    jobs.map((j) =>
+      candyStretchCounts(
+        d,
+        j.team.map((c) => fighter(d, c.sp, c.ctx)),
+        type,
+        dexMax,
+        j.from,
+        0,
+        j.sims,
+      ),
+    );
 }
 
 /** Score of one candidate against the Candy Factory pool around `floor` (our matchup score, higher is better). */
@@ -140,17 +220,18 @@ export function candyBench(d: GameData, pool: Candidate[], type: TypeKey, dexMax
 }
 
 /**
- * Best Candy Factory team: the top scorers against the pool around floor 75, then single swaps that raise the expected
- * floor. A swap found with the quick estimate is kept only if it still gains `minGain` floors with the steady one.
+ * Best Candy Factory team: the top scorers against the pool around floor 75, then swaps that raise the expected floor.
+ * Each round tries every bench Pokémon in place of the two lowest-scoring members with the quick estimate, checks the
+ * best few with the steady one, and keeps the best that still gains `minGain` floors; rounds go on until none does.
  * Team rules kept (`teamFits`: one Mega, one Arceus, one Kyurem…).
  */
-export function suggestCandyTeam(
+export async function suggestCandyTeam(
   d: GameData,
   pool: Candidate[],
   type: TypeKey,
   dexMax: number,
-  onProgress?: (p: number) => void,
-): TeamSuggestion<CandyFloorEstimate> {
+  est: CandyEstimator,
+): Promise<TeamSuggestion<CandyFloorEstimate>> {
   const size = candyRules(d).TEAM;
   const scored = candyBench(d, pool, type, dexMax);
   const top = fittingTop(
@@ -158,64 +239,47 @@ export function suggestCandyTeam(
     scored.map((x) => x.c),
     size,
   );
-  const short = [...top.team, ...top.bench.slice(0, 5)];
   const scoreOf = new Map(scored.map((x) => [x.c.key, x.s]));
-  const fighters = new Map(short.map((c) => [c.key, fighter(d, c.sp, c.ctx)]));
-  const est = (t: Candidate[], sims = 12) =>
-    estimateCandyFloor(
-      d,
-      t.map((c) => fighters.get(c.key)!),
-      type,
-      dexMax,
-      sims,
-    );
-  const minGain = 0.3,
-    steadySims = 60;
+  const quick = (t: Candidate[]) => est(t, 12).then((e) => e.expected);
+  const steadyOf = (t: Candidate[]) => est(t, 60).then((e) => e.expected);
+  const minGain = 0.3;
   let team = top.team;
-  let best = est(team).expected;
-  let steady = est(team, steadySims).expected;
-  const bench = short.slice(team.length);
-  let done = 0;
-  for (const b of bench) {
-    let swap = -1,
-      val = best;
+  let [best, steady] = await Promise.all([quick(team), steadyOf(team)]);
+  let bench = top.bench.slice(0, 5);
+  for (;;) {
     // Only the two lowest-scoring members are swap targets, to keep this fast.
     const weakest = team
       .map((c, j) => [scoreOf.get(c.key) ?? 0, j] as const)
       .sort((x, y) => x[0] - y[0])
       .slice(0, 2)
       .map(([, j]) => j);
-    for (const j of weakest) {
-      if (
-        !teamFits(
-          d,
-          team.filter((_, i) => i !== j),
-          b.sp,
+    const trials = bench.flatMap((b) =>
+      weakest
+        .filter((j) =>
+          teamFits(
+            d,
+            team.filter((_, i) => i !== j),
+            b.sp,
+          ),
         )
-      )
-        continue;
-      const t2 = team.slice();
-      t2[j] = b;
-      const v = est(t2).expected;
-      if (v > val + 0.3) {
-        val = v;
-        swap = j;
-      }
-    }
-    if (swap >= 0) {
-      const t2 = team.slice();
-      t2[swap] = b;
-      const v = est(t2, steadySims).expected;
-      if (v > steady + minGain) {
-        team = t2;
-        best = val;
-        steady = v;
-      }
-    }
-    onProgress?.(++done / bench.length);
+        .map((j) => ({ b, t: team.map((c, i) => (i === j ? b : c)) })),
+    );
+    const quickVals = await Promise.all(trials.map((x) => quick(x.t)));
+    const hopeful = trials
+      .map((x, i) => ({ ...x, v: quickVals[i] }))
+      .filter((x) => x.v > best + minGain)
+      .sort((x, y) => y.v - x.v)
+      .slice(0, 3);
+    if (!hopeful.length) break;
+    const steadyVals = await Promise.all(hopeful.map((x) => steadyOf(x.t)));
+    const k = steadyVals.indexOf(Math.max(...steadyVals));
+    if (steadyVals[k] <= steady + minGain) break;
+    ({ t: team, v: best } = hopeful[k]);
+    steady = steadyVals[k];
+    const added = hopeful[k].b;
+    bench = bench.filter((b) => b !== added);
   }
-  team = [...team];
-  return { team, estimate: est(team, 40) };
+  return { team: [...team], estimate: await est(team, 40) };
 }
 
 /** One reason on a team card: a short label, its explanation on hover, and whether it speaks for or against the pick. */
@@ -239,39 +303,37 @@ export interface SlotMargin {
  * Each member's margin: for every slot, the first `tries` alternatives that fit the team rules take its place and the
  * best of them is kept. Every estimate meets the same foes and fight draws, so a small gap is the team, not noise.
  */
-export function candyMargins(
+export async function candyMargins(
   d: GameData,
   team: Candidate[],
   alts: Candidate[],
-  type: TypeKey,
-  dexMax: number,
+  est: CandyEstimator,
   sims = 16,
   tries = 3,
-): { base: number; margins: SlotMargin[] } {
-  const fighters = new Map<string, Fighter>();
-  const f = (c: Candidate) => {
-    let x = fighters.get(c.key);
-    if (!x) fighters.set(c.key, (x = fighter(d, c.sp, c.ctx)));
-    return x;
-  };
+): Promise<{ base: number; margins: SlotMargin[] }> {
   // Start where the team still clears every stretch (an alternative that can't falls back to floor 1 by itself).
-  const first = estimateCandyFloor(d, team.map(f), type, dexMax, sims).stretches;
+  const first = (await est(team, sims)).stretches;
   const lead = first.findIndex((s) => s.clear < 0.99);
   const skip = Math.max(41, first[(lead < 0 ? first.length : lead) - 1]?.from ?? 41);
-  const est = (t: Candidate[]) => estimateCandyFloor(d, t.map(f), type, dexMax, sims, skip).expected;
-  const base = est(team);
+  const value = (t: Candidate[]) => est(t, sims, skip).then((e) => e.expected);
   const inTeam = new Set(team.map((c) => c.key));
-  const margins = team.map((_, i): SlotMargin => {
+  const slotAlts = team.map((_, i) => {
     const rest = team.filter((__, j) => j !== i);
+    return alts.filter((a) => !inTeam.has(a.key) && teamFits(d, rest, a.sp)).slice(0, tries);
+  });
+  const [base, ...vals] = await Promise.all([
+    value(team),
+    ...slotAlts.flatMap((list, i) => list.map((c) => value(team.map((m, j) => (j === i ? c : m))))),
+  ]);
+  let at = 0;
+  const margins = slotAlts.map((list): SlotMargin => {
     let alt: Candidate | null = null,
-      value = -Infinity;
-    for (const c of alts.filter((a) => !inTeam.has(a.key) && teamFits(d, rest, a.sp)).slice(0, tries)) {
-      const t2 = team.slice();
-      t2[i] = c;
-      const v = est(t2);
-      if (v > value) [alt, value] = [c, v];
+      v = -Infinity;
+    for (const c of list) {
+      const x = vals[at++];
+      if (x > v) [alt, v] = [c, x];
     }
-    return alt ? { alt: alt.key, value, delta: base - value } : { alt: null, value: base, delta: 0 };
+    return alt ? { alt: alt.key, value: v, delta: base - v } : { alt: null, value: base, delta: 0 };
   });
   return { base, margins };
 }
@@ -386,7 +448,7 @@ export interface LevelUpOptions {
   /** Least gain worth showing, in the measure's unit. */
   minGain?: number;
   /** A slower, steadier measure: a pick is kept only if it still gains `minGain` with it. */
-  confirm?: (t: Candidate[]) => number;
+  confirm?: (t: Candidate[]) => Promise<number>;
 }
 
 /**
@@ -394,51 +456,59 @@ export interface LevelUpOptions {
  * when already in the team, else in place of the members at `slots` (the weakest, to keep it fast), team rules
  * kept. Best gains first.
  */
-export function levelUpPicks(
+export async function levelUpPicks(
   d: GameData,
   team: Candidate[],
-  measure: (t: Candidate[]) => number,
+  measure: (t: Candidate[]) => Promise<number>,
   shortlist: Candidate[],
   opts: LevelUpOptions = {},
-): UpgradePick[] {
+): Promise<UpgradePick[]> {
   const { slots = team.map((_, i) => i), top = 5, minGain = 0.005, confirm } = opts;
-  const base = measure(team);
-  const steadyBase = confirm?.(team) ?? 0;
-  const picks: UpgradePick[] = [];
-  for (const c of shortlist) {
-    if (c.ctx.level >= 100) continue;
-    const up: Candidate = { ...c, ctx: { ...c.ctx, level: 100 } };
-    const at = team.findIndex((t) => t.key === c.key);
+  // Every trial at once, so a runner can spread them out.
+  const tries = shortlist
+    .filter((c) => c.ctx.level < 100)
+    .map((c) => {
+      const up: Candidate = { ...c, ctx: { ...c.ctx, level: 100 } };
+      const at = team.findIndex((t) => t.key === c.key);
+      const swaps =
+        at >= 0
+          ? [{ j: at, replaces: null as string | null }]
+          : slots
+              .filter((j) =>
+                teamFits(
+                  d,
+                  team.filter((_, i) => i !== j),
+                  c.sp,
+                ),
+              )
+              .map((j) => ({ j, replaces: team[j].key as string | null }));
+      return { c, up, swaps: swaps.map((x) => ({ ...x, t: team.map((m, i) => (i === x.j ? up : m)) })) };
+    });
+  const [base, steadyBase, ...vals] = await Promise.all([
+    measure(team),
+    confirm?.(team) ?? 0,
+    ...tries.flatMap((x) => x.swaps.map((w) => measure(w.t))),
+  ]);
+  let at = 0;
+  const found = tries.flatMap((x) => {
     let bestGain = 0,
-      bestTeam: Candidate[] | null = null,
-      replaces: string | null = null;
-    if (at >= 0) {
-      bestTeam = team.slice();
-      bestTeam[at] = up;
-      bestGain = measure(bestTeam) - base;
-    } else {
-      for (const j of slots) {
-        if (
-          !teamFits(
-            d,
-            team.filter((_, i) => i !== j),
-            c.sp,
-          )
-        )
-          continue;
-        const t2 = team.slice();
-        t2[j] = up;
-        const g = measure(t2) - base;
-        if (g > bestGain) {
-          bestGain = g;
-          bestTeam = t2;
-          replaces = team[j].key;
-        }
-      }
+      best: (typeof x.swaps)[number] | null = null;
+    for (const w of x.swaps) {
+      const g = vals[at++] - base;
+      if (g > bestGain || (w.replaces === null && !best)) [bestGain, best] = [g, w];
     }
-    if (bestGain < minGain || !bestTeam) continue;
-    if (confirm) bestGain = confirm(bestTeam) - steadyBase;
-    if (bestGain >= minGain) picks.push({ after: up, before: c, replaces, gain: bestGain, what: `Lv${c.ctx.level} → Lv100` });
-  }
-  return picks.sort((a, b) => b.gain - a.gain).slice(0, top);
+    return best && bestGain >= minGain ? [{ ...x, gain: bestGain, w: best }] : [];
+  });
+  const steady = confirm ? await Promise.all(found.map((x) => confirm(x.w.t))) : null;
+  return found
+    .map((x, i): UpgradePick => ({
+      after: x.up,
+      before: x.c,
+      replaces: x.w.replaces,
+      gain: steady ? steady[i] - steadyBase : x.gain,
+      what: `Lv${x.c.ctx.level} → Lv100`,
+    }))
+    .filter((p) => p.gain >= minGain)
+    .sort((p, q) => q.gain - p.gain)
+    .slice(0, top);
 }
