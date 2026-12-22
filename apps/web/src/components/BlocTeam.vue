@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { BLOC_TASTES, blocLoot, blocSteps, eventExtraRegions, eventRunsToday, type BlocEstimate } from '@pokecatch/core';
+import {
+  BLOC_TASTES,
+  blocLoot,
+  blocSteps,
+  eliteRank,
+  eventExtraRegions,
+  eventRunsToday,
+  fightPlaceOf,
+  type BlocEstimate,
+  type LegendTier,
+} from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
@@ -25,6 +35,27 @@ watch(fromGame, (g) => {
   if (!g) return;
   boss.value = g.id;
   if (g.taste) taste.value = g.taste;
+});
+/**
+ * Where you are in the adventure: the game computes the fight's stats there (levels up to a zone's cap, ranks above an
+ * Elite or League tier ×ELITE.OVER). Only worth a warning when it caps something.
+ */
+const place = computed(() => {
+  const p = fightPlaceOf(save.value?.adv);
+  return p.tier || (p.level && p.level < 100) ? p : null;
+});
+const placeText = computed(() => {
+  const p = place.value,
+    d = data.value;
+  if (!p || !d) return '';
+  const zone = save.value?.adv?.zone?.elite ? 'an Elite zone' : save.value?.adv?.league?.tier ? 'a League' : 'a zone';
+  const parts = [
+    p.tier
+      ? `ranks above ${roman(p.tier)} count ×${d.rules.legend?.ELITE.OVER ?? 0.1} (rank V fights as ${eliteRank(d, 5, p.tier as LegendTier).toFixed(1)})`
+      : '',
+    p.level && p.level < 100 ? `levels count up to Lv${p.level}` : '',
+  ].filter(Boolean);
+  return `You're in ${zone}${p.tier ? ` (tier ${roman(p.tier)})` : ''}. A Pokéblock fight started from there uses your stats there: ${parts.join(' and ')}.`;
 });
 const multi = computed(() => data.value?.rules.bloc?.MULTI.TASTE ?? 'all');
 const bossOptions = computed<PixelOption<number>[]>(() =>
@@ -55,6 +86,7 @@ async function run() {
       current: current.value.map((x) => x!.wire),
       boss: boss.value,
       taste: taste.value,
+      ...(place.value ? { place: place.value } : {}),
     });
     if (r.kind === 'bloc') res.value = r;
   } catch (e) {
@@ -63,7 +95,9 @@ async function run() {
     busy.value = false;
   }
 }
-watch([boss, taste, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp], run, { immediate: true });
+watch([boss, taste, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp, () => JSON.stringify(place.value)], run, {
+  immediate: true,
+});
 
 const stepName = (i: number) => {
   const st = data.value ? blocSteps(data.value, taste.value)[i] : null;
@@ -139,6 +173,12 @@ const perDay = computed(() => 1 + extra.value.length);
   <p v-if="error" class="bad">{{ error }}</p>
 
   <template v-if="res">
+    <p v-if="placeText" class="warn-box">
+      ⚠ {{ placeText }} Leave it before you fight<template v-if="res.here && res.current"
+        >: from there your current team reaches {{ summary(res.here) }} ({{ res.here.progress.toFixed(2) }} steps) instead of
+        {{ summary(res.current) }} ({{ res.current.progress.toFixed(2) }})</template
+      >.
+    </p>
     <div class="tiles">
       <div class="tile">
         <small class="muted">Suggested team</small>
@@ -157,7 +197,8 @@ const perDay = computed(() => 1 + extra.value.length);
         <small class="muted">Your last real fight ({{ lastMatch.day }})</small>
         <b>Step {{ lastMatch.step }} · {{ Math.round((1 - lastMatch.pct) * 100) }}% into the next</b>
         <small v-if="lastIsCurrent && res.current" class="muted"
-          >Our model for that team: {{ res.current.progress.toFixed(2) }} vs real
+          >Our model for that team: {{ res.current.progress.toFixed(2)
+          }}<template v-if="res.here"> ({{ res.here.progress.toFixed(2) }} from where you are now)</template> vs real
           {{ (lastMatch.step + 1 - lastMatch.pct).toFixed(2) }}</small
         >
       </div>
@@ -253,5 +294,13 @@ h4 {
 }
 .bad {
   color: #ff7a7a;
+}
+.warn-box {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 2px solid var(--orange);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  line-height: 1.5;
 }
 </style>
