@@ -1,6 +1,7 @@
 import type {
   BlocEstimate,
   CandyFloorEstimate,
+  FightPlace,
   LegendEstimate,
   LegendRole,
   LegendTier,
@@ -27,7 +28,8 @@ export interface WireLegendSetup {
 }
 
 export type SimRequest =
-  | { kind: 'bloc'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string }
+  /** `place`: where you are in the adventure, when it caps your team (the current team is also estimated from there). */
+  | { kind: 'bloc'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string; place?: FightPlace }
   | { kind: 'candy'; pool: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
   /** Why each Candy Factory member is there (or not): reasons and margins for the suggested and the current team. */
   | { kind: 'candyWhy'; pool: WireCandidate[]; team: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
@@ -43,7 +45,15 @@ export interface WirePick {
 
 export type SimResponse =
   | { kind: 'lap'; actions: (number | null)[] }
-  | { kind: 'bloc'; team: WireCandidate[]; estimate: BlocEstimate; current: BlocEstimate | null; picks: WirePick[] }
+  | {
+      kind: 'bloc';
+      team: WireCandidate[];
+      estimate: BlocEstimate;
+      current: BlocEstimate | null;
+      /** The current team fighting from `place`. */
+      here: BlocEstimate | null;
+      picks: WirePick[];
+    }
   | { kind: 'candy'; team: WireCandidate[]; estimate: CandyFloorEstimate; current: CandyFloorEstimate | null; picks: WirePick[] }
   | { kind: 'candyWhy'; reasons: TeamReason[][]; margins: SlotMargin[]; currentReasons: TeamReason[][]; currentMargins: SlotMargin[] }
   | {

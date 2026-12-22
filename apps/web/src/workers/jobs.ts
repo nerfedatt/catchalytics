@@ -1,0 +1,112 @@
+// Small, independent pieces of the heavy sims, run by the helper threads (helper.worker.ts, composables/pool.ts):
+// Candy Factory stretches, Pokéblock estimates and slices of the Ranking page's Meta grades.
+import {
+  allSpecies,
+  candyStretchCounts,
+  estimateBloc,
+  fighter,
+  gradeMedian,
+  listedSpecies,
+  matchupId,
+  metaGrade,
+  metaMatchups,
+  scaleFromMedian,
+  scoreIn,
+  type BlocEstimate,
+  type Candidate,
+  type FightPlace,
+  type Fighter,
+  type GameData,
+  type MatchupOptions,
+  type Species,
+  type StatContext,
+  type TypeKey,
+} from '@pokecatch/core';
+import type { WireCandidate } from './simTypes.ts';
+
+export interface MetaRequest {
+  opts: MatchupOptions;
+  /** Species grades at Lv100 R0 with this shiny bonus, when not already kept. */
+  shinyBonus: number | null;
+  /** Your copies to grade: a cache key, the species and its battle context. */
+  copies: { key: string; id: number; ctx: StatContext }[];
+}
+export interface MetaResponse {
+  /** [species id, grade, best move] for every listed species. */
+  species: [number, number, string | null][] | null;
+  copies: Record<string, number>;
+}
+
+export type HelperJob =
+  /** Sims `s0`..`s1 - 1` of a Candy Factory stretch: counts per fight floors cleared. */
+  | { kind: 'candyStretch'; team: WireCandidate[]; type: string; dexMax: number; from: number; s0: number; s1: number }
+  | { kind: 'bloc'; team: WireCandidate[]; boss: number; taste: string; sims: number; seed: number; place?: FightPlace }
+  /** Grade medians of the Meta matchups in slice `part` of `parts`: [matchup id, median]. */
+  | { kind: 'metaScales'; opts: MatchupOptions; part: number; parts: number }
+  /** Meta grades: listed species in slice `part` of `parts` (when `shinyBonus` is set), and `copies`. */
+  | { kind: 'meta'; req: MetaRequest; medians: [string, number][]; part: number; parts: number };
+
+export interface HelperJobResult {
+  candyStretch: number[];
+  bloc: BlocEstimate;
+  metaScales: [string, number][];
+  meta: MetaResponse;
+}
+
+/** Contiguous slice `part` of `parts` of a list. */
+export const slice = <T>(list: T[], part: number, parts: number): T[] =>
+  list.slice(Math.floor((part * list.length) / parts), Math.floor(((part + 1) * list.length) / parts));
+
+/** Job runner for one thread: keeps the species map and fighters between jobs. */
+export function jobRunner(d: GameData) {
+  const byId = new Map(allSpecies(d).map((s) => [s.id, s]));
+  const fighters = new Map<string, Fighter>();
+  const hydrate = (list: WireCandidate[]): Candidate[] =>
+    list.filter((c) => byId.has(c.id)).map((c) => ({ sp: byId.get(c.id)!, ctx: c.ctx, key: c.key }));
+  const fighterOf = (c: WireCandidate) => {
+    const k = `${c.id}|${JSON.stringify(c.ctx)}`;
+    let f = fighters.get(k);
+    if (!f) fighters.set(k, (f = fighter(d, byId.get(c.id)!, c.ctx)));
+    return f;
+  };
+
+  function meta(job: Extract<HelperJob, { kind: 'meta' }>): MetaResponse {
+    const { req } = job;
+    const medians = new Map(job.medians);
+    const list = metaMatchups(d, req.opts);
+    const gradeOf = (sp: Species, ctx: StatContext) => {
+      const votes = new Map<string, number>();
+      const g = metaGrade(list, (m) => {
+        const r = scoreIn(d, sp, m, ctx);
+        if (r.bestMove) votes.set(r.bestMove, (votes.get(r.bestMove) ?? 0) + 1);
+        return scaleFromMedian(medians.get(matchupId(m)) ?? gradeMedian(d, m))(r.score);
+      });
+      return { grade: g.grade, move: [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null };
+    };
+    const species =
+      req.shinyBonus == null
+        ? null
+        : slice(listedSpecies(d), job.part, job.parts).map((s): [number, number, string | null] => {
+            const g = gradeOf(s, { level: 100, rank: 0, shinyBonus: req.shinyBonus! });
+            return [s.id, g.grade, g.move];
+          });
+    const copies: Record<string, number> = {};
+    for (const c of req.copies) {
+      const sp = byId.get(c.id);
+      if (sp) copies[c.key] = gradeOf(sp, c.ctx).grade;
+    }
+    return { species, copies };
+  }
+
+  return function run<K extends HelperJob['kind']>(job: Extract<HelperJob, { kind: K }>): HelperJobResult[K] {
+    const j = job as HelperJob;
+    let out: HelperJobResult[HelperJob['kind']];
+    if (j.kind === 'candyStretch')
+      out = candyStretchCounts(d, j.team.filter((c) => byId.has(c.id)).map(fighterOf), j.type as TypeKey, j.dexMax, j.from, j.s0, j.s1);
+    else if (j.kind === 'bloc') out = estimateBloc(d, hydrate(j.team), byId.get(j.boss)!, j.taste, j.sims, j.seed, j.place);
+    else if (j.kind === 'metaScales')
+      out = slice(metaMatchups(d, j.opts), j.part, j.parts).map((m): [string, number] => [matchupId(m), gradeMedian(d, m)]);
+    else out = meta(j);
+    return out as HelperJobResult[K];
+  };
+}

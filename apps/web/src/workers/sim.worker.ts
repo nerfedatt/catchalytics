@@ -1,13 +1,14 @@
-// Heavy event simulations off the main thread: team suggestions, current-team estimates and level-up picks.
+// Heavy event simulations off the main thread: team suggestions, current-team estimates and level-up picks. The many
+// small estimates inside them go to the helper threads through the page (composables/pool.ts), so they run in parallel.
 import {
   allSpecies,
+  batched,
   candyBench,
   candyMargins,
   candyReasons,
   candyScore,
   chapterActions,
-  estimateBloc,
-  estimateCandyFloor,
+  candyEstimator,
   fighter,
   levelUpPicks,
   legendRoles,
@@ -15,16 +16,53 @@ import {
   planLegend,
   suggestBlocTeam,
   suggestCandyTeam,
+  type BlocEstimate,
   type Candidate,
+  type CandyStretchRunner,
   type GameData,
   type LegendMember,
   type LegendSetup,
   type StatContext,
   type TypeKey,
 } from '@pokecatch/core';
+import type { HelperJob } from './jobs.ts';
 import type { SimRequest, SimResponse, WireCandidate } from './simTypes.ts';
 
 let data: GameData | null = null;
+/** Helper threads the page may run. */
+let threads = 1;
+
+let jobSeq = 0;
+const waiting = new Map<number, { ok: (r: unknown[]) => void; ko: (e: Error) => void }>();
+/** Runs jobs on the page's helper threads. */
+const helperJobs = (jobs: HelperJob[]) =>
+  new Promise<unknown[]>((ok, ko) => {
+    const jid = ++jobSeq;
+    waiting.set(jid, { ok, ko });
+    self.postMessage({ jid, jobs });
+  });
+const helperJob = batched(helperJobs);
+
+/** Candy Factory stretches on the helper threads, each split into slices of sims (about 3 per thread in all). */
+function candyRunner(type: string, dexMax: number): CandyStretchRunner {
+  return async (list) => {
+    const total = list.reduce((n, j) => n + j.sims, 0);
+    const chunk = Math.max(2, Math.ceil(total / (3 * threads)));
+    const parts = list.flatMap((j, k) => {
+      const out: { k: number; job: HelperJob }[] = [];
+      for (let s0 = 0; s0 < j.sims; s0 += chunk)
+        out.push({
+          k,
+          job: { kind: 'candyStretch', team: j.team.map(wire), type, dexMax, from: j.from, s0, s1: Math.min(j.sims, s0 + chunk) },
+        });
+      return out;
+    });
+    const res = (await helperJobs(parts.map((p) => p.job))) as number[][];
+    const sums = list.map(() => [] as number[]);
+    parts.forEach((p, i) => res[i].forEach((v, x) => (sums[p.k][x] = (sums[p.k][x] ?? 0) + v)));
+    return sums;
+  };
+}
 const byId = () => new Map(allSpecies(data!).map((s) => [s.id, s]));
 
 function hydrate(list: WireCandidate[]): Candidate[] {
@@ -55,7 +93,7 @@ function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): S
   };
 }
 
-function run(req: SimRequest): SimResponse {
+async function run(req: SimRequest): Promise<SimResponse> {
   const d = data!;
   if (req.kind === 'legend') return runLegend(d, req);
   if (req.kind === 'lap')
@@ -74,12 +112,17 @@ function run(req: SimRequest): SimResponse {
     // The current team's alternatives: the suggestion's picks first, so "why not" names what replaces it.
     const inCurrent = new Set(current.map((c) => c.key));
     const curAlts = [...team.filter((c) => !inCurrent.has(c.key)), ...bench];
+    const est = candyEstimator(d, candyRunner(type, req.dexMax));
+    const [margins, currentMargins] = await Promise.all([
+      candyMargins(d, team, bench, est),
+      current.length ? candyMargins(d, current, curAlts, est) : null,
+    ]);
     return {
       kind: 'candyWhy',
       reasons: candyReasons(d, team, type, req.dexMax),
-      margins: candyMargins(d, team, bench, type, req.dexMax).margins,
+      margins: margins.margins,
       currentReasons: current.length ? candyReasons(d, current, type, req.dexMax) : [],
-      currentMargins: current.length ? candyMargins(d, current, curAlts, type, req.dexMax).margins : [],
+      currentMargins: currentMargins?.margins ?? [],
     };
   }
   if (req.kind === 'bloc') {
@@ -87,12 +130,27 @@ function run(req: SimRequest): SimResponse {
     const boss = byId().get(req.boss)!;
     const sug = suggestBlocTeam(d, pool, boss, req.taste);
     const current = hydrate(req.current);
-    const cur = current.length ? estimateBloc(d, current, boss, req.taste, 120, 7) : null;
+    const bloc = (t: Candidate[], sims: number, seed: number) =>
+      helperJob({ kind: 'bloc', team: t.map(wire), boss: req.boss, taste: req.taste, sims, seed }) as Promise<BlocEstimate>;
+    const curP = current.length ? bloc(current, 120, 7) : null;
+    const hereP =
+      current.length && req.place
+        ? (helperJob({
+            kind: 'bloc',
+            team: current.map(wire),
+            boss: req.boss,
+            taste: req.taste,
+            sims: 120,
+            seed: 7,
+            place: req.place,
+          }) as Promise<BlocEstimate>)
+        : null;
     // Level-up picks: the 12 strongest under Lv100 (solo damage at Lv100), tried in place of the 3 weakest members.
     // Skipped when you already own the same species at Lv100 that's at least as strong.
-    const under = pool
-      .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
-      .map((c) => ({ c, v: estimateBloc(d, [{ ...c, ctx: { ...c.ctx, level: 100 } }], boss, req.taste, 3).dmg }))
+    const low = pool.filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool));
+    const solo = await Promise.all(low.map((c) => bloc([{ ...c, ctx: { ...c.ctx, level: 100 } }], 3, 1)));
+    const under = low
+      .map((c, i) => ({ c, v: solo[i].dmg }))
       .sort((a, b) => b.v - a.v)
       .slice(0, 12)
       .map((x) => x.c);
@@ -101,31 +159,25 @@ function run(req: SimRequest): SimResponse {
       .sort((a, b) => a[0] - b[0])
       .slice(0, 3)
       .map(([, i]) => i);
-    const picks = levelUpPicks(d, sug.team, (t) => estimateBloc(d, t, boss, req.taste, 16, 11).progress, under, {
+    const picks = await levelUpPicks(d, sug.team, (t) => bloc(t, 16, 11).then((e) => e.progress), under, {
       slots: weakest,
-      confirm: (t) => estimateBloc(d, t, boss, req.taste, 64, 11).progress,
+      confirm: (t) => bloc(t, 64, 11).then((e) => e.progress),
     });
     return {
       kind: 'bloc',
       team: sug.team.map(wire),
       estimate: sug.estimate,
-      current: cur,
+      current: await curP,
+      here: await hereP,
       picks: picks.map((p) => ({ after: wire(p.after), replaces: p.replaces, gain: p.gain, what: p.what })),
     };
   }
   const pool = hydrate(req.pool);
   const type = req.type as TypeKey;
-  const sug = suggestCandyTeam(d, pool, type, req.dexMax);
+  const est = candyEstimator(d, candyRunner(type, req.dexMax));
   const current = hydrate(req.current);
-  const est = (t: Candidate[], sims: number) =>
-    estimateCandyFloor(
-      d,
-      t.map((c) => fighter(d, c.sp, c.ctx)),
-      type,
-      req.dexMax,
-      sims,
-    );
-  const cur = current.length ? est(current, 40) : null;
+  // The suggestion and the current team's estimate side by side.
+  const [sug, cur] = await Promise.all([suggestCandyTeam(d, pool, type, req.dexMax, est), current.length ? est(current, 40) : null]);
   const scoreAt100 = (c: Candidate) => candyScore(d, { ...c, ctx: { ...c.ctx, level: 100 } }, type, 75, req.dexMax);
   const under = pool
     .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
@@ -140,10 +192,10 @@ function run(req: SimRequest): SimResponse {
     .slice(0, 2)
     .map(([, i]) => i);
   // Quick 12-sim pass, then a 100-sim check: a pick must still gain 0.25 floors.
-  const picks = levelUpPicks(d, sug.team, (t) => est(t, 12).expected, under, {
+  const picks = await levelUpPicks(d, sug.team, (t) => est(t, 12).then((e) => e.expected), under, {
     slots: weakest,
     minGain: 0.25,
-    confirm: (t) => est(t, 100).expected,
+    confirm: (t) => est(t, 100).then((e) => e.expected),
   });
   return {
     kind: 'candy',
@@ -154,15 +206,25 @@ function run(req: SimRequest): SimResponse {
   };
 }
 
-self.onmessage = (e: MessageEvent<{ id: number; init?: GameData; req?: SimRequest }>) => {
-  const { id, init, req } = e.data;
-  if (init) {
-    data = init;
+self.onmessage = (
+  e: MessageEvent<{ id?: number; init?: GameData; threads?: number; req?: SimRequest; jid?: number; results?: unknown[]; error?: string }>,
+) => {
+  const { id, init, req, jid } = e.data;
+  if (jid != null) {
+    const w = waiting.get(jid);
+    waiting.delete(jid);
+    if (e.data.error != null) w?.ko(new Error(e.data.error));
+    else w?.ok(e.data.results!);
     return;
   }
-  try {
-    self.postMessage({ id, res: run(req!) });
-  } catch (err) {
-    self.postMessage({ id, error: (err as Error).message });
+  if (init) {
+    data = init;
+    threads = e.data.threads ?? 1;
+    return;
   }
+  // Requests run side by side: each waits on the helper threads, not on the others.
+  run(req!).then(
+    (res) => self.postMessage({ id, res }),
+    (err: Error) => self.postMessage({ id, error: err.message }),
+  );
 };

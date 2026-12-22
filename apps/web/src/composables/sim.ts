@@ -11,7 +11,9 @@ import {
   type SaveMon,
   type Species,
 } from '@pokecatch/core';
+import type { HelperJob } from '../workers/jobs.ts';
 import type { SimRequest, SimResponse, WireCandidate } from '../workers/simTypes.ts';
+import { POOL_SIZE, runJobs } from './pool.ts';
 import { useShinyBonus } from './rankings.ts';
 import { useSave } from './save.ts';
 
@@ -20,11 +22,19 @@ let sentData: GameData | null = null;
 let seq = 0;
 const pending = new Map<number, { ok: (r: SimResponse) => void; ko: (e: Error) => void }>();
 
-/** Runs an event simulation in the background worker. */
+/** Runs an event simulation in the background worker, which spreads its estimates over the helper threads. */
 export function simulate(data: GameData, req: SimRequest): Promise<SimResponse> {
   if (!worker) {
     worker = new Worker(new URL('../workers/sim.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent<{ id: number; res?: SimResponse; error?: string }>) => {
+    worker.onmessage = (e: MessageEvent<{ id: number; res?: SimResponse; error?: string; jid?: number; jobs?: HelperJob[] }>) => {
+      const { jid, jobs } = e.data;
+      if (jid != null) {
+        runJobs(sentData!, jobs!).then(
+          (results) => worker!.postMessage({ jid, results }),
+          (err: Error) => worker!.postMessage({ jid, error: err.message }),
+        );
+        return;
+      }
       const p = pending.get(e.data.id);
       pending.delete(e.data.id);
       if (e.data.error) p?.ko(new Error(e.data.error));
@@ -33,7 +43,7 @@ export function simulate(data: GameData, req: SimRequest): Promise<SimResponse> 
   }
   const raw = toRaw(data);
   if (sentData !== raw) {
-    worker.postMessage({ id: 0, init: raw });
+    worker.postMessage({ init: raw, threads: POOL_SIZE });
     sentData = raw;
   }
   const id = ++seq;
