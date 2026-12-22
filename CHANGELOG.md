@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.15] - 2026-12-22
+
+**Game:** v0.6.292, build `app.34dfb8a4eb`
+
 ### Changed
 
 - **Busy-Pokémon icon** on team cards and Underground bays: 32 px instead of 16 px, easier to see.
