@@ -1,6 +1,7 @@
 // Read-only view of a PokeCatch save (`gachamon-save-v1`). We never write saves: v0.6 counts any save change as cheating.
 import { baseSpeciesId, REGIONS, regionOf } from './regions.ts';
 import { tasteEffect, type StatContext } from './stats.ts';
+import type { SaveAdvPlace } from './bloc.ts';
 import type { GameData, RegionKey, StatKey } from './types.ts';
 
 export interface SaveMon {
@@ -115,7 +116,7 @@ export interface RawSave {
     slots?: { mons?: SaveMon[]; bay?: number; theme?: string; from?: number; start?: number; end?: number }[];
   };
   /** Adventure: the chapter you're on, the furthest one open, and the one-off events already had (gifts, statics, quests). */
-  adv?: { chapter?: number; unlocked?: number; gifts?: Record<string, boolean>; loops?: string[] };
+  adv?: { chapter?: number; unlocked?: number; gifts?: Record<string, boolean>; loops?: string[] } & SaveAdvPlace;
 }
 
 export interface Owned {
