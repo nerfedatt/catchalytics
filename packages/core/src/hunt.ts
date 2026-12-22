@@ -2,8 +2,10 @@
 // Time of day, season and moon are calendar rules; weather and Mega raids come from sky.ts (the game's own hourly
 // hash, no further ahead than its 24-hour forecast). Daily spots, the Friend Safari and every save-seeded roll are
 // never computed.
+import { familyIndex } from './candyxp.ts';
 import { allSpecies } from './forms.ts';
 import { allMons, type RawSave } from './save.ts';
+import { wildShinyRate, wildStages } from './shinyfarm.ts';
 import { towerWeek } from './weekly.ts';
 import { nightAt, SKY_HOURS, slotOf, weatherAt, type SkyContext } from './sky.ts';
 import type { GameData, HuntData, HuntRoute, HuntSpawn, LegendZone, RegionKey, Species, UnlockCond } from './types.ts';
@@ -320,14 +322,41 @@ export function itemStatus(game: GameData, save: RawSave, item: string): { ok: b
 /** What a hunt list covers: species (what dex completion counts), forms (variants for collectors), or both. Megas never. */
 export type HuntScope = 'species' | 'forms' | 'all';
 
-/** Every Pokémon missing from the dex (Megas aside), with where and when to get it. */
-export function huntTargets(game: GameData, save: RawSave, now: number, scope: HuntScope = 'species'): HuntTarget[] {
+export interface HuntOptions {
+  /**
+   * Shiny dex: what has no shiny yet, and where a shiny can come from (docs/GAME-RULES.md §13, §23). Each wild fight
+   * rolls one shiny, also on the stages a spawn shows up evolved as. Statics are shiny only when the game fixes it and
+   * gifts are one-offs, so neither is listed. A Day Care egg hatches its layer's base form. An evolution needs a shiny
+   * pre-evolution. Legends only come from Elite ✦. Arceus is never shiny.
+   */
+  shiny?: boolean;
+}
+
+/** No shiny of these exists (GAME-RULES: no shiny Arceus). */
+const NO_SHINY = new Set([493]);
+const DITTO = 132;
+const PHIONE = 489;
+const MANAPHY = 490;
+const ELITE_LAST = 5;
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+
+/** Every Pokémon missing from the dex (Megas aside), or from the shiny dex, with where and when to get it. */
+export function huntTargets(
+  game: GameData,
+  save: RawSave,
+  now: number,
+  scope: HuntScope = 'species',
+  opts: HuntOptions = {},
+): HuntTarget[] {
+  const shiny = !!opts.shiny;
   const dex = save.dex ?? {};
-  const has = (id: number) => (dex[id]?.caught ?? 0) > 0;
+  const has = (id: number) => ((shiny ? dex[id]?.shiny : dex[id]?.caught) ?? 0) > 0;
   const gifts = save.adv?.gifts ?? {};
   const reached = save.adv?.unlocked ?? Infinity;
   const sky = skyContext(game, save);
-  const owned = new Set(allMons(save).map((m) => m.mon.id));
+  const mons = allMons(save).map((m) => m.mon);
+  // Evolving needs the pre-evolution itself: a shiny one for a shiny.
+  const owned = new Set(mons.filter((m) => !shiny || m.shiny).map((m) => m.id));
   const byId = new Map(allSpecies(game).map((s) => [s.id, s]));
   const sources = new Map<number, HuntSource[]>();
   const add = (id: number, s: HuntSource) => {
@@ -337,14 +366,29 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
     list.push(s);
   };
 
+  const stageOf = wildStages(game);
+  const rates = new Map<RegionKey, number>();
   game.hunt?.chapters.forEach((ch, i) => {
     const far = i > reached;
+    if (shiny && !rates.has(ch.region)) rates.set(ch.region, wildShinyRate(game, save, ch.region));
+    const rate = rates.get(ch.region) ?? 0;
     for (const r of ch.routes)
       for (const sp of r.spawns) {
-        const s = wildSource(game, sp, i, r, sky, now, gifts);
-        if (far) Object.assign(s, { locked: true, notes: [...s.notes, 'Chapter not reached yet'] });
-        add(sp.id, s);
+        // Shiny: a wild Pokémon can show up evolved (its level chain), and the stage met is the one that rolls.
+        const met = shiny ? stageOf(sp.id, ch.lv ?? [5, 5], ch.region) : new Map([[sp.id, 1]]);
+        for (const [id, w] of met) {
+          if (w <= 0 || (shiny && (byId.get(id)?.legendary || byId.get(id)?.mythical))) continue;
+          const s = wildSource(game, sp, i, r, sky, now, gifts);
+          if (shiny) {
+            if (s.pct != null) s.pct = Math.round(s.pct * w * 10) / 10;
+            if (id !== sp.id) s.notes.unshift(`Shows up evolved from ${byId.get(sp.id)?.name ?? sp.id} (${Math.round(w * 100)}% of them)`);
+            if (rate) s.notes.push(`Shiny 1/${Math.round(1 / rate).toLocaleString('en')} a wild fight (×2 with Starf)`);
+          }
+          if (far) Object.assign(s, { locked: true, notes: [...s.notes, 'Chapter not reached yet'] });
+          add(id, s);
+        }
       }
+    if (shiny) return;
     for (const st of ch.statics) {
       if (st.once && gifts[st.once]) continue;
       const all = [...(st.time ? [st.time] : [])];
@@ -388,7 +432,26 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
   const weekPick = aurora?.week === towerWeek(now) ? aurora.id : undefined;
   const formName = (x: number) => byId.get(x)?.form ?? byId.get(x)?.name ?? `#${x}`;
   // Mega raid bosses (one a week, picked by the game's server) aren't zones you can plan a hunt around.
-  for (const z of (game.rules.legend?.zones ?? []).filter((x) => !x.mega))
+  const zones = (game.rules.legend?.zones ?? []).filter((x) => !x.mega);
+  // Shiny: a zone's legend is shiny only in its Elite ✦ fight, after Elite V (`S.elite[zone].t`).
+  const elite = (save as { elite?: Record<string, { t?: number }> }).elite ?? {};
+  for (const z of shiny ? zones : []) {
+    const tier = elite[String(z.id)]?.t ?? 0;
+    const open = tier >= ELITE_LAST;
+    add(z.id, {
+      kind: 'legend',
+      region: z.region,
+      place: `${z.name} · Elite ✦`,
+      needs: [],
+      not: [],
+      notes: open
+        ? ['Beat its shiny version, then catch it: 1% per Ball, no berries, no pity gauge']
+        : [`After Elite V (you're at ${tier ? `Elite ${ROMAN[tier]}` : 'no Elite tier yet'})`],
+      live: open,
+      ...(open ? {} : { locked: true }),
+    });
+  }
+  for (const z of shiny ? [] : zones)
     for (const id of [z.id, ...(z.forms ?? [])]) {
       const src = legendSource(z, sky, now, game, save);
       if (z.forms && z.forms.length > 1) {
@@ -414,7 +477,7 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
         item?.text ?? '',
         e.party ? `with ${byId.get(e.party)?.name ?? e.party} in the team` : '',
         e.weather ? `in ${e.weather.join(' or ')} (where you are)` : '',
-        mine ? '' : `Get ${s.name} first`,
+        mine ? '' : `Get ${shiny ? 'a shiny ' : ''}${s.name} first`,
       ].filter(Boolean);
       add(e.to, {
         kind: 'evolve',
@@ -429,12 +492,49 @@ export function huntTargets(game: GameData, save: RawSave, now: number, scope: H
       });
     }
 
+  // Shiny: a Day Care egg is a random boarder's base form (Ditto doesn't lay, legends don't, Manaphy and Phione lay
+  // Phione). 1/512 an egg, 1/16 when the boarder that lays it is shiny; Belue doubles either.
+  if (shiny) {
+    const fam = familyIndex(game);
+    const kept = new Set(mons.map((m) => m.id));
+    const shinyKept = new Set(mons.filter((m) => m.shiny).map((m) => m.id));
+    for (const s of game.species) {
+      const phione = s.id === PHIONE;
+      if (s.id === DITTO || ((s.legendary || s.mythical) && !phione)) continue;
+      const family = phione ? [MANAPHY, PHIONE] : fam(s.id);
+      if (!phione && family[0] !== s.id) continue;
+      const any = family.some((id) => kept.has(id));
+      const parent = family.find((id) => shinyKept.has(id));
+      add(s.id, {
+        kind: 'egg',
+        region: s.region,
+        place: 'Day Care egg',
+        needs: [],
+        not: [],
+        notes: [
+          any ? 'Board one of its family with Ditto' : 'Get one of its family first',
+          parent != null
+            ? `Your shiny ${byId.get(parent)?.name ?? parent} lays it at 1/16 an egg (1/8 with Belue)`
+            : '1/512 an egg (1/256 with Belue); 1/16 when the parent is shiny',
+        ],
+        live: true,
+        ...(any ? {} : { locked: true }),
+      });
+    }
+  }
+
   const rank = (s: HuntSource) => (s.locked ? 4 : s.live && !s.unsure ? 0 : s.unsure ? 2 : s.next ? 1 : 3);
+  // Shiny: a shiny pre-evolution is a sure thing, then an egg; wild last.
+  const ORDER: Partial<Record<SourceKind, number>> = shiny ? { evolve: 0, egg: 1, legend: 2, wild: 3 } : {};
   return allSpecies(game)
-    .filter((s) => !has(s.id) && !s.mega && (scope === 'all' || (scope === 'forms') === (s.base != null)))
+    .filter((s) => !has(s.id) && !s.mega && !(shiny && NO_SHINY.has(s.id)) && (scope === 'all' || (scope === 'forms') === (s.base != null)))
     .map((species) => {
       const list = (sources.get(species.id) ?? []).sort(
-        (a, b) => rank(a) - rank(b) || (a.next ?? 0) - (b.next ?? 0) || (b.pct ?? 100) - (a.pct ?? 100),
+        (a, b) =>
+          rank(a) - rank(b) ||
+          (ORDER[a.kind] ?? 9) - (ORDER[b.kind] ?? 9) ||
+          (a.next ?? 0) - (b.next ?? 0) ||
+          (b.pct ?? 100) - (a.pct ?? 100),
       );
       return { species, sources: list, ...(list.length ? { best: list[0] } : {}) };
     });

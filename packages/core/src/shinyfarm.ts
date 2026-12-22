@@ -73,16 +73,30 @@ function stages(dex: Map<number, Species>, id: number, band: [number, number], m
   return out;
 }
 
+/** A chapter's wild stage odds: for a spawn met at `band` levels in `region`, the share of its fights met as each stage. */
+export function wildStages(game: GameData): (id: number, band: [number, number], region: RegionKey) => Map<number, number> {
+  const dex = new Map(game.species.map((s) => [s.id, s]));
+  const maxId: Partial<Record<RegionKey, number>> = {};
+  for (const s of game.species) maxId[s.region] = Math.max(maxId[s.region] ?? 0, s.id);
+  const order = Object.keys(maxId) as RegionKey[];
+  const upTo = (r: RegionKey) => Math.max(...order.slice(0, order.indexOf(r) + 1).map((k) => maxId[k] ?? 0));
+  const odds = game.hunt?.shiny?.stageOdds ?? [1];
+  return (id, band, region) => stages(dex, id, band, upTo(region), odds);
+}
+
+/** Shiny chance per wild fight in a chapter of `region`, before Starf: ×2 once the region's dex is complete. */
+export function wildShinyRate(game: GameData, save: RawSave, region: RegionKey): number {
+  const rate = game.hunt?.shiny?.rate ?? 0;
+  return regionDexLeft(game, save, region) === 0 ? rate * 2 : rate;
+}
+
 /** Every chapter's loop, best first by new shinies per fight. */
 export function shinyFarm(game: GameData, save: RawSave, sky: SkyContext, opts: FarmOptions): FarmRow[] {
   const hunt = game.hunt;
   const rule = hunt?.shiny;
   if (!hunt || !rule) return [];
   const dex = new Map(game.species.map((s) => [s.id, s]));
-  const maxId: Partial<Record<RegionKey, number>> = {};
-  for (const s of game.species) maxId[s.region] = Math.max(maxId[s.region] ?? 0, s.id);
-  const order = Object.keys(maxId) as RegionKey[];
-  const upTo = (r: RegionKey) => Math.max(...order.slice(0, order.indexOf(r) + 1).map((k) => maxId[k] ?? 0));
+  const stageOf = wildStages(game);
   const slot = slotOf(opts.now);
   const phase = nightAt(slot) ? 'night' : 'day';
   const season = seasonAt(opts.now);
@@ -117,8 +131,7 @@ export function shinyFarm(game: GameData, save: RawSave, sky: SkyContext, opts: 
           })
           .filter(([, p]) => p > 0);
         const sum = pcts.reduce((a, [, p]) => a + p, 0);
-        for (const [id, p] of pcts)
-          for (const [s, w] of stages(dex, id, band, upTo(ch.region), rule.stageOdds)) mix.set(s, (mix.get(s) ?? 0) + n * (p / sum) * w);
+        for (const [id, p] of pcts) for (const [s, w] of stageOf(id, band, ch.region)) mix.set(s, (mix.get(s) ?? 0) + n * (p / sum) * w);
       }
       const species: FarmSpecies[] = [...mix]
         .map(([id, fights]) => ({ id, share: wild ? fights / wild : 0, isNew: !shinyOwned(id), catch: catchOf(id) }))
