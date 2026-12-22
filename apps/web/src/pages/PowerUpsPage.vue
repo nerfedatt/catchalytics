@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import {
+  bestTaste,
   gemTierOf,
   SUPREME,
   candiesFor,
@@ -11,6 +12,8 @@ import {
   type Matchup,
   type SaveMon,
   type Species,
+  type StatKey,
+  type TastePair,
   type StatContext,
 } from '@pokecatch/core';
 import TypeChip from '../components/TypeChip.vue';
@@ -19,7 +22,7 @@ import { qEnum, qList, useQueryState } from '../composables/queryState.ts';
 import { scaleFor } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
-import { gradeColor, roman } from '../ui.ts';
+import { gradeColor, roman, STAT_LABELS } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
@@ -29,7 +32,7 @@ const { all } = useCandidates(data, 1);
 const bag = ref<'' | 'gems' | 'items' | 'mega'>('');
 const gemGroup = ref<'type' | 'rarity'>('type');
 // Sections start folded; the open ones live in the URL.
-type Sec = 'rank' | 'level' | 'evolve';
+type Sec = 'rank' | 'level' | 'taste' | 'evolve';
 const openSecs = ref<Sec[]>([]);
 const isOpen = (s: Sec) => openSecs.value.includes(s);
 const toggle = (s: Sec) => (openSecs.value = isOpen(s) ? openSecs.value.filter((x) => x !== s) : [...openSecs.value, s]);
@@ -169,6 +172,78 @@ const levelUps = computed<Row[]>(() => {
     }));
 });
 
+// ---------------------------------------------------------------- Tastes
+const FLAVOR: Partial<Record<StatKey, string>> = { atk: 'spicy', def: 'sour', spa: 'dry', spd: 'bitter', spe: 'sweet' };
+const TASTE_MAX = 25;
+/**
+ * A change that gains less than this many grade points (a near tie, as on the detail card) isn't worth it: a reroll
+ * costs ≈4 rainbow blocks and wipes the fed ones, and switching the liked stat re-feeds up to 25 blocks.
+ */
+const SWITCH_MIN = 2;
+const tasteLabel = (t: SaveMon['taste']) => {
+  if (!t?.h) return 'no taste';
+  const likes = Object.entries(t.up ?? {})
+    .filter(([, lv]) => lv)
+    .map(([k, lv]) => `♥${STAT_LABELS[k]} ${Math.floor(lv!)}`);
+  return [...likes, `✗${STAT_LABELS[t.h]}`].join(' ');
+};
+
+interface TasteRow extends Row {
+  step: 'roll' | 'reroll' | 'feed';
+  like: StatKey;
+  hate: StatKey;
+}
+
+/**
+ * Taste boosts: your strongest copies (by grade without taste) whose taste isn't the best one yet, by `bestTaste`:
+ * not rolled, the wrong hated or liked stat (only when changing it gains at least SWITCH_MIN points), or the liked
+ * stat below level 25.
+ */
+const tasteUps = computed<TasteRow[]>(() => {
+  const d = data.value,
+    mu = overall.value;
+  if (!d || !mu) return [];
+  const scale = scaleFor(d, mu);
+  const bagItems = save.value?.items ?? {};
+  const out: TasteRow[] = [];
+  const strongest = bestCopies.value
+    .map((x) => ({ x, g0: gradeOf(x.sp, { ...x.wire.ctx, taste: undefined }) }))
+    .sort((a, b) => b.g0 - a.g0)
+    .slice(0, 60);
+  for (const { x } of strongest) {
+    const t = x.mon.taste?.h ? x.mon.taste : undefined;
+    const plan = bestTaste(d, x.sp, mu, x.wire.ctx, scale, t?.h);
+    // Keep the current hate, then the current (most fed) liked stat, unless changing it gains SWITCH_MIN points.
+    const close = (p?: TastePair) => !!p && plan.grade - p.grade < SWITCH_MIN;
+    const keepHate = t && plan.pairs.find((p) => p.hate === t.h);
+    const mainLike = Object.entries(t?.up ?? {}).sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))[0]?.[0];
+    const keepBoth = t && plan.pairs.find((p) => p.hate === t.h && p.like === mainLike);
+    const target = close(keepBoth) ? keepBoth! : close(keepHate) ? keepHate! : plan;
+    const step = !t ? 'roll' : t.h !== target.hate ? 'reroll' : 'feed';
+    const lv = t?.up?.[target.like] ?? 0;
+    const blocks = Math.max(0, Math.ceil(TASTE_MAX - lv - 1e-6));
+    if (step === 'feed' && !blocks) continue;
+    const flavor = FLAVOR[target.like]!,
+      have = bagItems[`taste-${flavor}`] ?? 0,
+      rainbow = bagItems['mystery-candy'] ?? 0;
+    const hate = STAT_LABELS[target.hate];
+    const cost =
+      step === 'feed'
+        ? `${blocks} ${flavor} block${blocks > 1 ? 's' : ''} (have ${have})`
+        : `${step === 'roll' ? 'Rainbow blocks' : 'Reroll'} until it hates ${hate}, then ≈16–25 ${flavor} blocks`;
+    const others = Object.entries(t?.up ?? {}).filter(([k, v]) => v && k !== target.like);
+    const note =
+      step === 'feed'
+        ? others.length
+          ? `Feeding ${STAT_LABELS[target.like]} drains ${others.map(([k]) => STAT_LABELS[k]).join(' and ')}`
+          : undefined
+        : `${step === 'roll' ? '1 in 5 on the first draw, then' : 'Wipes the fed blocks;'} 1 in 4 per reroll · have ${rainbow} rainbow, ${have} ${flavor}`;
+    out.push({ x, now: gradeOf(x.sp, x.wire.ctx), after: target.grade, cost, note, step, like: target.like, hate: target.hate });
+  }
+  return out.sort((a, b) => b.after - a.after).slice(0, 30);
+});
+const STEP_LABEL = { roll: 'Roll', reroll: 'Reroll', feed: 'Feed' } as const;
+
 /** Evolutions you can do now: unranked copies at the level, or with the item in your bag. Ranked Pokémon can't evolve. */
 const evolutions = computed(() => {
   const d = data.value;
@@ -208,7 +283,7 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
 
 <template>
   <section class="panel">
-    <div class="panel-head green">💪 Power-Ups <span class="aside">Ranks, levels, evolutions and Mega Stones</span></div>
+    <div class="panel-head green">💪 Power-Ups <span class="aside">Ranks, levels, tastes, evolutions and Mega Stones</span></div>
     <div class="panel-body">
       <p v-if="!save" class="muted">Load your save on the Dashboard to see what you can upgrade.</p>
       <div v-else class="bags">
@@ -362,6 +437,40 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
             <span :style="{ color: g(r.after).color }">{{ g(r.after).text }}</span></span
           >
           <span class="cost">{{ r.cost }}</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <button
+        type="button"
+        class="panel-head green fold"
+        :class="{ open: isOpen('taste') }"
+        :aria-expanded="isOpen('taste')"
+        @click="toggle('taste')"
+      >
+        <i class="caret" />🍡 Taste boost <span class="count">{{ tasteUps.length }}</span>
+        <span class="aside">your strongest copies without their best taste yet</span>
+      </button>
+      <div v-if="isOpen('taste')" class="panel-body">
+        <p v-if="!tasteUps.length" class="muted">Your strongest copies all have their best taste, fully fed.</p>
+        <div v-for="r in tasteUps" :key="r.x.mon.uid" class="urow">
+          <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
+          <span class="who"
+            ><b><span v-if="r.x.mon.shiny" class="gold">✦</span>{{ r.x.sp.name }}</b
+            ><small class="muted"
+              >{{ monLabel(r.x.mon) }} · {{ tasteLabel(r.x.mon.taste) }} → ♥{{ STAT_LABELS[r.like] }} ✗{{ STAT_LABELS[r.hate] }}</small
+            ></span
+          >
+          <span class="gr"
+            ><span :style="{ color: g(r.now).color }">{{ g(r.now).text }}</span> →
+            <span :style="{ color: g(r.after).color }">{{ g(r.after).text }}</span></span
+          >
+          <span class="cost"
+            ><span
+              ><span class="step" :class="r.step">{{ STEP_LABEL[r.step] }}</span> {{ r.cost }}</span
+            ><small class="muted">{{ r.note }}</small></span
+          >
         </div>
       </div>
     </section>
@@ -589,6 +698,20 @@ const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}`
   font-weight: 400;
 }
 .new {
+  color: var(--green);
+}
+.step {
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  font-size: var(--fs-caption);
+}
+.step.roll,
+.step.reroll {
+  color: var(--orange);
+}
+.step.feed {
   color: var(--green);
 }
 </style>

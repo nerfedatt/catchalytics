@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.16] - 2026-12-22
+
+**Game:** v0.6.292, build `app.34dfb8a4eb`
+
+### Added
+
+- **Power-Ups: Taste boost** section, between Level up and Evolve. Your strongest copies whose taste isn't their best one yet (by the detail card's Best taste): not rolled, the wrong hated or liked stat, or the liked stat below level 25. Each row says what to do (roll, reroll or feed), the blocks it takes and what you have in the bag. A change that gains under 2 grade points (a near tie) is left out, so a fully fed taste isn't thrown away for nothing.
+
 ## [0.6.15] - 2026-12-22
 
 **Game:** v0.6.292, build `app.34dfb8a4eb`
