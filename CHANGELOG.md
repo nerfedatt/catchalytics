@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.19] - 2026-12-24
+
+**Game:** v0.6.292, build `app.34dfb8a4eb`
+
 ### Changed
 
 - **Underground**: the Ranking tab comes first, as on the other pages.
