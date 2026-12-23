@@ -406,9 +406,9 @@ export function simFight(
     }
     calm = dealt > 0 ? 0 : calm + 1;
     if (calm > r.stallRounds || round > r.maxRounds) {
-      // Stall (`STALL_ROUNDS`): the side with more HP left (share) wins; otherwise the trainer leaves. The run goes on either way.
-      const alive = team.filter((m) => m.hp > 0);
-      const share = alive.reduce((x, m) => x + m.hp, 0) / alive.reduce((x, m) => x + m.f.hp, 0);
+      // Stall (`STALL_ROUNDS`): the side with more HP left (share, fainted members at 0 since v0.6.292) wins; otherwise the
+      // trainer leaves. The run goes on either way.
+      const share = team.reduce((x, m) => x + Math.max(0, m.hp), 0) / team.reduce((x, m) => x + m.f.hp, 0);
       return { won: share > foeHp / foe.hp, survived: true, foeLeft: foeHp / foe.hp, actions };
     }
   }

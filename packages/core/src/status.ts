@@ -3,7 +3,7 @@
 // - A Pokémon that knows a status move the target can get uses it 30% of the time instead of attacking (the last such
 //   move it learned). Sleep, freeze and paralysis land less each time in one battle (×0.6 per landing, at least ×0.25).
 // - Burn: Atk ×0.75, 1/8 max HP per own action for 5 actions (bosses: 1/60 for 4, CONFIG.BOSS_STATUS). Poison: SpA ×0.75, same damage. Fire / Poison, Steel immune.
-// - Paralysis: 25% chance to lose the action, Speed ×0.25, 3 actions. Sleep: Def ×0.75, skips 1–3 actions.
+// - Paralysis: 25% chance to lose the action, Speed ×0.25, 3 actions. Electric immune (v0.6.30). Sleep: Def ×0.75, skips 1–3 actions.
 // - Freeze: SpD ×0.75, 80% chance to stay frozen each action, a Fire hit thaws it. Ice immune.
 // - Confusion (on top of a status): 2–5 actions, 33% chance to hit itself (power 40) instead. Cleared on switch-out.
 // - Statuses stay between fights (Underground runs too) until a heal; confusion ends with the battle.
@@ -24,7 +24,7 @@ const DEFAULT_RULES: StatusRules = {
   thaw: 0.2,
   confSelfHit: 0.33,
   resist: { step: 0.6, floor: 0.25, on: ['sleep', 'freeze', 'paralysis'] },
-  immune: { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: [], sleep: [], confusion: [] },
+  immune: { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: ['electric'], sleep: [], confusion: [] },
   critChance: 1 / 24,
   critMult: 1.5,
   stallRounds: 8,
