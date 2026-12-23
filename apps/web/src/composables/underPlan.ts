@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue';
+import { computed, shallowRef, watch, type Ref } from 'vue';
 import {
   allMons,
   assignToGroups,
@@ -16,7 +16,7 @@ import {
   type StatContext,
 } from '@pokecatch/core';
 import { speciesById } from './gameData.ts';
-import { scaleFor, useShinyBonus, useUndergroundOptions } from './rankings.ts';
+import { prepareScales, scaleFor, useShinyBonus, useUndergroundOptions } from './rankings.ts';
 import { gameDay } from './save.ts';
 import { suggestionPool, usePoolOptions } from './sim.ts';
 
@@ -114,17 +114,39 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
       .map((k) => next[k]);
   });
 
+  /** Today's theme matchups, and whether their grade scales are worked out (on the helper threads, not this page). */
+  const themeMus = computed(() => {
+    const d = data.value;
+    if (!d) return [];
+    const all = matchups(d, opts.value);
+    return themes.value.map((t) => all.find((m) => m.key === `under:${t}`)).filter((m) => !!m);
+  });
+  const scaled = shallowRef<unknown>(null);
+  watch(
+    themeMus,
+    (mus) => {
+      const d = data.value;
+      if (!d) return;
+      const o = { ...opts.value };
+      prepareScales(d, mus, o)
+        .catch(() => undefined)
+        .then(() => {
+          if (themeMus.value === mus) scaled.value = mus;
+        });
+    },
+    { immediate: true },
+  );
+
   /** Your Pokémon that can go today: in the PC, Lv50+, not sent yet today (the pool options widen this). Best Overall first. */
   const available = computed<UnderMon[]>(() => {
     const d = data.value,
       s = save.value,
-      b = bonus.value;
-    if (!d || !s || !b) return [];
+      b = bonus.value,
+      mus = themeMus.value;
+    if (!d || !s || !b || scaled.value !== mus) return [];
     const byId = speciesById(d);
     const used = new Set(isToday.value ? Object.keys(s.under?.used ?? {}) : []);
     const overall = matchups(d)[0];
-    const all = matchups(d, opts.value);
-    const mus = themes.value.map((t) => all.find((m) => m.key === `under:${t}`)).filter((m) => !!m);
     const po = pool.value;
     const mine = allMons(s)
       .filter(({ mon }) => !used.has(mon.uid))

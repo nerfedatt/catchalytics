@@ -2,20 +2,21 @@
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   bestStart,
-  estimateRun,
-  fighter,
   foeRanks,
   geodeValues,
   letter,
-  startFloorHint,
   teamFits,
   themeOf,
   type RunEstimate,
   type SaveMon,
+  type StatContext,
 } from '@pokecatch/core';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
+import { runJobs } from '../composables/pool.ts';
 import type { Bay, UnderMon } from '../composables/underPlan.ts';
+import type { HelperJobResult } from '../workers/jobs.ts';
+import type { WireCandidate } from '../workers/simTypes.ts';
 import { badgeBg, gradeColor, roman, type PixelOption } from '../ui.ts';
 import PixelSelect from './PixelSelect.vue';
 import PlaceIcon from './PlaceIcon.vue';
@@ -71,32 +72,41 @@ const optimize = () => (team.value = [...props.bay.recommended]);
 const usePreset = () => (team.value = props.bay.preset.filter((u) => byUid.value.has(u)));
 const isRecommended = computed(() => team.value.join() === props.bay.recommended.join());
 
-// Guard check on every change (after a short pause), run estimate on demand.
-const hint = shallowRef<ReturnType<typeof startFloorHint> | null>(null);
+// Guard check on every change (after a short pause), run estimate on demand. Both run on the helper threads.
+const hint = shallowRef<HelperJobResult['underHint'] | null>(null);
 const runs = shallowRef<RunEstimate[] | null>(null);
 const busy = ref(false);
 let timer = 0;
-const fighters = () => {
-  const d = data.value;
-  return d ? members.value.map((m) => fighter(d, m.sp, m.ctx)) : [];
-};
+/** Bumped on each change: a result that comes back after another change is dropped. */
+let gen = 0;
+const wire = (list: { mon: SaveMon; sp: { id: number }; ctx: StatContext }[]): WireCandidate[] =>
+  list.map((m) => ({ id: m.sp.id, ctx: m.ctx, key: m.mon.uid }));
 watch(
-  [team, theme],
+  [() => members.value.map((m) => m.mon.uid).join(), theme],
   () => {
     hint.value = null;
     runs.value = null;
+    busy.value = false;
+    gen++;
     clearTimeout(timer);
     if (!members.value.length || !theme.value || props.bay.running) return;
-    timer = window.setTimeout(
-      () => {
-        if (data.value && theme.value) hint.value = startFloorHint(data.value, fighters(), theme.value);
-      },
-      300 + props.bay.index * 150,
-    );
+    const g = gen;
+    timer = window.setTimeout(() => {
+      const d = data.value,
+        th = theme.value;
+      if (!d || !th) return;
+      void runJobs(d, [{ kind: 'underHint' as const, team: wire(members.value), theme: th.key }]).then(
+        ([h]) => g === gen && (hint.value = h),
+        () => undefined,
+      );
+    }, 300);
   },
   { immediate: true },
 );
-onUnmounted(() => clearTimeout(timer));
+onUnmounted(() => {
+  clearTimeout(timer);
+  gen++;
+});
 
 /** Start floors to compare: the usual ones you've unlocked (the game only offers starts up to your best floor). */
 const starts = computed(() => {
@@ -109,43 +119,49 @@ function simulateRuns() {
     th = theme.value;
   if (!d || !th) return;
   busy.value = true;
-  setTimeout(() => {
-    const fs = fighters();
-    runs.value = starts.value.map((s) => estimateRun(d, fs, th, s, props.dexMax, 120, 400, props.mega));
-    busy.value = false;
-  }, 10);
+  const g = gen,
+    team = wire(members.value);
+  void runJobs(
+    d,
+    starts.value.map((start) => ({ kind: 'underRun' as const, team, theme: th.key, start, dexMax: props.dexMax, mega: props.mega })),
+  )
+    .then(
+      (r) => g === gen && (runs.value = r),
+      () => undefined,
+    )
+    .finally(() => g === gen && (busy.value = false));
 }
 const best = computed(() => (runs.value ? bestStart(runs.value) : undefined));
 const recFloor = computed(() => best.value?.start ?? hint.value?.floor ?? null);
 const bonusAt = (s: number) => (data.value?.rules.underground.startBonus?.[s] ?? 1).toFixed(2).replace(/0$/, '');
 
-// A running expedition: our own estimate of where it ends (never the game's worked-out result).
+// An expedition under way or over: our own estimate of where it ends (never the game's worked-out result).
 const runEst = shallowRef<RunEstimate | null>(null);
+let runGen = 0;
 watch(
-  () => props.bay.running,
-  (r) => {
+  () => {
+    const r = props.bay.running;
+    return r && r.members.length
+      ? `${r.members.map((m) => m.mon.uid).join()}|${r.from}|${theme.value?.key}|${props.dexMax}|${props.mega}`
+      : '';
+  },
+  (k) => {
     runEst.value = null;
+    const g = ++runGen;
     const d = data.value,
-      th = theme.value;
-    if (!r || r.done || !d || !th || !r.members.length) return;
-    window.setTimeout(
-      () => {
-        runEst.value = estimateRun(
-          d,
-          r.members.map((m) => fighter(d, m.sp, m.ctx)),
-          th,
-          r.from,
-          props.dexMax,
-          120,
-          400,
-          props.mega,
-        );
-      },
-      200 + props.bay.index * 300,
+      th = theme.value,
+      r = props.bay.running;
+    if (!k || !r || !d || !th) return;
+    void runJobs(d, [
+      { kind: 'underRun' as const, team: wire(r.members), theme: th.key, start: r.from, dexMax: props.dexMax, mega: props.mega },
+    ]).then(
+      ([e]) => g === runGen && (runEst.value = e),
+      () => undefined,
     );
   },
   { immediate: true },
 );
+onUnmounted(() => runGen++);
 
 const spName = (id: number) => (data.value ? speciesById(data.value).get(id)?.name : '') ?? '';
 const passed = (f: number) => hint.value?.checks[f]?.filter((g) => g.won).length ?? 0;
@@ -207,7 +223,11 @@ const bagGems = computed(() => {
 
     <div v-if="bay.running" class="running">
       <p class="muted">
-        {{ bay.running.done ? 'Run over: take it back in the game.' : `On an expedition, started at floor ${bay.running.from}.` }}
+        {{
+          bay.running.done
+            ? `Expedition over, started at floor ${bay.running.from}: take it back in the game.`
+            : `On an expedition, started at floor ${bay.running.from}.`
+        }}
       </p>
       <div class="slots">
         <div v-for="m in bay.running.mons" :key="m.uid" class="slot">
@@ -229,9 +249,9 @@ const bagGems = computed(() => {
           <span v-for="it in liveBay.items" :key="it.key" class="it" :title="itemLabel(it.key)"
             ><img :src="it.icon ?? itemIcon(it.key)" alt="" /><b v-if="it.n > 1">{{ it.n }}</b></span
           >
-          <small v-if="bagGems" class="muted">· {{ num(bagGems) }} gem value so far</small>
+          <small v-if="bagGems" class="muted">· {{ num(bagGems) }} gem value{{ bay.running.done ? '' : ' so far' }}</small>
         </div>
-        <div v-if="!bay.running.done" class="row">
+        <div class="row">
           <template v-if="runEst">
             <span
               >Estimated end: floor <b class="gold">{{ runEst.median }}</b>
@@ -241,7 +261,7 @@ const bagGems = computed(() => {
           </template>
           <span v-else class="muted">Estimating where it ends…</span>
         </div>
-        <small v-if="!bay.running.done" class="muted"
+        <small class="muted"
           >Estimate: our own simulation of this team from floor {{ bay.running.from }}.<template v-if="!liveBay">
             Open the game's Underground screen with the extension on to see the current floor and bag here.</template
           ></small

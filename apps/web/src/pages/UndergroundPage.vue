@@ -51,8 +51,8 @@ const running = computed(() => bays.value.filter((b) => b.running && !b.running.
     icon="⛏️"
     color="orange"
     :tabs="[
-      { key: 'team', label: 'Team' },
       { key: 'ranking', label: 'Ranking' },
+      { key: 'team', label: 'Team' },
     ]"
   >
     <template v-if="tab === 'team'">
