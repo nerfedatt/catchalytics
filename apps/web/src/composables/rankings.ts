@@ -4,7 +4,8 @@ import {
   listedIdOf,
   listedSpecies,
   undominated,
-  gradeScale,
+  gradeMedian,
+  scaleFromMedian,
   legendMatchups,
   letter,
   megaRaidMatchups,
@@ -23,6 +24,7 @@ import {
   type StatContext,
 } from '@pokecatch/core';
 import { metaGrades } from './meta.ts';
+import { runJobs } from './pool.ts';
 import { useSave } from './save.ts';
 
 export interface RankRow {
@@ -43,13 +45,51 @@ export interface RankRow {
   potentialMon: SaveMon | null;
 }
 
-const scaleCache = new Map<string, (raw: number) => number>();
-/** Grade scale of a matchup (median fully evolved non-legendary = 100). Costly, so cached per game build. */
+/** Grade medians by matchup id, for one game build: kept across visits, since each costs ~200 ms to work out. */
+const MEDIANS_KEY = 'pctk.gradeMedians';
+let medians: { build: string; m: Record<string, number> } = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(MEDIANS_KEY) ?? 'null');
+    return v && typeof v.build === 'string' && v.m && typeof v.m === 'object' ? v : { build: '', m: {} };
+  } catch {
+    return { build: '', m: {} };
+  }
+})();
+const mediansOf = (data: GameData) => {
+  if (medians.build !== String(data.build)) medians = { build: String(data.build), m: {} };
+  return medians.m;
+};
+const keepMedians = () => {
+  try {
+    localStorage.setItem(MEDIANS_KEY, JSON.stringify(medians));
+  } catch {
+    // Storage full or blocked: they're worked out again next time.
+  }
+};
+
+/** Grade scale of a matchup (median fully evolved non-legendary = 100). Costly, so kept per game build. */
 export function scaleFor(data: GameData, mu: Matchup): (raw: number) => number {
-  const key = `${data.build}|${matchupId(mu)}`;
-  let s = scaleCache.get(key);
-  if (!s) scaleCache.set(key, (s = gradeScale(data, mu)));
-  return s;
+  const m = mediansOf(data),
+    id = matchupId(mu);
+  if (m[id] == null) {
+    m[id] = gradeMedian(data, mu);
+    keepMedians();
+  }
+  return scaleFromMedian(m[id]);
+}
+
+/** Works out the grade scales still missing on the helper threads, so `scaleFor` doesn't hold up the page. */
+export async function prepareScales(data: GameData, mus: Matchup[], opts: MatchupOptions): Promise<void> {
+  const m = mediansOf(data);
+  const ids = [...new Set(mus.map(matchupId))].filter((id) => m[id] == null);
+  if (!ids.length) return;
+  const res = await runJobs(
+    data,
+    ids.map((id) => ({ kind: 'median' as const, opts, id })),
+  );
+  const now = mediansOf(data);
+  ids.forEach((id, i) => (now[id] = res[i]));
+  keepMedians();
 }
 
 const gradeCache = new Map<string, Map<number, { grade: number; bestMove: string | null }>>();

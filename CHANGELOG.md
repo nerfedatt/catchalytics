@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **Underground**: the Ranking tab comes first, as on the other pages.
+
+### Fixed
+
+- **Tabs stay where you put them**: a change that brings a page back to its default settings (Underground's Team tab, or today's type or boss in the Candy Factory and Pokéblock rankings) no longer bounces back to the previous tab or type. A filter change right after a tab switch on a slow phone no longer lands on the Team tab either. Pages reopen on the tab you left.
+- **Underground opens fast**: guard checks, run estimates and theme grade scales run on the helper threads, and the scales are kept between visits, so the page no longer freezes for seconds.
+- **Finished expeditions** keep their floor, bag, estimated end and gem values until you take the team back in the game.
+
 ## [0.6.18] - 2026-12-22
 
 **Game:** v0.6.292, build `app.34dfb8a4eb`

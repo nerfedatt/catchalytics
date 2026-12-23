@@ -1,23 +1,29 @@
 // Small, independent pieces of the heavy sims, run by the helper threads (helper.worker.ts, composables/pool.ts):
-// Candy Factory stretches, Pokéblock estimates and slices of the Ranking page's Meta grades.
+// Candy Factory stretches, Pokéblock estimates, slices of the Ranking page's Meta grades, grade scales, and the
+// Underground guard checks and run estimates.
 import {
   allSpecies,
   candyStretchCounts,
   estimateBloc,
+  estimateRun,
   fighter,
   gradeMedian,
   listedSpecies,
   matchupId,
+  matchups,
   metaGrade,
   metaMatchups,
   scaleFromMedian,
   scoreIn,
+  startFloorHint,
+  themeOf,
   type BlocEstimate,
   type Candidate,
   type FightPlace,
   type Fighter,
   type GameData,
   type MatchupOptions,
+  type RunEstimate,
   type Species,
   type StatContext,
   type TypeKey,
@@ -44,13 +50,22 @@ export type HelperJob =
   /** Grade medians of the Meta matchups in slice `part` of `parts`: [matchup id, median]. */
   | { kind: 'metaScales'; opts: MatchupOptions; part: number; parts: number }
   /** Meta grades: listed species in slice `part` of `parts` (when `shinyBonus` is set), and `copies`. */
-  | { kind: 'meta'; req: MetaRequest; medians: [string, number][]; part: number; parts: number };
+  | { kind: 'meta'; req: MetaRequest; medians: [string, number][]; part: number; parts: number }
+  /** Grade median of one matchup (by `matchupId`) among `matchups(d, opts)`. */
+  | { kind: 'median'; opts: MatchupOptions; id: string }
+  /** Underground guard check of a team in a theme. */
+  | { kind: 'underHint'; team: WireCandidate[]; theme: string }
+  /** Underground run estimate of a team in a theme from a start floor. */
+  | { kind: 'underRun'; team: WireCandidate[]; theme: string; start: number; dexMax: number; mega: boolean };
 
 export interface HelperJobResult {
   candyStretch: number[];
   bloc: BlocEstimate;
   metaScales: [string, number][];
   meta: MetaResponse;
+  median: number;
+  underHint: ReturnType<typeof startFloorHint>;
+  underRun: RunEstimate;
 }
 
 /** Contiguous slice `part` of `parts` of a list. */
@@ -106,7 +121,16 @@ export function jobRunner(d: GameData) {
     else if (j.kind === 'bloc') out = estimateBloc(d, hydrate(j.team), byId.get(j.boss)!, j.taste, j.sims, j.seed, j.place);
     else if (j.kind === 'metaScales')
       out = slice(metaMatchups(d, j.opts), j.part, j.parts).map((m): [string, number] => [matchupId(m), gradeMedian(d, m)]);
-    else out = meta(j);
+    else if (j.kind === 'median') {
+      const mu = matchups(d, j.opts).find((m) => matchupId(m) === j.id);
+      if (!mu) throw new Error(`No matchup ${j.id}`);
+      out = gradeMedian(d, mu);
+    } else if (j.kind === 'underHint' || j.kind === 'underRun') {
+      const th = themeOf(d, j.theme);
+      if (!th) throw new Error(`No theme ${j.theme}`);
+      const team = j.team.filter((c) => byId.has(c.id)).map(fighterOf);
+      out = j.kind === 'underHint' ? startFloorHint(d, team, th) : estimateRun(d, team, th, j.start, j.dexMax, 120, 400, j.mega);
+    } else out = meta(j);
     return out as HelperJobResult[K];
   };
 }
