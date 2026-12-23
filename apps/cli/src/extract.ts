@@ -66,6 +66,16 @@ function legendMegaStones(): Record<string, string> {
   return Object.fromEntries([...m[0].matchAll(/(\d{5}):"([a-z-]+)"/g)].map((x) => [x[1], x[2]]));
 }
 
+/** The STATUS module's type immunities: the literal `{burn:[…],poison:[…],…,confusion:[…]}` (Electric resists paralysis since v0.6.30). */
+function statusImmunities(): Record<string, string[]> {
+  const m = /\{burn:\[[^\]]*\],poison:\[[^\]]*\],freeze:\[[^\]]*\],paralysis:\[[^\]]*\],sleep:\[[^\]]*\],confusion:\[[^\]]*\]\}/.exec(src);
+  if (!m) {
+    console.warn('Status immunities not found (the STATUS module changed); using the v0.6.30 table.');
+    return { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: ['electric'], sleep: [], confusion: [] };
+  }
+  return evalLiteral(m[0]);
+}
+
 const { build, src, en } = await getBundles();
 const take = (name: string): any => evalLiteral(literalAfter(src, `a.${name}=`));
 const CHANGELOG = take('CHANGELOG');
@@ -1268,6 +1278,7 @@ const slim: GameData = {
       guardMult: UG.GUARD_MULT,
       ranks: { from: UG.FOE_RANKS.FROM, every: UG.FOE_RANKS.EVERY, after: UG.FOE_RANKS.AFTER, max: UG.RANK_MAX },
       startFloors: UG.START_FLOORS,
+      ...(UG.EXTRA_FIGHTS ? { extraFights: { from: UG.EXTRA_FIGHTS.FROM, to: UG.EXTRA_FIGHTS.TO, max: UG.EXTRA_FIGHTS.MAX } } : {}),
       startBonus: UG.START_BONUS ?? {},
       lootMult: UG.LOOT_MULT ?? 1,
       gemPrice: UG.GEM_PRICE ?? [],
@@ -1306,7 +1317,7 @@ const slim: GameData = {
       thaw: CONFIG.THAW_CHANCE,
       confSelfHit: CONFIG.CONFUSION_SELF_HIT,
       resist: { step: CONFIG.STATUS_RESIST.STEP, floor: CONFIG.STATUS_RESIST.FLOOR, on: CONFIG.STATUS_RESIST.ON },
-      immune: { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: [], sleep: [], confusion: [] }, // STATUS module `o`
+      immune: statusImmunities(), // STATUS module's type immunities
       critChance: CONFIG.CRIT_CHANCE,
       critMult: CONFIG.CRIT_MULT,
       stallRounds: CONFIG.STALL_ROUNDS,

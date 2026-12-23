@@ -215,7 +215,7 @@ export function estimateRun(
   const guards = theme.guards.map((id) => byId.get(id)!);
   const rand = mulberry32(start * 7919 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
   const camp = 0.17,
-    extra = { from: 250, to: 400, max: 2 };
+    extra = ug(d).extraFights ?? { from: 250, to: 400, max: 2 };
   const ends: number[] = [];
   // Loot value cleared up to each floor (floors start … f − 1), for the gem value of a run that faints on f.
   const cum = [0];
@@ -240,9 +240,11 @@ export function estimateRun(
     for (; floor <= maxFloor && alive; floor++) {
       const rk = foeRanks(d, floor),
         mult = floorMult(d, floor);
-      const wildRank = rand() < rk.p ? rk.high : rk.low;
-      const nWild = 1 + (floor > extra.from ? Math.floor(extra.max * Math.min(1, (floor - extra.from) / (extra.to - extra.from))) : 0);
+      // Extra fights (`EXTRA_FIGHTS`): the fractional part is one more fight with that chance. Each fight rolls its own rank.
+      const ex = floor > extra.from ? extra.max * Math.min(1, (floor - extra.from) / (extra.to - extra.from)) : 0;
+      const nWild = 1 + Math.floor(ex) + (ex % 1 && rand() < ex % 1 ? 1 : 0);
       for (let i = 0; i < nWild && alive; i++) {
+        const wildRank = rk.p >= 1 || rk.low === rk.high || rand() < rk.p ? rk.high : rk.low;
         alive = simFight(d, members, foeAt(wild[Math.floor(rand() * wild.length)], floor, wildRank, mult), trainerDamage(d), rand).survived;
       }
       if (!alive) break;

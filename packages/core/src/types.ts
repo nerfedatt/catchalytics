@@ -111,6 +111,11 @@ export interface UndergroundRules {
   /** Foe ranks: from floor `from`, +1 every `every` floors up to `max`; after that +`after` strength per floor. */
   ranks: { from: number; every: number; after: number; max: number };
   startFloors: number[];
+  /**
+   * Extra wild fights per floor (`EXTRA_FIGHTS`): above `from`, `max`·min(1, (floor − from)/(to − from)) of them, the
+   * fractional part being one more fight with that chance.
+   */
+  extraFights?: { from: number; to: number; max: number };
   /** Loot multiplier by start floor (`START_BONUS`); every run's loot is also ×`lootMult`. */
   startBonus?: Record<string, number>;
   lootMult?: number;
