@@ -52,14 +52,18 @@ export const router = createRouter({
   ],
 });
 
-// A page opened without settings (from the menu, or on start) comes back as you left it.
+// A page opened without settings (from the menu, or on start) comes back as you left it. Not a change inside the page
+// back to all-default settings (an empty query): that would undo it, e.g. bounce a tab switch back to the old tab.
 router.beforeEach((to, from) => {
-  if (from.path !== to.path) scrolls[from.path] = window.scrollY;
+  const samePage = from.matched.length > 0 && from.path === to.path;
+  if (!samePage) scrolls[from.path] = window.scrollY;
   const q = memo[to.path];
-  if (Object.keys(to.query).length || to.hash || !q || !Object.keys(q).length) return true;
+  if (samePage || Object.keys(to.query).length || to.hash || !q || !Object.keys(q).length) return true;
   return { path: to.path, query: q };
 });
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
+  // A cancelled or redirected navigation never showed its query.
+  if (failure) return;
   memo[to.path] = to.query;
   localStorage.setItem(MEMO_KEY, JSON.stringify(memo));
 });

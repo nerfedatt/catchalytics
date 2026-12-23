@@ -51,6 +51,13 @@ export const qNumList = (ref: Ref<number[]>): QueryField<number[]> => ({
 const first = (v: LocationQuery[string]) => (Array.isArray(v) ? (v[0] ?? '') : (v ?? ''));
 
 /**
+ * The query last asked for, until the router has it. A page and the component inside it (a tab and the Ranking's
+ * filters) each write their own keys: one writing while the other's change is still on its way must build on that
+ * change, not on the older URL, or it would undo it (on a slow phone, a tab switch came back).
+ */
+let pending: { path: string; query: LocationQuery } | null = null;
+
+/**
  * Two-way binding between page state and the URL query: the URL is read on load and on back/forward, and every
  * change is written back with `router.replace` (no history spam). Default values stay out of the URL.
  */
@@ -84,17 +91,23 @@ export function useQueryState(fields: Record<string, QueryField<any>>): void {
   watch(
     () => build(),
     (q) => {
-      if (route.path !== path || same(q, route.query)) return;
+      if (route.path !== path) return;
+      const base = pending?.path === path ? pending.query : route.query;
+      if (same(q, base)) return;
       // Keep query keys this page doesn't own.
-      const rest = Object.fromEntries(Object.entries(route.query).filter(([k]) => !(k in fields)));
-      void router.replace({ query: { ...rest, ...q } });
+      const rest = Object.fromEntries(Object.entries(base).filter(([k]) => !(k in fields)));
+      const p = (pending = { path, query: { ...rest, ...q } });
+      void router.replace({ query: p.query }).finally(() => {
+        if (pending === p) pending = null;
+      });
     },
     { deep: true },
   );
   watch(
     () => route.query,
     (q) => {
-      if (route.path === path) apply(q);
+      // While a newer change is on its way, this older URL would undo it.
+      if (route.path === path && !(pending?.path === path)) apply(q);
     },
   );
 }
