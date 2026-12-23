@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.312, build `app.9c5cbb99cb`
+
+### Fixed
+
+- **Underground run estimates past floor 250**: the extra wild fights now grow floor by floor as in the game (at floor 300, a 67% chance of one more fight), instead of none until floor 325. Estimates for teams that go deep drop by about 5–10 floors, and each extra fight rolls its own foe rank.
+- **Electric types can't be paralyzed** (game v0.6.30). The status table is now read from the game instead of being written in by hand.
+- **Stalled battles** count fainted Pokémon at 0 HP when comparing the two sides' HP (game v0.6.292).
+
 ## [0.6.19] - 2026-12-24
 
 **Game:** v0.6.292, build `app.34dfb8a4eb`
