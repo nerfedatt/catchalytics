@@ -1,6 +1,6 @@
 {
   "name": "@pokecatch/core",
-  "version": "0.6.24",
+  "version": "0.6.25",
   "private": true,
   "type": "module",
   "description": "Shared logic: game data types, rarity, stats, matchup scoring and the read-only save model.",
