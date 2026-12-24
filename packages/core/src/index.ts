@@ -21,6 +21,7 @@ export * from './hunt.ts';
 export * from './sky.ts';
 export * from './megastones.ts';
 export * from './shinyfarm.ts';
+export * from './shinydex.ts';
 export * from './variants.ts';
 export * from './worldboss.ts';
 export * from './moneyfarm.ts';
