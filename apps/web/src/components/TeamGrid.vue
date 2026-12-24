@@ -70,11 +70,12 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
   </div>
 </template>
 <style scoped>
-/* The swap picker: as wide as the card, its label cut short; the card's own sprite stands in for its icon. */
+/* The swap picker: at the card's bottom, as wide as the card, its label cut short; the card's own sprite stands in for its icon. */
 .below {
   align-self: stretch;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 .below :deep(.psel) {
   display: block;

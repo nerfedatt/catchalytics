@@ -271,6 +271,31 @@ export interface BlocEstimate {
   upFor: number[];
 }
 
+/**
+ * A Pokémon's grade score against a Pokéblock boss: its damage alone in the real timed fight (`estimateBloc`, fixed
+ * seed), so the boss's stats, moves and strike-backs count. With no taste, the mean over the five daily tastes.
+ * Square-rooted like the other matchups' sqrt(offense × bulk).
+ */
+export function blocScore(
+  d: GameData,
+  fight: { boss: number; taste?: string },
+  sp: Species,
+  ctx: StatContext,
+): { score: number; offense: number; bulk: number; bestMove: string | null } {
+  const boss = d.species.find((s) => s.id === fight.boss);
+  if (!boss) return { score: 0, offense: 0, bulk: 0, bestMove: null };
+  const tastes = fight.taste ? [fight.taste] : BLOC_TASTES.map((t) => t.key);
+  let dmg = 0,
+    up = 0;
+  for (const t of tastes) {
+    const e = estimateBloc(d, [{ sp, ctx }], boss, t, fight.taste ? 4 : 2, 1);
+    dmg += e.dmg / tastes.length;
+    up += (e.upFor[0] ?? 0) / tastes.length;
+  }
+  // Shown as damage per second and seconds up; the score is the total.
+  return { score: Math.sqrt(dmg), offense: dmg / Math.max(1, up), bulk: up, bestMove: gameMove(d, sp, ctx.level, boss.types) };
+}
+
 /** Monte Carlo over `sims` fights with our own seeds. */
 export function estimateBloc(
   d: GameData,

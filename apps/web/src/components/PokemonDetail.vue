@@ -313,13 +313,18 @@ const KIND_ICONS: Record<FindSpot['kind'], string> = {
   raid: '⚔',
   form: '✧',
 };
-const foesHint = computed(() =>
-  duels.value
-    ? `${sel.value.mine ? 'Your copy' : 'Lv100, rank 0'} at floor ${sel.value.matchup.floor}: every guard, then the 10 hardest wild foes. ` +
-      `Rounds needed to KO each other from full HP, statuses included (expected value); red when the foe KOs first.`
-    : `${sel.value.mine ? 'Your copy.' : 'Lv100, rank 0.'} Hit: expected damage of the move the game picks against that opponent. ` +
-      `Lasts: how many of its strongest attacks it takes (relative).`,
-);
+const foesHint = computed(() => {
+  const who = sel.value.mine ? 'Your copy' : 'Lv100, rank 0';
+  const mu = sel.value.matchup;
+  if (duels.value)
+    return mu.floor
+      ? `${who} at floor ${mu.floor}: every guard, then the 10 hardest wild foes. Rounds needed to KO each other from full HP, statuses included (expected value); red when the foe KOs first.`
+      : `${who}${mu.weather ? ` in ${mu.weather}` : ''}: rounds needed to KO each other from full HP, statuses included (expected value); red when the foe KOs first.`;
+  if (mu.legend)
+    return `${who}, in the real fight: Hit is its expected damage per action on the boss (its Defense or Sp. Def, the weather and night), Lasts how many of its actions it survives under the boss's hits, counters and rage move.`;
+  if (mu.bloc) return `${who}, alone in the real timed fight: Hit is its damage per second (÷100), Lasts how many seconds it stays up.`;
+  return `${who}. Hit: expected damage of the move the game picks against that opponent. Lasts: how many of its strongest attacks it takes (relative).`;
+});
 
 const metaHint = computed(
   () =>

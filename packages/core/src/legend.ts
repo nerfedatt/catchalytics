@@ -105,7 +105,7 @@ export function legendMatchups(d: GameData): Matchup[] {
 /**
  * Mega raid bosses as matchups (group `mega`): the Legendary Mega raid's (Tuesdays, Elite engine, rage move included),
  * scored on the real fight like the legend bosses (`legendScore`), then the chapter Mega raids' (`MegaChapters`): a duel
- * with the Mega at Lv100 (its stats and learnset; not the raid's weather). The raids' HP and damage knobs are shared by
+ * with the Mega at Lv100 (its stats and learnset) in the raid's weather. The raids' HP and damage knobs are shared by
  * every Pokémon, so they don't move the grade.
  */
 export function megaRaidMatchups(d: GameData): Matchup[] {
@@ -121,7 +121,10 @@ export function megaRaidMatchups(d: GameData): Matchup[] {
     if (!sp) return [];
     const moves = [...new Set(sp.learn.filter(([lv, k]) => lv <= 100 && (d.moves[k]?.power ?? 0) > 0).map(([, k]) => k))];
     const foeMons = [{ id: r.mega, level: 100, rank: 0, statMult: 1, guard: false, weight: 1 }];
-    return [{ key: `mega:${r.mega}`, label: sp.name, group: 'mega', foes: [sp.types], foeMoves: moves, foeMons, region: r.region }];
+    const weather = r.when && d.rules.raid?.weatherDamage[r.when] ? { weather: r.when } : {};
+    return [
+      { key: `mega:${r.mega}`, label: sp.name, group: 'mega', foes: [sp.types], foeMoves: moves, foeMons, region: r.region, ...weather },
+    ];
   });
   const seen = new Set<string>();
   return [...legendary, ...chapter].filter((m) => !seen.has(m.key) && !!seen.add(m.key));

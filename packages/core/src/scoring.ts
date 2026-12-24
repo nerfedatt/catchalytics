@@ -6,6 +6,7 @@
 import { battleEff, duel, fighter, gameMove, type Fighter } from './battle.ts';
 import { battleStats, DEFAULT_CONTEXT, type StatContext } from './stats.ts';
 import { candyFoes } from './candy.ts';
+import { blocScore } from './bloc.ts';
 import { legendScore, type LegendTier } from './legend.ts';
 import { raidBoss } from './raid.ts';
 import type { GameData, RegionKey, Species, Stats, TypeKey } from './types.ts';
@@ -32,6 +33,10 @@ export interface Matchup {
   region?: RegionKey;
   /** Legend and Legendary Mega raid bosses: the real fight, scored by `legendScore`. */
   legend?: { zone: number; foe: number; tier: LegendTier; weather: string | null; night: boolean };
+  /** Pokéblock boss: the timed fight, scored by `blocScore` (the day's taste, or the five tastes' mean). */
+  bloc?: { boss: number; taste?: string };
+  /** Duel matchups: the fight's weather (both sides' moves). */
+  weather?: string;
 }
 
 export interface FoeDetail {
@@ -91,7 +96,7 @@ export function matchups(data: GameData, opts: MatchupOptions = {}): Matchup[] {
   }
   for (const b of data.rules.blocBosses) {
     const s = byId.get(b.id);
-    if (s) list.push({ key: `bloc:${b.id}`, label: s.name, group: 'bloc', foes: [s.types], foeMoves: b.moves });
+    if (s) list.push({ key: `bloc:${b.id}`, label: s.name, group: 'bloc', foes: [s.types], foeMoves: b.moves, bloc: { boss: b.id } });
   }
   if (data.rules.candy)
     for (const t of all) {
@@ -158,13 +163,16 @@ function bulkAgainst(data: GameData, sp: Species, st: Stats, foe: TypeKey[], foe
   return worst ? st.hp / worst : 0;
 }
 
+const weatherOf = (data: GameData, mu: Matchup) => (mu.weather ? data.rules.raid?.weatherDamage[mu.weather] : undefined);
+
 const foeCache = new WeakMap<Matchup, Fighter[]>();
 function foeFighters(data: GameData, mu: Matchup): Fighter[] {
   let list = foeCache.get(mu);
   if (!list) {
     // Forms too: chapter Mega raid bosses are Mega forms.
     const byId = new Map([...(data.forms ?? []), ...(data.rules.legend?.forms ?? []), ...data.species].map((s) => [s.id, s]));
-    foeCache.set(mu, (list = mu.foeMons!.map((f) => foeFighter(data, byId.get(f.id)!, f))));
+    const wx = weatherOf(data, mu);
+    foeCache.set(mu, (list = mu.foeMons!.map((f) => ({ ...foeFighter(data, byId.get(f.id)!, f), ...(wx ? { wx } : {}) }))));
   }
   return list;
 }
@@ -185,7 +193,8 @@ export function raidScore(kill: number, die: number): number {
  * score KO speed alone, as long as the Pokémon outlasts its own KO time (`raidScore`).
  */
 function scoreDuels(data: GameData, sp: Species, mu: Matchup, ctx: StatContext): ScoreDetail {
-  const me = fighter(data, sp, ctx);
+  const wx = weatherOf(data, mu);
+  const me = { ...fighter(data, sp, ctx), ...(wx ? { wx } : {}) };
   const foes = foeFighters(data, mu);
   let off = 0,
     bulk = 0;
@@ -217,6 +226,10 @@ function scoreDuels(data: GameData, sp: Species, mu: Matchup, ctx: StatContext):
 
 export function scoreIn(data: GameData, sp: Species, mu: Matchup, ctx: StatContext = DEFAULT_CONTEXT): ScoreDetail {
   if (mu.foeMons?.length) return scoreDuels(data, sp, mu, ctx);
+  if (mu.bloc) {
+    const r = blocScore(data, mu.bloc, sp, ctx);
+    return { ...r, perFoe: [{ foe: mu.foes[0] ?? [], hit: r.offense, move: r.bestMove, bulk: r.bulk }] };
+  }
   if (mu.legend) {
     const r = legendScore(data, mu.legend, sp, ctx);
     return { ...r, perFoe: [{ foe: mu.foes[0] ?? [], hit: r.offense, move: r.bestMove, bulk: r.bulk }] };
