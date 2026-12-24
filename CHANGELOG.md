@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **💾 Save team** on the Legendary boss, Pokéblock and Candy Factory teams, next to ⚡ Optimize: the team shown is kept in this browser for that boss (and tier) or type, and shown next time instead of a new search (only its own estimate is run). ⚡ Optimize drops it.
+
+### Fixed
+
+- **Pokéblock boss grades** come from the real timed fight (the damage a Pokémon deals alone against the boss's stats and strike-backs; the day's taste on the Pokéblock page, the five tastes' mean on the Rankings), instead of the boss's types alone.
+- **Chapter Mega raid grades** count the raid's weather.
+- **Team pickers** sit at the bottom of each card.
+
 ## [0.6.22] - 2026-12-24
 
 **Game:** v0.6.312, build `app.9c5cbb99cb`
