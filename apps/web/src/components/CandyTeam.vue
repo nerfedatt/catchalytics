@@ -34,6 +34,42 @@ const types = computed(() => Object.entries(data.value?.types ?? {}).map(([k, t]
 
 const current = computed(() => (save.value?.eventTeams?.candy ?? []).map((u) => byUid.value.get(u)).filter((x) => !!x));
 const res = shallowRef<Extract<SimResponse, { kind: 'candy' }> | null>(null);
+// ---- Hand edits: swap members and re-check, like the Underground bays ----
+// A saved Pokémon now busy still shows (from byUid), as it is.
+const wiresOf = (uids: string[]) =>
+  uids.map((uid) => freeByUid.value.get(uid)?.wire ?? byUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
+const {
+  edit,
+  edited,
+  offSuggestion,
+  saved,
+  result: check,
+  checking,
+  error: checkError,
+  optimize,
+  save: saveTeam,
+  setSlot,
+  recheck,
+} = useTeamEdit(
+  () => res.value?.team,
+  async (uids) => {
+    const d = data.value;
+    if (!d) return null;
+    const r = await simulate(d, { kind: 'candyCheck', team: wiresOf(uids), type: type.value, dexMax: opts.value.dexMax });
+    return r.kind === 'candyCheck' ? r.estimate : null;
+  },
+  () => `candy:${type.value}`,
+);
+/** What the team shown scores: the check (an edit or a saved team) once it's back, else the suggestion's own estimate. */
+const shown = computed(() => (offSuggestion.value ? check.value : (res.value?.estimate ?? null)));
+/** With a saved team, the team search is skipped (only the saved team is checked); dropping it runs the search again. */
+watch(
+  () => !!saved.value,
+  (has) => {
+    if (!has && !res.value) void run();
+  },
+);
+const teamTitle = computed(() => (edited.value ? 'Your edited team' : saved.value ? 'Your saved team' : 'Suggested team'));
 /** Why each member is there: asked once the team is in (a few seconds of extra runs), so the team shows first. */
 const why = shallowRef<Extract<SimResponse, { kind: 'candyWhy' }> | null>(null);
 const whyBusy = ref(false);
@@ -64,6 +100,12 @@ async function run() {
   const d = data.value;
   if (!d || !free.value.length) return;
   const id = ++runId;
+  if (saved.value) {
+    res.value = null;
+    busy.value = false;
+    recheck();
+    return;
+  }
   busy.value = true;
   error.value = '';
   why.value = null;
@@ -120,27 +162,6 @@ const chips = (margin: SlotMargin | undefined, reasons: TeamReason[] | undefined
   return [...(mc ? [mc] : []), ...(reasons ?? [])];
 };
 const fl = (e: CandyFloorEstimate | null) => (e ? `Floor ${e.median} · ≈${e.expected.toFixed(1)}` : '–');
-// ---- Hand edits: swap members and re-check, like the Underground bays ----
-const wiresOf = (uids: string[]) => uids.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
-const {
-  edit,
-  edited,
-  result: check,
-  checking,
-  error: checkError,
-  optimize,
-  setSlot,
-} = useTeamEdit(
-  () => res.value?.team,
-  async (uids) => {
-    const d = data.value;
-    if (!d) return null;
-    const r = await simulate(d, { kind: 'candyCheck', team: wiresOf(uids), type: type.value, dexMax: opts.value.dexMax });
-    return r.kind === 'candyCheck' ? r.estimate : null;
-  },
-);
-/** What the team shown scores: the check once it's back, the suggestion's own estimate when unedited. */
-const shown = computed(() => (!res.value ? null : edited.value ? check.value : res.value.estimate));
 /** Every Pokémon you could put in a slot, best here first (the worker's Candy score of each). */
 const swapOptions = computed<PixelOption<string>[]>(() => {
   const rank = new Map((res.value?.order ?? []).map((k, i) => [k, i]));
@@ -149,10 +170,10 @@ const swapOptions = computed<PixelOption<string>[]>(() => {
 const optionsFor = (i: number) => slotOptions(data.value, swapOptions.value, edit.value, i, freeByUid.value);
 const suggested = computed(() => {
   const r = res.value;
-  if (!r) return [];
+  if (!r && !offSuggestion.value) return [];
   const inCurrent = new Set(current.value.map((x) => x!.mon.uid));
-  const w = edited.value ? null : why.value;
-  return (edited.value ? wiresOf(edit.value) : r.team)
+  const w = offSuggestion.value ? null : why.value;
+  return (offSuggestion.value || !r ? wiresOf(edit.value) : r.team)
     .map((m, i) => ({ x: byUid.value.get(m.key), i }))
     .filter((y) => !!y.x)
     .map(({ x, i }) => ({
@@ -211,21 +232,21 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
   <p v-else-if="busy && !res" class="muted">Simulating… (a few seconds)</p>
   <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
-  <template v-if="res">
+  <template v-if="res || saved">
     <div class="tiles">
       <div class="tile">
-        <small class="muted">{{ edited ? 'Your edited team' : 'Suggested team' }}</small>
+        <small class="muted">{{ teamTitle }}</small>
         <template v-if="shown">
           <b>{{ fl(shown) }}</b>
           <small class="muted">median last floor cleared · expected</small>
-          <small v-if="edited" class="muted"
+          <small v-if="offSuggestion && res" class="muted"
             >{{ shown.expected - res.estimate.expected >= 0 ? '+' : '' }}{{ (shown.expected - res.estimate.expected).toFixed(1) }} floors vs
             the suggestion</small
           >
         </template>
         <b v-else class="muted">Simulating…</b>
       </div>
-      <div class="tile">
+      <div v-if="res" class="tile">
         <small class="muted">Your current team</small>
         <b>{{ fl(res.current) }}</b>
         <small v-if="res.current" class="muted"
@@ -239,10 +260,10 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
         <small class="muted">from floor {{ lastMatch.from }}</small>
       </div>
     </div>
-    <h4>{{ edited ? 'Your edited team' : 'Suggested team' }}: chance to clear each 4-floor stretch</h4>
-    <div class="stretches">
+    <h4 v-if="shown">{{ teamTitle }}: chance to clear each 4-floor stretch</h4>
+    <div v-if="shown" class="stretches">
       <div
-        v-for="s in (shown ?? res.estimate).stretches"
+        v-for="s in shown.stretches"
         :key="s.from"
         class="st"
         :title="`Floors ${s.from}–${s.from + 3}: cleared ${Math.round(s.clear * 100)}%`"
@@ -253,16 +274,28 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
     </div>
     <div class="teamhead">
       <h4>
-        {{ edited ? 'Your edited team' : 'Suggested team' }} <span v-if="busy || checking" class="muted">· updating…</span
-        ><span v-else-if="whyBusy && !edited" class="muted">· weighing each pick…</span>
+        {{ teamTitle }} <span v-if="busy || checking" class="muted">· updating…</span
+        ><span v-else-if="whyBusy && !offSuggestion" class="muted">· weighing each pick…</span>
       </h4>
-      <button class="btn" :disabled="!edited" title="Back to the suggested team" @click="optimize">⚡ Optimize</button>
+      <span class="teambtns">
+        <button
+          class="btn"
+          :disabled="!edit.length || (!!saved && !edited)"
+          title="Show this team next time for this boss, instead of searching"
+          @click="saveTeam"
+        >
+          💾 Save team
+        </button>
+        <button class="btn" :disabled="!edited && !saved" title="Back to the suggested team (drops a saved one)" @click="optimize">
+          ⚡ Optimize
+        </button>
+      </span>
     </div>
     <p class="muted note">
       Chips say why each Pokémon is there (hover for details). <b>+N floors</b> is what the team loses if its best replacement took the
       slot; <b>Swappable</b> means a rival does about as well. On your current team, a name with <b>+N</b> would do better in that slot, and
-      <b>Out</b> marks who the suggestion leaves out. Pick another Pokémon under any card to test it; <b>⚡ Optimize</b> goes back to the
-      suggestion.
+      <b>Out</b> marks who the suggestion leaves out. Pick another Pokémon under any card to test it; <b>💾 Save team</b> shows it next time
+      for this type (no search), <b>⚡ Optimize</b> goes back to the suggestion.
     </p>
     <TeamGrid :members="suggested">
       <template #below="{ index }">
@@ -275,7 +308,7 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
         />
       </template>
     </TeamGrid>
-    <template v-if="res.picks.length">
+    <template v-if="res?.picks.length">
       <h4>Level-ups that help</h4>
       <ul class="picks">
         <li v-for="p in res.picks" :key="p.after.key">
@@ -317,6 +350,12 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
 }
 .teamhead h4 {
   margin: 0;
+}
+.teambtns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .tiles {
   display: grid;

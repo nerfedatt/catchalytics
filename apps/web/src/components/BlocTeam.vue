@@ -76,11 +76,52 @@ const tastes = computed(() => [
 
 const current = computed(() => (save.value?.eventTeams?.bloc ?? []).map((u) => byUid.value.get(u)).filter((x) => !!x));
 const res = shallowRef<Extract<SimResponse, { kind: 'bloc' }> | null>(null);
+// ---- Hand edits: swap members and re-check, like the Underground bays ----
+// A saved Pokémon now busy still shows (from byUid), as it is.
+const wiresOf = (uids: string[]) =>
+  uids.map((uid) => freeByUid.value.get(uid)?.wire ?? byUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
+const {
+  edit,
+  edited,
+  offSuggestion,
+  saved,
+  result: check,
+  checking,
+  error: checkError,
+  optimize,
+  save: saveTeam,
+  setSlot,
+  recheck,
+} = useTeamEdit(
+  () => res.value?.team,
+  async (uids) => {
+    const d = data.value;
+    if (!d) return null;
+    const r = await simulate(d, { kind: 'blocCheck', team: wiresOf(uids), boss: boss.value, taste: taste.value });
+    return r.kind === 'blocCheck' ? r.estimate : null;
+  },
+  () => `bloc:${boss.value}`,
+);
+/** What the team shown scores: the check (an edit or a saved team) once it's back, else the suggestion's own estimate. */
+const shown = computed(() => (offSuggestion.value ? check.value : (res.value?.estimate ?? null)));
+/** With a saved team, the team search is skipped (only the saved team is checked); dropping it runs the search again. */
+watch(
+  () => !!saved.value,
+  (has) => {
+    if (!has && !res.value) void run();
+  },
+);
+const teamTitle = computed(() => (edited.value ? 'Your edited team' : saved.value ? 'Your saved team' : 'Suggested team'));
 const busy = ref(false);
 const error = ref('');
 async function run() {
   const d = data.value;
   if (!d || !free.value.length) return;
+  if (saved.value) {
+    res.value = null;
+    recheck();
+    return;
+  }
   busy.value = true;
   error.value = '';
   try {
@@ -92,7 +133,7 @@ async function run() {
       taste: taste.value,
       ...(place.value ? { place: place.value } : {}),
     });
-    if (r.kind === 'bloc') res.value = r;
+    if (r.kind === 'bloc' && !saved.value) res.value = r;
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -126,34 +167,20 @@ const lootText = (step: number) => {
 };
 const summary = (e: BlocEstimate | null) =>
   e ? `Step ${e.stepMedian} (${stepName(e.stepMedian)})${e.stepP25 !== e.stepP75 ? ` · ${e.stepP25}–${e.stepP75}` : ''}` : '–';
-// ---- Hand edits: swap members and re-check, like the Underground bays ----
-const wiresOf = (uids: string[]) => uids.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
-const {
-  edit,
-  edited,
-  result: check,
-  checking,
-  error: checkError,
-  optimize,
-  setSlot,
-} = useTeamEdit(
-  () => res.value?.team,
-  async (uids) => {
-    const d = data.value;
-    if (!d) return null;
-    const r = await simulate(d, { kind: 'blocCheck', team: wiresOf(uids), boss: boss.value, taste: taste.value });
-    return r.kind === 'blocCheck' ? r.estimate : null;
-  },
-);
-/** What the team shown scores: the check once it's back, the suggestion's own estimate when unedited. */
-const shown = computed(() => (!res.value ? null : edited.value ? check.value : res.value.estimate));
-/** Every Pokémon you could put in a slot, best against this boss first (its ranking grade). */
+/** Every Pokémon you could put in a slot, best against this boss first (its grade in today's fight, this taste). */
 const swapOptions = computed<PixelOption<string>[]>(() => {
   const d = data.value;
   const b = d?.rules.blocBosses.find((x) => x.id === boss.value);
   const sp = d?.species.find((x) => x.id === boss.value);
   if (!d || !b || !sp) return [];
-  const mu: Matchup = { key: `bloc:${b.id}`, label: sp.name, group: 'bloc', foes: [sp.types], foeMoves: b.moves };
+  const mu: Matchup = {
+    key: `bloc:${b.id}~${taste.value}`,
+    label: sp.name,
+    group: 'bloc',
+    foes: [sp.types],
+    foeMoves: b.moves,
+    bloc: { boss: b.id, taste: taste.value },
+  };
   const grades = speciesGrades(d, mu, 0);
   const g = (x: OwnedMon) => grades.get(x.sp.id)?.grade ?? 0;
   return poolOptions(free.value, g, (x) => (g(x) ? `${letter(g(x))} ${Math.round(g(x))}` : ''));
@@ -161,9 +188,9 @@ const swapOptions = computed<PixelOption<string>[]>(() => {
 const optionsFor = (i: number) => slotOptions(data.value, swapOptions.value, edit.value, i, freeByUid.value);
 const suggested = computed(() => {
   const r = res.value;
-  if (!r) return [];
-  const team = edited.value ? wiresOf(edit.value) : r.team;
-  const est = edited.value ? check.value : r.estimate;
+  if (!r && !offSuggestion.value) return [];
+  const team = offSuggestion.value || !r ? wiresOf(edit.value) : r.team;
+  const est = shown.value;
   const total = est?.dmgBy.reduce((a, b) => a + b, 0) || 1;
   const inCurrent = new Set(current.value.map((x) => x!.mon.uid));
   return team
@@ -224,27 +251,27 @@ const perDay = computed(() => 1 + extra.value.length);
   <p v-else-if="busy && !res" class="muted">Simulating…</p>
   <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
-  <template v-if="res">
+  <template v-if="res || saved">
     <p v-if="placeText" class="warn-box">
-      ⚠ {{ placeText }} Leave it before you fight<template v-if="res.here && res.current"
+      ⚠ {{ placeText }} Leave it before you fight<template v-if="res?.here && res.current"
         >: from there your current team reaches {{ summary(res.here) }} ({{ res.here.progress.toFixed(2) }} steps) instead of
         {{ summary(res.current) }} ({{ res.current.progress.toFixed(2) }})</template
       >.
     </p>
     <div class="tiles">
       <div class="tile">
-        <small class="muted">{{ edited ? 'Your edited team' : 'Suggested team' }}</small>
+        <small class="muted">{{ teamTitle }}</small>
         <template v-if="shown">
           <b>{{ summary(shown) }}</b>
           <small class="muted">≈ {{ lootText(shown.stepMedian) }}</small>
-          <small v-if="edited" class="muted"
+          <small v-if="offSuggestion && res" class="muted"
             >{{ shown.progress - res.estimate.progress >= 0 ? '+' : '' }}{{ (shown.progress - res.estimate.progress).toFixed(2) }} steps vs
             the suggestion</small
           >
         </template>
         <b v-else class="muted">Simulating…</b>
       </div>
-      <div class="tile">
+      <div v-if="res" class="tile">
         <small class="muted">Your current team</small>
         <b>{{ summary(res.current) }}</b>
         <small v-if="res.current" class="muted"
@@ -255,7 +282,7 @@ const perDay = computed(() => 1 + extra.value.length);
       <div v-if="lastMatch" class="tile">
         <small class="muted">Your last real fight ({{ lastMatch.day }})</small>
         <b>Step {{ lastMatch.step }} · {{ Math.round((1 - lastMatch.pct) * 100) }}% into the next</b>
-        <small v-if="lastIsCurrent && res.current" class="muted"
+        <small v-if="lastIsCurrent && res?.current" class="muted"
           >Our model for that team: {{ res.current.progress.toFixed(2)
           }}<template v-if="res.here"> ({{ res.here.progress.toFixed(2) }} from where you are now)</template> vs real
           {{ (lastMatch.step + 1 - lastMatch.pct).toFixed(2) }}</small
@@ -263,10 +290,25 @@ const perDay = computed(() => 1 + extra.value.length);
       </div>
     </div>
     <div class="teamhead">
-      <h4>{{ edited ? 'Your edited team' : 'Suggested team' }} <span v-if="busy || checking" class="muted">· updating…</span></h4>
-      <button class="btn" :disabled="!edited" title="Back to the suggested team" @click="optimize">⚡ Optimize</button>
+      <h4>{{ teamTitle }} <span v-if="busy || checking" class="muted">· updating…</span></h4>
+      <span class="teambtns">
+        <button
+          class="btn"
+          :disabled="!edit.length || (!!saved && !edited)"
+          title="Show this team next time for this boss, instead of searching"
+          @click="saveTeam"
+        >
+          💾 Save team
+        </button>
+        <button class="btn" :disabled="!edited && !saved" title="Back to the suggested team (drops a saved one)" @click="optimize">
+          ⚡ Optimize
+        </button>
+      </span>
     </div>
-    <p class="muted note">Pick another Pokémon under any card to test it; <b>⚡ Optimize</b> goes back to the suggestion.</p>
+    <p class="muted note">
+      Pick another Pokémon under any card to test it; <b>💾 Save team</b> shows it next time for this boss (no search),
+      <b>⚡ Optimize</b> goes back to the suggestion.
+    </p>
     <TeamGrid :members="suggested">
       <template #below="{ index }">
         <PixelSelect
@@ -278,7 +320,7 @@ const perDay = computed(() => 1 + extra.value.length);
         />
       </template>
     </TeamGrid>
-    <template v-if="res.picks.length">
+    <template v-if="res?.picks.length">
       <h4>Level-ups that help</h4>
       <ul class="picks">
         <li v-for="p in res.picks" :key="p.after.key">
@@ -323,6 +365,12 @@ const perDay = computed(() => 1 + extra.value.length);
 }
 .teamhead h4 {
   margin: 0;
+}
+.teambtns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .tiles {
   display: grid;

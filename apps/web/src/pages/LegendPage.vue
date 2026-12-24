@@ -298,6 +298,43 @@ const current = computed(() => {
 
 const setupNow = (zone: number) => ({ zone, foe: foe.value, tier: simTier.value, weather: weather.value, night: night.value });
 const res = shallowRef<Extract<SimResponse, { kind: 'legend' }> | null>(null);
+// ---- Hand edits: swap suggested members and re-check the win rate, like the Underground bays ----
+// A saved Pokémon now busy still shows (from byUid), as it is.
+const wiresOf = (uids: string[]) =>
+  uids.map((uid) => freeByUid.value.get(uid)?.wire ?? byUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
+const {
+  edit,
+  edited,
+  offSuggestion,
+  saved,
+  result: check,
+  checking,
+  error: checkError,
+  optimize,
+  save: saveTeam,
+  setSlot,
+  recheck,
+} = useTeamEdit(
+  () => res.value?.team,
+  async (uids) => {
+    const d = data.value,
+      z = zone.value;
+    if (!d || !z) return null;
+    const r = await simulate(d, { kind: 'legendCheck', team: wiresOf(uids), setup: setupNow(z.id) });
+    return r.kind === 'legendCheck' ? r : null;
+  },
+  () => (zone.value ? `legend:${zone.value.id}:${foe.value}:${simTier.value}` : null),
+);
+const editWires = computed(() => wiresOf(edit.value));
+/** What the team shown scores: the check (an edit or a saved team) once it's back, else the suggestion's own estimate. */
+const shown = computed(() => (offSuggestion.value ? (check.value?.estimate ?? null) : (res.value?.estimate ?? null)));
+/** With a saved team, the team search is skipped (only the saved team is checked); dropping it runs the search again. */
+watch(
+  () => !!saved.value,
+  (has) => {
+    if (!has && !res.value) void run();
+  },
+);
 const busy = ref(false);
 const error = ref('');
 let runId = 0;
@@ -306,6 +343,12 @@ async function run() {
     z = zone.value;
   if (!d || !z || !free.value.length || !d.rules.legend) return;
   const id = ++runId;
+  if (saved.value) {
+    res.value = null;
+    busy.value = false;
+    recheck();
+    return;
+  }
   busy.value = true;
   error.value = '';
   try {
@@ -368,29 +411,6 @@ const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendR
         chips: [...(mc ? [mc] : []), ...(roles?.[i] ?? [])],
       };
     });
-// ---- Hand edits: swap suggested members and re-check the win rate, like the Underground bays ----
-const wiresOf = (uids: string[]) => uids.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
-const {
-  edit,
-  edited,
-  result: check,
-  checking,
-  error: checkError,
-  optimize,
-  setSlot,
-} = useTeamEdit(
-  () => res.value?.team,
-  async (uids) => {
-    const d = data.value,
-      z = zone.value;
-    if (!d || !z) return null;
-    const r = await simulate(d, { kind: 'legendCheck', team: wiresOf(uids), setup: setupNow(z.id) });
-    return r.kind === 'legendCheck' ? r : null;
-  },
-);
-const editWires = computed(() => wiresOf(edit.value));
-/** What the edited team scores: the check once it's back, the suggestion's own estimate when unedited. */
-const shown = computed(() => (!res.value ? null : edited.value ? (check.value?.estimate ?? null) : res.value.estimate));
 /** Every Pokémon you could put in a slot, best for this boss first (species grade, then shiny, rank and level). */
 const swapOptions = computed<PixelOption<string>[]>(() => {
   const d = data.value,
@@ -409,12 +429,13 @@ const optionsFor = (i: number) =>
       : null,
   );
 const suggested = computed(() =>
-  !res.value
-    ? []
-    : edited.value
-      ? cards(editWires.value, check.value?.estimate ?? null, check.value?.roles ?? null, true)
-      : cards(res.value.team, res.value.estimate, res.value.roles, true, res.value.margins),
+  offSuggestion.value
+    ? cards(editWires.value, check.value?.estimate ?? null, check.value?.roles ?? null, true)
+    : res.value
+      ? cards(res.value.team, res.value.estimate, res.value.roles, true, res.value.margins)
+      : [],
 );
+const teamTitle = computed(() => (edited.value ? 'Your edited team' : saved.value ? 'Your saved team' : 'Suggested team'));
 const currentCards = computed(() =>
   cards(
     current.value.team.map((x) => x.wire),
@@ -618,14 +639,14 @@ const megaNote = computed(() => {
       <p v-else-if="busy && !res" class="muted">Simulating…</p>
       <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
-      <template v-if="res">
+      <template v-if="res || saved">
         <div class="tiles">
           <div class="tile">
-            <small class="muted">{{ edited ? 'Your edited team' : 'Suggested team' }}</small>
+            <small class="muted">{{ teamTitle }}</small>
             <template v-if="shown">
               <b :class="shown.win >= 0.5 ? 'good' : shown.win > 0 ? '' : 'bad'">{{ pct(shown.win) }} wins</b>
               <small class="muted">boss left with {{ pct(shown.bossLeft) }} HP on average · {{ shown.rounds.toFixed(0) }} rounds</small>
-              <small v-if="edited" class="muted"
+              <small v-if="offSuggestion && res" class="muted"
                 >{{ shown.win - res.estimate.win >= 0 ? '+' : '' }}{{ Math.round((shown.win - res.estimate.win) * 100) }} pts vs the
                 suggestion ({{ pct(res.estimate.win) }})</small
               >
@@ -633,7 +654,7 @@ const megaNote = computed(() => {
             <b v-else class="muted">Simulating…</b>
             <small v-if="sameAsCurrent && !edited" class="good">Your current team: nothing we tried beats it</small>
           </div>
-          <div class="tile">
+          <div v-if="res" class="tile">
             <small class="muted">Your current team</small>
             <b v-if="res.current">{{ pct(res.current.win) }} wins</b>
             <b v-else class="muted">none set</b>
@@ -642,7 +663,7 @@ const megaNote = computed(() => {
               }}{{ Math.round((res.estimate.win - res.current.win) * 100) }} pts with the suggestion</small
             >
           </div>
-          <div class="tile">
+          <div v-if="res" class="tile">
             <small class="muted">The game's Optimize pick{{ simTier ? ' (hidden in Elite)' : '' }}</small>
             <b>{{ pct(res.gameEstimate.win) }} wins</b>
             <small class="muted">{{
@@ -650,18 +671,30 @@ const megaNote = computed(() => {
             }}</small>
           </div>
         </div>
-        <p v-if="res.estimate.win === 0" class="muted note">
+        <p v-if="res && res.estimate.win === 0 && !offSuggestion" class="muted note">
           No team from your box wins this in our model. Ranks above the tier barely help in Elite: levels, type matchups and status moves
           matter more.
         </p>
         <div class="teamhead">
-          <h4>{{ edited ? 'Your edited team' : 'Suggested team' }} <span v-if="busy || checking" class="muted">· updating…</span></h4>
-          <button class="btn" :disabled="!edited" title="Back to the suggested team" @click="optimize">⚡ Optimize</button>
+          <h4>{{ teamTitle }} <span v-if="busy || checking" class="muted">· updating…</span></h4>
+          <span class="teambtns">
+            <button
+              class="btn"
+              :disabled="!edit.length || (!!saved && !edited)"
+              title="Show this team next time for this boss and tier, instead of searching"
+              @click="saveTeam"
+            >
+              💾 Save team
+            </button>
+            <button class="btn" :disabled="!edited && !saved" title="Back to the suggested team (drops a saved one)" @click="optimize">
+              ⚡ Optimize
+            </button>
+          </span>
         </div>
         <p class="muted note">
           {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
           took the slot, <b>Swappable</b> means a rival does about as well. Pick another Pokémon under any card to test it;
-          <b>⚡ Optimize</b> goes back to the suggestion.
+          <b>💾 Save team</b> shows it next time for this boss and tier (no search), <b>⚡ Optimize</b> goes back to the suggestion.
         </p>
         <TeamGrid :members="suggested" clickable @open="openUid">
           <template #below="{ index }">
@@ -890,6 +923,12 @@ const megaNote = computed(() => {
 }
 .teamhead h4 {
   margin: 0;
+}
+.teambtns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 h4 {
   margin: 16px 0 8px;
