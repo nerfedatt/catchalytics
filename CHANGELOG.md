@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.21] - 2026-12-24
+
+**Game:** v0.6.312, build `app.9c5cbb99cb`
+
+### Added
+
+- **Include rank-ups** in the team options, next to Include busy and Include level-ups: suggestions weigh every Pokémon below rank V at rank V and Lv100, marked ⇡R5 on the team.
+- **Legendary boss teams can be edited**: pick another Pokémon under any suggested card to see the new win rate, as on the Underground page. Team rules (one per species, one Mega, the legendary cap in Elite) grey out options; **⚡ Optimize** goes back to the suggestion.
+
 ## [0.6.20] - 2026-12-24
 
 **Game:** v0.6.312, build `app.9c5cbb99cb`

@@ -11,6 +11,7 @@ import {
   candyEstimator,
   fighter,
   levelUpPicks,
+  estimateLegend,
   legendRoles,
   outclassedAt100,
   planLegend,
@@ -26,7 +27,7 @@ import {
   type TypeKey,
 } from '@pokecatch/core';
 import type { HelperJob } from './jobs.ts';
-import type { SimRequest, SimResponse, WireCandidate } from './simTypes.ts';
+import type { SimRequest, SimResponse, WireCandidate, WireLegendSetup } from './simTypes.ts';
 
 let data: GameData | null = null;
 /** Helper threads the page may run. */
@@ -71,10 +72,23 @@ function hydrate(list: WireCandidate[]): Candidate[] {
 }
 const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
 
+function legendSetup(d: GameData, s: WireLegendSetup): LegendSetup {
+  const zone = d.rules.legend?.zones.find((z) => z.id === s.zone);
+  if (!zone) throw new Error(`Unknown legend zone ${s.zone}`);
+  return { zone, foe: s.foe, tier: s.tier, weather: s.weather, night: s.night };
+}
+
+/** A hand-edited team, scored with the same runs and seed as the planner's final estimates. */
+function runLegendCheck(d: GameData, req: Extract<SimRequest, { kind: 'legendCheck' }>): SimResponse {
+  const setup = legendSetup(d, req.setup);
+  const shiny = new Set(req.team.filter((c) => c.shiny).map((c) => c.key));
+  const team: LegendMember[] = hydrate(req.team).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
+  const estimate = estimateLegend(d, setup, team, 400, 11);
+  return { kind: 'legendCheck', estimate, roles: legendRoles(d, setup, team, estimate) };
+}
+
 function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): SimResponse {
-  const zone = d.rules.legend?.zones.find((z) => z.id === req.setup.zone);
-  if (!zone) throw new Error(`Unknown legend zone ${req.setup.zone}`);
-  const setup: LegendSetup = { zone, foe: req.setup.foe, tier: req.setup.tier, weather: req.setup.weather, night: req.setup.night };
+  const setup = legendSetup(d, req.setup);
   const shiny = new Set([...req.pool, ...req.current].filter((c) => c.shiny).map((c) => c.key));
   const toMember = (list: WireCandidate[]): LegendMember[] => hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
   const cur = toMember(req.current);
@@ -96,6 +110,7 @@ function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): S
 async function run(req: SimRequest): Promise<SimResponse> {
   const d = data!;
   if (req.kind === 'legend') return runLegend(d, req);
+  if (req.kind === 'legendCheck') return runLegendCheck(d, req);
   if (req.kind === 'lap')
     return {
       kind: 'lap',

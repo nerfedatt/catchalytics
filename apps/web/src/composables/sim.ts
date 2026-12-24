@@ -10,6 +10,7 @@ import {
   type MonPlace,
   type SaveMon,
   type Species,
+  type StatContext,
 } from '@pokecatch/core';
 import type { HelperJob } from '../workers/jobs.ts';
 import type { SimRequest, SimResponse, WireCandidate } from '../workers/simTypes.ts';
@@ -58,21 +59,25 @@ export interface OwnedMon {
   sp: Species;
   where: MonPlace;
   wire: WireCandidate;
-  /** Weighed at Lv100 instead of its level ("Level-ups" pool option). */
+  /** Weighed at Lv100 instead of its level ("Level-ups" or "Rank-ups" pool option). */
   potential?: boolean;
+  /** Weighed at rank V instead of its rank ("Rank-ups" pool option). */
+  rankUp?: boolean;
 }
 
 /**
  * Who team suggestions may pick, on every page (kept in this browser):
  * - `busy`: also Pokémon in the Day Care or on an Underground expedition, as if you took them back first;
- * - `levelUp`: Pokémon below Lv100 weighed at Lv100 (same rank, shiny and taste), as if you levelled them first.
+ * - `levelUp`: Pokémon below Lv100 weighed at Lv100 (same rank, shiny and taste), as if you levelled them first;
+ * - `rankUp`: every Pokémon weighed at rank V and Lv100 (same shiny and taste), as if you ranked it up and levelled it back.
  */
 export interface PoolOptions {
   busy: boolean;
   levelUp: boolean;
+  rankUp: boolean;
 }
 const POOL_KEY = 'pctk.pool';
-const poolOpts = ref<PoolOptions>({ busy: false, levelUp: false, ...JSON.parse(localStorage.getItem(POOL_KEY) ?? '{}') });
+const poolOpts = ref<PoolOptions>({ busy: false, levelUp: false, rankUp: false, ...JSON.parse(localStorage.getItem(POOL_KEY) ?? '{}') });
 watch(poolOpts, (v) => localStorage.setItem(POOL_KEY, JSON.stringify(v)), { deep: true });
 export const usePoolOptions = () => poolOpts;
 
@@ -83,20 +88,40 @@ export function suggestionPool<T extends { mon: SaveMon; sp: Species; where: Mon
   opts: PoolOptions,
 ): T[] {
   const here = all.filter((x) => x.where === 'pc' || (opts.busy && BUSY_PLACES.includes(x.where)));
-  if (!opts.levelUp) return here.filter((x) => x.mon.level >= minLevel);
-  // Low copies (eggs, hatchlings) join only when no other copy matches them on rank, level and shininess: otherwise
-  // they add nothing but time. The usual pool stays whole, so two bays can still each take a copy of one species.
+  if (!opts.levelUp && !opts.rankUp) return here.filter((x) => x.mon.level >= minLevel);
+  // Low copies (eggs, hatchlings) join only when no other copy matches them on rank, level and shininess, as weighed
+  // (with rank-ups, every copy is a rank V at Lv100): otherwise they add nothing but time. The usual pool stays whole,
+  // so two bays can still each take a copy of one species.
+  const weighed = new Map(here.map((x) => [x, opts.rankUp ? { ...x.mon, rank: RANK_MAX, level: 100 } : x.mon]));
   const low = new Set(
     undominated(
       here,
-      (x) => x.mon,
+      (x) => weighed.get(x)!,
       (x) => x.sp.id,
     ).filter((x) => x.mon.level < minLevel),
   );
   return here.filter((x) => x.mon.level >= minLevel || low.has(x));
 }
 
-/** Your Pokémon that can join an event team: in the PC (or busy, with that option), from `minLevel` (or any, with level-ups). */
+/** The top rank: "Include rank-ups" weighs every Pokémon at it. */
+export const RANK_MAX = 5;
+
+/**
+ * A pool entry as the options weigh it: rank V and Lv100 with rank-ups, Lv100 with level-ups. `potential` and `rankUp`
+ * say what it would take.
+ */
+export function weighedCtx(mon: SaveMon, ctx: StatContext, opts: PoolOptions): { ctx: StatContext; potential?: true; rankUp?: true } {
+  const rankUp = opts.rankUp && (mon.rank ?? 0) < RANK_MAX;
+  const potential = (opts.levelUp || opts.rankUp) && mon.level < 100;
+  if (!rankUp && !potential) return { ctx };
+  return {
+    ctx: { ...ctx, level: 100, ...(rankUp ? { rank: RANK_MAX } : {}) },
+    ...(potential || rankUp ? { potential: true as const } : {}),
+    ...(rankUp ? { rankUp: true as const } : {}),
+  };
+}
+
+/** Your Pokémon that can join an event team: in the PC (or busy, with that option), from `minLevel` (or any, with level-/rank-ups). */
 export function useCandidates(data: Ref<GameData | null>, minLevel = 30) {
   const { save } = useSave();
   const bonus = useShinyBonus(data);
@@ -112,9 +137,10 @@ export function useCandidates(data: Ref<GameData | null>, minLevel = 30) {
       .map((x) => ({ ...x, wire: { id: x.sp.id, ctx: statContextOf(x.mon, b), key: x.mon.uid, ...(x.mon.shiny ? { shiny: true } : {}) } }));
   });
   const free = computed<OwnedMon[]>(() =>
-    suggestionPool(all.value, minLevel, poolOpts.value).map((x) =>
-      poolOpts.value.levelUp && x.mon.level < 100 ? { ...x, potential: true, wire: { ...x.wire, ctx: { ...x.wire.ctx, level: 100 } } } : x,
-    ),
+    suggestionPool(all.value, minLevel, poolOpts.value).map((x) => {
+      const w = weighedCtx(x.mon, x.wire.ctx, poolOpts.value);
+      return w.ctx === x.wire.ctx ? x : { ...x, potential: w.potential, rankUp: w.rankUp, wire: { ...x.wire, ctx: w.ctx } };
+    }),
   );
   const byUid = computed(() => new Map(all.value.map((x) => [x.mon.uid, x])));
   /** Pool entries by uid: suggested teams come back as uids, and a member weighed at Lv100 must be shown as such. */

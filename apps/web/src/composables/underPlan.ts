@@ -18,7 +18,7 @@ import {
 import { speciesById } from './gameData.ts';
 import { prepareScales, scaleFor, useShinyBonus, useUndergroundOptions } from './rankings.ts';
 import { gameDay } from './save.ts';
-import { suggestionPool, usePoolOptions } from './sim.ts';
+import { suggestionPool, usePoolOptions, weighedCtx } from './sim.ts';
 
 export interface UnderMon {
   mon: SaveMon;
@@ -28,8 +28,10 @@ export interface UnderMon {
   grade: Record<string, number>;
   /** Where it is now: busy ones only come with the "Include busy" pool option. */
   where: MonPlace;
-  /** Weighed at Lv100 ("Include level-ups"): `ctx` is at Lv100 too, so the guard check and run estimate assume it. */
+  /** Weighed at Lv100 ("Include level-ups" or "rank-ups"): `ctx` is at Lv100 too, so the guard check and run estimate assume it. */
   potential?: boolean;
+  /** Weighed at rank V ("Include rank-ups"), and `ctx` with it. */
+  rankUp?: boolean;
 }
 
 /** An expedition under way in a bay. Only its team, theme, start floor and whether it's over are read, never its result. */
@@ -154,9 +156,8 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
       .filter((x) => !!x.sp);
     const list = suggestionPool(mine, 50, po)
       .map(({ mon, where, sp }) => {
-        const potential = po.levelUp && mon.level < 100;
-        const ctx = { ...statContextOf(mon, b), ...(potential ? { level: 100 } : {}) };
-        return { mon, where, sp, ctx, potential, overall: scoreIn(d, sp, overall, ctx).score };
+        const { ctx, potential, rankUp } = weighedCtx(mon, statContextOf(mon, b), po);
+        return { mon, where, sp, ctx, potential, rankUp, overall: scoreIn(d, sp, overall, ctx).score };
       })
       .sort((x, y) => y.overall - x.overall);
     const short = list.slice(0, SHORTLIST);
@@ -164,7 +165,15 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
       const grade: Record<string, number> = {};
       // Outside the shortlist, a cheap stand-in (Overall rank order) keeps them pickable without scoring every theme.
       for (const mu of mus) grade[mu.key.slice(6)] = i < short.length ? scaleFor(d, mu)(scoreIn(d, x.sp, mu, x.ctx).score) : 0;
-      return { mon: x.mon, sp: x.sp, ctx: x.ctx, grade, where: x.where, ...(x.potential ? { potential: true } : {}) };
+      return {
+        mon: x.mon,
+        sp: x.sp,
+        ctx: x.ctx,
+        grade,
+        where: x.where,
+        ...(x.potential ? { potential: true } : {}),
+        ...(x.rankUp ? { rankUp: true } : {}),
+      };
     });
   });
 

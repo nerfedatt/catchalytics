@@ -34,6 +34,8 @@ export type SimRequest =
   /** Why each Candy Factory member is there (or not): reasons and margins for the suggested and the current team. */
   | { kind: 'candyWhy'; pool: WireCandidate[]; team: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
   | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup }
+  /** One team's win rate in a legend fight, for a team you edited by hand. */
+  | { kind: 'legendCheck'; team: WireCandidate[]; setup: WireLegendSetup }
   | { kind: 'lap'; team: WireCandidate[] };
 
 export interface WirePick {
@@ -67,4 +69,5 @@ export type SimResponse =
       gameEstimate: LegendEstimate;
       current: LegendEstimate | null;
       currentRoles: LegendRole[][] | null;
-    };
+    }
+  | { kind: 'legendCheck'; estimate: LegendEstimate; roles: LegendRole[][] };
