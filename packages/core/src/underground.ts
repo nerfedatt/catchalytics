@@ -259,6 +259,9 @@ export function estimateRun(
           rand,
         ).survived;
         if (floor === start && alive) firstOk++;
+        // A guard loss ends the run on this floor, like the game's "fainted on floor N" (without this the loop's
+        // `floor++` ran first: one floor too deep, with that floor's loot).
+        if (!alive) break;
       }
     }
     ends.push(Math.min(floor, maxFloor));
