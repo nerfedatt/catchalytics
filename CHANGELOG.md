@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ### Fixed
 
+- **Legend and Mega raid grades match the fight**: they now use the boss's real stats, Elite rank, counter and rage moves, and the arena's weather and night (the game's own team value, plus weather), instead of its types alone. Mega Gyarados used to outscore Mega Slowbro against Primal Groudon though it deals about half the damage there (it hits Groudon's 160 Defense, Slowbro its 90 Sp. Def). Chapter Mega raids use a duel with the Mega's stats. Grades on the Legend page follow the tier, weather and night picked.
 - **Team pickers on phones**: the picker under each card fits the card, and its menu stays on screen.
 
 ## [0.6.21] - 2026-12-24

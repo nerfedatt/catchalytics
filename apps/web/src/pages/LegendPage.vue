@@ -395,7 +395,7 @@ const shown = computed(() => (!res.value ? null : edited.value ? (check.value?.e
 const swapOptions = computed<PixelOption<string>[]>(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
+  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value }) : null;
   if (!d || !mu) return [];
   const grades = speciesGrades(d, mu, 0);
   const g = (x: OwnedMon) => grades.get(x.sp.id)?.grade ?? 0;
@@ -458,13 +458,13 @@ const tips = computed(() => {
   const ids = l.eliteTips[foe.value] ?? l.eliteTips[zone.value.id] ?? [];
   return ids.map((id) => ({ id, name: nameOf(id), owned: ownedIds.value.has(id) }));
 });
-/** Our own picks: every species' ranking grade (Lv100, rank 0) against this boss's types and moves. */
+/** Our own picks: every species' ranking grade (Lv100, rank 0) in this fight (tier, weather, night). */
 const PICKS = 15;
 const picksOwned = ref(false);
 const picks = computed(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
+  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value }) : null;
   if (!d || !mu) return [];
   const dex = new Map(allSpecies(d).map((s) => [s.id, s]));
   return [...speciesGrades(d, mu, 0)]
@@ -727,8 +727,9 @@ const megaNote = computed(() => {
             </button>
           </div>
           <p class="muted note">
-            Species grade at Lv100, rank 0 (100 = the median fully evolved Pokémon): damage on the boss's types against how many hits it
-            takes from the boss's worst move for it (its learnset, counter and rage moves). Ignores the one-legendary rule and your ranks.
+            Species grade at Lv100, rank 0 (100 = the median fully evolved Pokémon) in this fight: its expected damage on the boss (the
+            boss's real Defense and Sp. Def, the weather and night) × how long it lasts under the boss's hits, counters and rage move, plus
+            burn and poison. Ignores the one-legendary rule and your ranks.
           </p>
         </div>
       </div>
