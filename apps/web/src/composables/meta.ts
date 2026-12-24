@@ -3,8 +3,8 @@ import type { GameData, MatchupOptions, StatContext } from '@pokecatch/core';
 import { slice, type MetaRequest, type MetaResponse } from '../workers/jobs.ts';
 import { POOL_SIZE, runJobs } from './pool.ts';
 
-/** Bump when the Meta grade changes, so kept results are dropped. */
-const META_VERSION = 1;
+/** Bump when the Meta grade changes, so kept results are dropped (2: legend and Mega raid bosses scored on the real fight). */
+const META_VERSION = 2;
 const STORE_KEY = 'pctk.meta';
 /** Copies kept at most (oldest dropped first). */
 const MAX_COPIES = 3000;

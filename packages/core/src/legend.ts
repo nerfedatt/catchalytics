@@ -40,18 +40,56 @@ export function legendSpecies(d: GameData, id: number): Species | undefined {
 export const isLegend = (sp: Species) => sp.legendary || sp.mythical;
 
 /**
- * The boss as a by-type matchup for our ranking grade (`scoreIn`): its types, and the damaging moves it can use at
- * the tier's level (its learnset, plus the zone's counter and rage moves). It picks its best move per target, so a
- * Pokémon's bulk is set by the move that hurts it most.
+ * The boss as a matchup for our ranking grade (`scoreIn` → `legendScore`): the real fight's boss (stats, rank, Elite
+ * cap, counter and rage moves) and arena. `weather` defaults to the zone's fixed weather (none when it follows the
+ * live weather). `foes` and `foeMoves` describe it for display: its types and the damaging moves it can use.
  */
-export function legendMatchup(d: GameData, zone: LegendZone, foe: number, tier: LegendTier): Matchup | null {
+export function legendMatchup(
+  d: GameData,
+  zone: LegendZone,
+  foe: number,
+  tier: LegendTier,
+  env: { weather?: string | null; night?: boolean } = {},
+): Matchup | null {
   const sp = legendSpecies(d, foe);
   if (!sp) return null;
   const level = tier ? 100 : zone.level;
   const hits = (k: string | undefined): k is string => !!k && (d.moves[k]?.power ?? 0) > 0;
   const moves = new Set(sp.learn.filter(([lv, k]) => lv <= level && hits(k)).map(([, k]) => k));
   for (const k of [zone.counter, zone.burst]) if (hits(k)) moves.add(k);
-  return { key: `legend:${foe}@${level}`, label: sp.name, group: 'legend', foes: [sp.types], foeMoves: [...moves] };
+  const fixed = fixedWeather(zone);
+  const weather = fixed !== undefined ? fixed : (env.weather ?? null);
+  const night = !!env.night;
+  // The defaults keep their old key (links to the Rankings page); higher tiers and a live weather or night add to it.
+  const key = `legend:${foe}@${level}${tier > 1 ? `/t${tier}` : ''}${fixed === undefined && weather ? `~${weather}` : ''}${night ? '~night' : ''}`;
+  return {
+    key,
+    label: sp.name,
+    group: 'legend',
+    foes: [sp.types],
+    foeMoves: [...moves],
+    legend: { zone: zone.id, foe, tier, weather, night },
+  };
+}
+
+/**
+ * A Pokémon's grade score against a legend boss: the game's own value of it there (`counterParts`: expected damage ×
+ * how long it lasts under the boss's hits, counters and rage move, plus burn and poison), but with the arena's weather
+ * and night counted. Square-rooted like the other matchups' sqrt(offense × bulk).
+ */
+export function legendScore(
+  d: GameData,
+  fight: NonNullable<Matchup['legend']>,
+  sp: Species,
+  ctx: StatContext,
+): { score: number; offense: number; bulk: number; bestMove: string | null } {
+  const zone = d.rules.legend?.zones.find((z) => z.id === fight.zone);
+  if (!zone) return { score: 0, offense: 0, bulk: 0, bestMove: null };
+  const setup: LegendSetup = { zone, foe: fight.foe, tier: fight.tier, weather: fight.weather, night: fight.night };
+  const m: LegendMember = { sp, ctx, shiny: false, key: '' };
+  const p = counterParts(d, setup, m, [m], true);
+  const worth = p.value + p.dot * (legendRules(d).STATUS_TEAM[0] ?? 0);
+  return { score: Math.sqrt(Math.max(worth, 0)), offense: p.hit, bulk: p.lasts, bestMove: p.move };
 }
 
 const zoneOrder = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
@@ -66,8 +104,9 @@ export function legendMatchups(d: GameData): Matchup[] {
 
 /**
  * Mega raid bosses as matchups (group `mega`): the Legendary Mega raid's (Tuesdays, Elite engine, rage move included),
- * then the chapter Mega raids' (`MegaChapters`: the Mega at the roaming level, 100, with its learnset). By type, like
- * the legend bosses: the raids' HP and damage knobs are shared by every Pokémon, so they don't move the grade.
+ * scored on the real fight like the legend bosses (`legendScore`), then the chapter Mega raids' (`MegaChapters`): a duel
+ * with the Mega at Lv100 (its stats and learnset; not the raid's weather). The raids' HP and damage knobs are shared by
+ * every Pokémon, so they don't move the grade.
  */
 export function megaRaidMatchups(d: GameData): Matchup[] {
   const legendary = (d.rules.legend?.zones ?? [])
@@ -81,7 +120,8 @@ export function megaRaidMatchups(d: GameData): Matchup[] {
     const sp = legendSpecies(d, r.mega);
     if (!sp) return [];
     const moves = [...new Set(sp.learn.filter(([lv, k]) => lv <= 100 && (d.moves[k]?.power ?? 0) > 0).map(([, k]) => k))];
-    return [{ key: `mega:${r.mega}`, label: sp.name, group: 'mega', foes: [sp.types], foeMoves: moves, region: r.region }];
+    const foeMons = [{ id: r.mega, level: 100, rank: 0, statMult: 1, guard: false, weight: 1 }];
+    return [{ key: `mega:${r.mega}`, label: sp.name, group: 'mega', foes: [sp.types], foeMoves: moves, foeMons, region: r.region }];
   });
   const seen = new Set<string>();
   return [...legendary, ...chapter].filter((m) => !seen.has(m.key) && !!seen.add(m.key));
@@ -700,7 +740,7 @@ export function estimateLegend(d: GameData, setup: LegendSetup, team: LegendMemb
 
 // ---- The game's Optimize (`counterParts` / `counterTeam`) ----
 
-/** Expected damage per action of a's best move on t, or of one given move (`lt`). No weather, no statuses. */
+/** Expected damage per action of a's best move on t, or of one given move (`lt`). The Arena's weather and night (none for the game's own Optimize), no statuses. */
 function expectedHit(A: Arena, a: Unit, t: Unit, only?: string): number {
   let best = 0;
   for (const key of only ? [only] : A.moves(a)) {
@@ -711,6 +751,7 @@ function expectedHit(A: Arena, a: Unit, t: Unit, only?: string): number {
       ((((2 * a.level) / 5 + 2) * m.power * (phys ? a.stats.atk : a.stats.spa)) / Math.max(1, phys ? t.stats.def : t.stats.spd) / 50 + 2) *
       (m.acc / 100) *
       (a.sp.types.includes(m.type) ? 1.5 : 1) *
+      A.env(m.type) *
       A.rn(m.type, t.sp.types);
     best = Math.max(best, v);
   }
@@ -722,10 +763,16 @@ export interface CounterParts {
   value: number;
   dot: number;
   para: number;
+  /** Expected damage per action on the boss, and its best move there. */
+  hit: number;
+  move: string | null;
+  /** Its actions' worth of HP under the boss's pressure. */
+  lasts: number;
 }
 
-export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, team: LegendMember[] = [m]): CounterParts {
-  const A = new Arena(d, { ...setup, weather: null, night: false });
+/** `arena`: count the setup's weather and night (our grade); the game's Optimize ignores them. */
+export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, team: LegendMember[] = [m], arena = false): CounterParts {
+  const A = new Arena(d, arena ? setup : { ...setup, weather: null, night: false });
   const R = A.R;
   const b0 = legendBoss(d, setup, team);
   const boss = bossUnit(b0);
@@ -740,10 +787,13 @@ export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, t
   const ot =
     expectedHit(A, boss, me) / n + L.COUNTER * expectedHit(A, boss, me, counter) + (n / L.RAGE) * L.BURST * expectedHit(A, boss, me, burst);
   const lasts = me.maxHp / Math.max(1, ot);
-  const value = expectedHit(A, me, boss) * lasts;
+  const hit = expectedHit(A, me, boss);
+  const value = hit * lasts;
+  const move = A.best(me, [boss]).key ?? null;
+  const parts = { hit, move, lasts };
   // Status pressure (`Ts`): burn and poison ticks it can put on the boss, and paralysis.
   const r = A.r;
-  if (!['poison', 'burn'].some((s) => A.canGet(boss, s))) return { value, dot: 0, para: 0 };
+  if (!['poison', 'burn'].some((s) => A.canGet(boss, s))) return { value, dot: 0, para: 0, ...parts };
   const eliteT = Math.min(setup.tier, 5);
   const hurt = eliteT ? (R.ELITE.HURT[eliteT] ?? R.BOSS_STATUS.HURT) : R.BOSS_STATUS.HURT;
   const k = legendKnobs(d, zone, setup.foe, setup.tier);
@@ -774,6 +824,7 @@ export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, t
     value,
     dot: tick * ws(p.poison + p.burn, R.BOSS_STATUS.DOT_TURNS, 'poison') * lasts,
     para: tick * ws(p.paralysis, paraTurns, 'paralysis') * lasts,
+    ...parts,
   };
 }
 

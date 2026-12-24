@@ -6,6 +6,7 @@
 import { battleEff, duel, fighter, gameMove, type Fighter } from './battle.ts';
 import { battleStats, DEFAULT_CONTEXT, type StatContext } from './stats.ts';
 import { candyFoes } from './candy.ts';
+import { legendScore, type LegendTier } from './legend.ts';
 import { raidBoss } from './raid.ts';
 import type { GameData, RegionKey, Species, Stats, TypeKey } from './types.ts';
 import { foeFighter, undergroundFoes, type FoeSpec } from './underground.ts';
@@ -29,6 +30,8 @@ export interface Matchup {
   dexMax?: number;
   /** Raid: the boss's region. */
   region?: RegionKey;
+  /** Legend and Legendary Mega raid bosses: the real fight, scored by `legendScore`. */
+  legend?: { zone: number; foe: number; tier: LegendTier; weather: string | null; night: boolean };
 }
 
 export interface FoeDetail {
@@ -159,7 +162,8 @@ const foeCache = new WeakMap<Matchup, Fighter[]>();
 function foeFighters(data: GameData, mu: Matchup): Fighter[] {
   let list = foeCache.get(mu);
   if (!list) {
-    const byId = new Map(data.species.map((s) => [s.id, s]));
+    // Forms too: chapter Mega raid bosses are Mega forms.
+    const byId = new Map([...(data.forms ?? []), ...(data.rules.legend?.forms ?? []), ...data.species].map((s) => [s.id, s]));
     foeCache.set(mu, (list = mu.foeMons!.map((f) => foeFighter(data, byId.get(f.id)!, f))));
   }
   return list;
@@ -213,6 +217,10 @@ function scoreDuels(data: GameData, sp: Species, mu: Matchup, ctx: StatContext):
 
 export function scoreIn(data: GameData, sp: Species, mu: Matchup, ctx: StatContext = DEFAULT_CONTEXT): ScoreDetail {
   if (mu.foeMons?.length) return scoreDuels(data, sp, mu, ctx);
+  if (mu.legend) {
+    const r = legendScore(data, mu.legend, sp, ctx);
+    return { ...r, perFoe: [{ foe: mu.foes[0] ?? [], hit: r.offense, move: r.bestMove, bulk: r.bulk }] };
+  }
   const st = battleStats(sp.stats, ctx, data.rules.rankStat);
   let off = 0,
     bulk = 0;
