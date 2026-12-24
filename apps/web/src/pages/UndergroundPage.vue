@@ -34,7 +34,7 @@ const elsewhere = (i: number) => new Set(teams.value.flatMap((t, j) => (j === i 
 const resetAll = () => (teams.value = bays.value.map((b) => [...b.recommended]));
 const pool = usePoolOptions();
 // A new pool means new suggestions: show them.
-watch(() => [pool.value.busy, pool.value.levelUp], resetAll);
+watch(() => [pool.value.busy, pool.value.levelUp, pool.value.rankUp], resetAll);
 
 const opened = ref<{ species: Species; mon: SaveMon; theme: string } | null>(null);
 const open = (mon: SaveMon, theme: string) => {
@@ -65,7 +65,7 @@ const running = computed(() => bays.value.filter((b) => b.running && !b.running.
           <span v-if="running" class="muted">· {{ running }} running</span>
           <span class="muted"
             >· {{ available.length }} Pokémon to pick from ({{ pool.busy ? 'PC, Day Care, Underground' : 'PC'
-            }}{{ pool.levelUp ? ', any level' : ', Lv50+' }}, not sent today)</span
+            }}{{ pool.rankUp ? ', any level, as rank V' : pool.levelUp ? ', any level' : ', Lv50+' }}, not sent today)</span
           >
           <span class="grow" />
           <PoolOptions />

@@ -95,9 +95,21 @@ async function run() {
     busy.value = false;
   }
 }
-watch([boss, taste, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp, () => JSON.stringify(place.value)], run, {
-  immediate: true,
-});
+watch(
+  [
+    boss,
+    taste,
+    () => free.value.length,
+    () => pool.value.busy,
+    () => pool.value.levelUp,
+    () => pool.value.rankUp,
+    () => JSON.stringify(place.value),
+  ],
+  run,
+  {
+    immediate: true,
+  },
+);
 
 const stepName = (i: number) => {
   const st = data.value ? blocSteps(data.value, taste.value)[i] : null;
@@ -124,6 +136,7 @@ const suggested = computed(() => {
       line: `${Math.round((100 * r.estimate.dmgBy[i]) / total)}% dmg · up ${Math.round(r.estimate.upFor[i])}s`,
       tag: inCurrent.has(x!.mon.uid) ? undefined : 'New',
       potential: freeByUid.value.get(x!.mon.uid)?.potential,
+      rankUp: freeByUid.value.get(x!.mon.uid)?.rankUp,
     }));
 });
 const currentCards = computed(() => current.value.map((x) => ({ mon: x!.mon, sp: x!.sp })));

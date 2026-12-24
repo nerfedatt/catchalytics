@@ -7,11 +7,13 @@ import {
   eliteForm,
   fixedWeather,
   isLegend,
+  letter,
   legendKnobs,
   legendMatchup,
   legendSpecies,
   REGIONS,
   teamApart,
+  teamFits,
   teamKey,
   towerWeek,
   type LegendEstimate,
@@ -294,6 +296,7 @@ const current = computed(() => {
   return { team, dropped };
 });
 
+const setupNow = (zone: number) => ({ zone, foe: foe.value, tier: simTier.value, weather: weather.value, night: night.value });
 const res = shallowRef<Extract<SimResponse, { kind: 'legend' }> | null>(null);
 const busy = ref(false);
 const error = ref('');
@@ -310,7 +313,7 @@ async function run() {
       kind: 'legend',
       pool: free.value.map((x) => x.wire),
       current: current.value.team.map((x) => x.wire),
-      setup: { zone: z.id, foe: foe.value, tier: simTier.value, weather: weather.value, night: night.value },
+      setup: setupNow(z.id),
     });
     if (id === runId && r.kind === 'legend') res.value = r;
   } catch (e) {
@@ -330,6 +333,7 @@ watch(
     () => current.value.team.length,
     () => pool.value.busy,
     () => pool.value.levelUp,
+    () => pool.value.rankUp,
   ],
   run,
   { immediate: true },
@@ -360,10 +364,93 @@ const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendR
         line: est ? `${pct(est.dmgShare[i] ?? 0)} dmg · KO ${pct(est.koRate[i] ?? 0)}` : undefined,
         tag: tagNew && !inCurrent.value.has(x.mon.uid) ? 'New' : undefined,
         potential: tagNew ? freeByUid.value.get(x.mon.uid)?.potential : undefined,
+        rankUp: tagNew ? freeByUid.value.get(x.mon.uid)?.rankUp : undefined,
         chips: [...(mc ? [mc] : []), ...(roles?.[i] ?? [])],
       };
     });
-const suggested = computed(() => (res.value ? cards(res.value.team, res.value.estimate, res.value.roles, true, res.value.margins) : []));
+// ---- Hand edits: swap suggested members and re-check the win rate, like the Underground bays ----
+/** The team shown under "Suggested team", as save uids: the suggestion until you swap someone. */
+const edit = ref<string[]>([]);
+watch(res, (r) => (edit.value = r ? r.team.map((w) => w.key) : []));
+const edited = computed(() => !!res.value && edit.value.join() !== res.value.team.map((w) => w.key).join());
+const editWires = computed(() => edit.value.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w));
+const check = shallowRef<Extract<SimResponse, { kind: 'legendCheck' }> | null>(null);
+const checking = ref(false);
+let checkGen = 0;
+let checkTimer: ReturnType<typeof setTimeout> | undefined;
+watch(edit, () => {
+  const id = ++checkGen;
+  clearTimeout(checkTimer);
+  check.value = null;
+  checking.value = edited.value;
+  if (!edited.value) return;
+  checkTimer = setTimeout(async () => {
+    const d = data.value,
+      z = zone.value;
+    if (!d || !z) return;
+    try {
+      const r = await simulate(d, { kind: 'legendCheck', team: editWires.value, setup: setupNow(z.id) });
+      if (id === checkGen && r.kind === 'legendCheck') check.value = r;
+    } catch (e) {
+      if (id === checkGen) error.value = (e as Error).message;
+    } finally {
+      if (id === checkGen) checking.value = false;
+    }
+  }, 300);
+});
+const optimize = () => {
+  if (res.value) edit.value = res.value.team.map((w) => w.key);
+};
+const setSlot = (i: number, uid: string) => {
+  const next = [...edit.value];
+  const j = next.indexOf(uid);
+  if (j >= 0) next[j] = next[i]; // picking a teammate swaps the two
+  next[i] = uid;
+  edit.value = next;
+};
+/** What the edited team scores: the check once it's back, the suggestion's own estimate when unedited. */
+const shown = computed(() => (!res.value ? null : edited.value ? (check.value?.estimate ?? null) : res.value.estimate));
+/** Every Pokémon you could put in a slot, best for this boss first (species grade, then shiny, rank and level). */
+const swapOptions = computed<PixelOption<string>[]>(() => {
+  const d = data.value,
+    z = zone.value;
+  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
+  if (!d || !mu) return [];
+  const grades = speciesGrades(d, mu, 0);
+  return free.value
+    .map((x) => ({ x, g: grades.get(x.sp.id)?.grade ?? 0 }))
+    .sort(
+      (a, b) =>
+        b.g - a.g || +!!b.x.mon.shiny - +!!a.x.mon.shiny || (b.x.mon.rank ?? 0) - (a.x.mon.rank ?? 0) || b.x.mon.level - a.x.mon.level,
+    )
+    .map(({ x, g }) => ({
+      value: x.mon.uid,
+      label: `${x.mon.shiny ? '✦ ' : ''}${x.sp.name}${x.mon.rank ? ' ' + roman(x.mon.rank) : ''} · Lv${x.mon.level}${x.rankUp ? ' ⇡R5' : x.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}`,
+      img: spriteUrl(x.mon.id, !!x.mon.shiny),
+    }));
+});
+/** Slot i's choices: teammates swap places; Pokémon that break the team rules (one per species, one Mega, the legendary cap in Elite) are greyed. */
+const optionsFor = (i: number): PixelOption<string>[] => {
+  const d = data.value;
+  if (!d) return [];
+  const others = edit.value.filter((_, j) => j !== i).flatMap((uid) => freeByUid.value.get(uid) ?? []);
+  const legends = others.filter((x) => isLegend(x.sp)).length;
+  const cap = simTier.value ? (L.value?.ELITE.LEGENDS ?? 1) : Infinity;
+  return swapOptions.value.map((o) => {
+    const m = freeByUid.value.get(o.value);
+    if (!m || edit.value.includes(o.value)) return o;
+    if (!teamFits(d, others, m.sp)) return { ...o, label: `${o.label} · team rule`, disabled: true };
+    if (isLegend(m.sp) && legends >= cap) return { ...o, label: `${o.label} · legendary cap`, disabled: true };
+    return o;
+  });
+};
+const suggested = computed(() =>
+  !res.value
+    ? []
+    : edited.value
+      ? cards(editWires.value, check.value?.estimate ?? null, check.value?.roles ?? null, true)
+      : cards(res.value.team, res.value.estimate, res.value.roles, true, res.value.margins),
+);
 const currentCards = computed(() =>
   cards(
     current.value.team.map((x) => x.wire),
@@ -570,12 +657,17 @@ const megaNote = computed(() => {
       <template v-if="res">
         <div class="tiles">
           <div class="tile">
-            <small class="muted">Suggested team</small>
-            <b :class="res.estimate.win >= 0.5 ? 'good' : res.estimate.win > 0 ? '' : 'bad'">{{ pct(res.estimate.win) }} wins</b>
-            <small class="muted"
-              >boss left with {{ pct(res.estimate.bossLeft) }} HP on average · {{ res.estimate.rounds.toFixed(0) }} rounds</small
-            >
-            <small v-if="sameAsCurrent" class="good">Your current team: nothing we tried beats it</small>
+            <small class="muted">{{ edited ? 'Your edited team' : 'Suggested team' }}</small>
+            <template v-if="shown">
+              <b :class="shown.win >= 0.5 ? 'good' : shown.win > 0 ? '' : 'bad'">{{ pct(shown.win) }} wins</b>
+              <small class="muted">boss left with {{ pct(shown.bossLeft) }} HP on average · {{ shown.rounds.toFixed(0) }} rounds</small>
+              <small v-if="edited" class="muted"
+                >{{ shown.win - res.estimate.win >= 0 ? '+' : '' }}{{ Math.round((shown.win - res.estimate.win) * 100) }} pts vs the
+                suggestion ({{ pct(res.estimate.win) }})</small
+              >
+            </template>
+            <b v-else class="muted">Simulating…</b>
+            <small v-if="sameAsCurrent && !edited" class="good">Your current team: nothing we tried beats it</small>
           </div>
           <div class="tile">
             <small class="muted">Your current team</small>
@@ -598,12 +690,26 @@ const megaNote = computed(() => {
           No team from your box wins this in our model. Ranks above the tier barely help in Elite: levels, type matchups and status moves
           matter more.
         </p>
-        <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
+        <div class="teamhead">
+          <h4>{{ edited ? 'Your edited team' : 'Suggested team' }} <span v-if="busy || checking" class="muted">· updating…</span></h4>
+          <button class="btn" :disabled="!edited" title="Back to the suggested team" @click="optimize">⚡ Optimize</button>
+        </div>
         <p class="muted note">
           {{ tierNote }} Chips say why each pick is there (hover for details); <b>+N pts</b> is the win rate lost if its best replacement
-          took the slot, <b>Swappable</b> means a rival does about as well.
+          took the slot, <b>Swappable</b> means a rival does about as well. Pick another Pokémon under any card to test it;
+          <b>⚡ Optimize</b> goes back to the suggestion.
         </p>
-        <TeamGrid :members="suggested" clickable @open="openUid" />
+        <TeamGrid :members="suggested" clickable @open="openUid">
+          <template #below="{ index }">
+            <PixelSelect
+              :model-value="edit[index]"
+              :options="optionsFor(index)"
+              searchable
+              big
+              @update:model-value="(v: string) => setSlot(index, v)"
+            />
+          </template>
+        </TeamGrid>
         <template v-if="current.team.length || current.dropped.length">
           <h4>Your current team <small class="muted">(set in the game)</small></h4>
           <TeamGrid :members="currentCards" clickable @open="openUid" />
@@ -809,6 +915,16 @@ const megaNote = computed(() => {
 .tile b {
   font-weight: 400;
   font-size: var(--fs-title-sm);
+}
+.teamhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 0 8px;
+}
+.teamhead h4 {
+  margin: 0;
 }
 h4 {
   margin: 16px 0 8px;
