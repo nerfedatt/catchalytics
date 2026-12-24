@@ -6,8 +6,10 @@ import { live } from '../composables/extension.ts';
 import { useUndergroundOptions } from '../composables/rankings.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { simulate, useCandidates, usePoolOptions } from '../composables/sim.ts';
-import { badgeBg, roman } from '../ui.ts';
-import type { SimResponse } from '../workers/simTypes.ts';
+import { poolOptions, slotOptions, useTeamEdit } from '../composables/teamEdit.ts';
+import { badgeBg, roman, type PixelOption } from '../ui.ts';
+import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
+import PixelSelect from './PixelSelect.vue';
 import PoolOptions from './PoolOptions.vue';
 import TeamGrid, { type TeamChip } from './TeamGrid.vue';
 
@@ -118,12 +120,39 @@ const chips = (margin: SlotMargin | undefined, reasons: TeamReason[] | undefined
   return [...(mc ? [mc] : []), ...(reasons ?? [])];
 };
 const fl = (e: CandyFloorEstimate | null) => (e ? `Floor ${e.median} · ≈${e.expected.toFixed(1)}` : '–');
+// ---- Hand edits: swap members and re-check, like the Underground bays ----
+const wiresOf = (uids: string[]) => uids.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
+const {
+  edit,
+  edited,
+  result: check,
+  checking,
+  error: checkError,
+  optimize,
+  setSlot,
+} = useTeamEdit(
+  () => res.value?.team,
+  async (uids) => {
+    const d = data.value;
+    if (!d) return null;
+    const r = await simulate(d, { kind: 'candyCheck', team: wiresOf(uids), type: type.value, dexMax: opts.value.dexMax });
+    return r.kind === 'candyCheck' ? r.estimate : null;
+  },
+);
+/** What the team shown scores: the check once it's back, the suggestion's own estimate when unedited. */
+const shown = computed(() => (!res.value ? null : edited.value ? check.value : res.value.estimate));
+/** Every Pokémon you could put in a slot, best here first (the worker's Candy score of each). */
+const swapOptions = computed<PixelOption<string>[]>(() => {
+  const rank = new Map((res.value?.order ?? []).map((k, i) => [k, i]));
+  return poolOptions(free.value, (x) => -(rank.get(x.mon.uid) ?? Infinity));
+});
+const optionsFor = (i: number) => slotOptions(data.value, swapOptions.value, edit.value, i, freeByUid.value);
 const suggested = computed(() => {
   const r = res.value;
   if (!r) return [];
   const inCurrent = new Set(current.value.map((x) => x!.mon.uid));
-  const w = why.value;
-  return r.team
+  const w = edited.value ? null : why.value;
+  return (edited.value ? wiresOf(edit.value) : r.team)
     .map((m, i) => ({ x: byUid.value.get(m.key), i }))
     .filter((y) => !!y.x)
     .map(({ x, i }) => ({
@@ -180,14 +209,21 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
 
   <p v-if="!save" class="muted">Load your save to get a team.</p>
   <p v-else-if="busy && !res" class="muted">Simulating… (a few seconds)</p>
-  <p v-if="error" class="bad">{{ error }}</p>
+  <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
   <template v-if="res">
     <div class="tiles">
       <div class="tile">
-        <small class="muted">Suggested team</small>
-        <b>{{ fl(res.estimate) }}</b>
-        <small class="muted">median last floor cleared · expected</small>
+        <small class="muted">{{ edited ? 'Your edited team' : 'Suggested team' }}</small>
+        <template v-if="shown">
+          <b>{{ fl(shown) }}</b>
+          <small class="muted">median last floor cleared · expected</small>
+          <small v-if="edited" class="muted"
+            >{{ shown.expected - res.estimate.expected >= 0 ? '+' : '' }}{{ (shown.expected - res.estimate.expected).toFixed(1) }} floors vs
+            the suggestion</small
+          >
+        </template>
+        <b v-else class="muted">Simulating…</b>
       </div>
       <div class="tile">
         <small class="muted">Your current team</small>
@@ -203,10 +239,10 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
         <small class="muted">from floor {{ lastMatch.from }}</small>
       </div>
     </div>
-    <h4>Suggested team: chance to clear each 4-floor stretch</h4>
+    <h4>{{ edited ? 'Your edited team' : 'Suggested team' }}: chance to clear each 4-floor stretch</h4>
     <div class="stretches">
       <div
-        v-for="s in res.estimate.stretches"
+        v-for="s in (shown ?? res.estimate).stretches"
         :key="s.from"
         class="st"
         :title="`Floors ${s.from}–${s.from + 3}: cleared ${Math.round(s.clear * 100)}%`"
@@ -215,15 +251,30 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
         <small class="muted">{{ s.from }}</small>
       </div>
     </div>
-    <h4>
-      Suggested team <span v-if="busy" class="muted">· updating…</span><span v-else-if="whyBusy" class="muted">· weighing each pick…</span>
-    </h4>
+    <div class="teamhead">
+      <h4>
+        {{ edited ? 'Your edited team' : 'Suggested team' }} <span v-if="busy || checking" class="muted">· updating…</span
+        ><span v-else-if="whyBusy && !edited" class="muted">· weighing each pick…</span>
+      </h4>
+      <button class="btn" :disabled="!edited" title="Back to the suggested team" @click="optimize">⚡ Optimize</button>
+    </div>
     <p class="muted note">
       Chips say why each Pokémon is there (hover for details). <b>+N floors</b> is what the team loses if its best replacement took the
       slot; <b>Swappable</b> means a rival does about as well. On your current team, a name with <b>+N</b> would do better in that slot, and
-      <b>Out</b> marks who the suggestion leaves out.
+      <b>Out</b> marks who the suggestion leaves out. Pick another Pokémon under any card to test it; <b>⚡ Optimize</b> goes back to the
+      suggestion.
     </p>
-    <TeamGrid :members="suggested" />
+    <TeamGrid :members="suggested">
+      <template #below="{ index }">
+        <PixelSelect
+          :model-value="edit[index]"
+          :options="optionsFor(index)"
+          searchable
+          big
+          @update:model-value="(v: string) => setSlot(index, v)"
+        />
+      </template>
+    </TeamGrid>
     <template v-if="res.picks.length">
       <h4>Level-ups that help</h4>
       <ul class="picks">
@@ -256,6 +307,16 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
 .note {
   font-size: var(--fs-caption);
   line-height: 1.3;
+}
+.teamhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 0 8px;
+}
+.teamhead h4 {
+  margin: 0;
 }
 .tiles {
   display: grid;

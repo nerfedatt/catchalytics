@@ -111,6 +111,14 @@ async function run(req: SimRequest): Promise<SimResponse> {
   const d = data!;
   if (req.kind === 'legend') return runLegend(d, req);
   if (req.kind === 'legendCheck') return runLegendCheck(d, req);
+  // Same sims and seed as suggestBlocTeam's and suggestCandyTeam's final estimates, so the numbers compare.
+  if (req.kind === 'blocCheck')
+    return {
+      kind: 'blocCheck',
+      estimate: (await helperJob({ kind: 'bloc', team: req.team, boss: req.boss, taste: req.taste, sims: 72, seed: 7 })) as BlocEstimate,
+    };
+  if (req.kind === 'candyCheck')
+    return { kind: 'candyCheck', estimate: await candyEstimator(d, candyRunner(req.type as TypeKey, req.dexMax))(hydrate(req.team), 40) };
   if (req.kind === 'lap')
     return {
       kind: 'lap',
@@ -201,6 +209,10 @@ async function run(req: SimRequest): Promise<SimResponse> {
     .slice(0, 8)
     .map((x) => x.c);
   const scores = sug.team.map((c) => candyScore(d, c, type, 75, req.dexMax));
+  const order = pool
+    .map((c) => ({ k: c.key, v: candyScore(d, c, type, 75, req.dexMax) }))
+    .sort((a, b) => b.v - a.v)
+    .map((x) => x.k);
   const weakest = scores
     .map((v, i) => [v, i] as const)
     .sort((a, b) => a[0] - b[0])
@@ -218,6 +230,7 @@ async function run(req: SimRequest): Promise<SimResponse> {
     estimate: sug.estimate,
     current: cur,
     picks: picks.map((p) => ({ after: wire(p.after), replaces: p.replaces, gain: p.gain, what: p.what })),
+    order,
   };
 }
 

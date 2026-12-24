@@ -8,15 +8,19 @@ import {
   eventExtraRegions,
   eventRunsToday,
   fightPlaceOf,
+  letter,
   type BlocEstimate,
   type LegendTier,
+  type Matchup,
 } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
-import { simulate, useCandidates, usePoolOptions } from '../composables/sim.ts';
+import { speciesGrades } from '../composables/rankings.ts';
+import { simulate, useCandidates, usePoolOptions, type OwnedMon } from '../composables/sim.ts';
+import { poolOptions, slotOptions, useTeamEdit } from '../composables/teamEdit.ts';
 import { roman, type PixelOption } from '../ui.ts';
-import type { SimResponse } from '../workers/simTypes.ts';
+import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
 import PixelSelect from './PixelSelect.vue';
 import PoolOptions from './PoolOptions.vue';
 import TeamGrid from './TeamGrid.vue';
@@ -122,18 +126,53 @@ const lootText = (step: number) => {
 };
 const summary = (e: BlocEstimate | null) =>
   e ? `Step ${e.stepMedian} (${stepName(e.stepMedian)})${e.stepP25 !== e.stepP75 ? ` · ${e.stepP25}–${e.stepP75}` : ''}` : '–';
+// ---- Hand edits: swap members and re-check, like the Underground bays ----
+const wiresOf = (uids: string[]) => uids.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
+const {
+  edit,
+  edited,
+  result: check,
+  checking,
+  error: checkError,
+  optimize,
+  setSlot,
+} = useTeamEdit(
+  () => res.value?.team,
+  async (uids) => {
+    const d = data.value;
+    if (!d) return null;
+    const r = await simulate(d, { kind: 'blocCheck', team: wiresOf(uids), boss: boss.value, taste: taste.value });
+    return r.kind === 'blocCheck' ? r.estimate : null;
+  },
+);
+/** What the team shown scores: the check once it's back, the suggestion's own estimate when unedited. */
+const shown = computed(() => (!res.value ? null : edited.value ? check.value : res.value.estimate));
+/** Every Pokémon you could put in a slot, best against this boss first (its ranking grade). */
+const swapOptions = computed<PixelOption<string>[]>(() => {
+  const d = data.value;
+  const b = d?.rules.blocBosses.find((x) => x.id === boss.value);
+  const sp = d?.species.find((x) => x.id === boss.value);
+  if (!d || !b || !sp) return [];
+  const mu: Matchup = { key: `bloc:${b.id}`, label: sp.name, group: 'bloc', foes: [sp.types], foeMoves: b.moves };
+  const grades = speciesGrades(d, mu, 0);
+  const g = (x: OwnedMon) => grades.get(x.sp.id)?.grade ?? 0;
+  return poolOptions(free.value, g, (x) => (g(x) ? `${letter(g(x))} ${Math.round(g(x))}` : ''));
+});
+const optionsFor = (i: number) => slotOptions(data.value, swapOptions.value, edit.value, i, freeByUid.value);
 const suggested = computed(() => {
   const r = res.value;
   if (!r) return [];
-  const total = r.estimate.dmgBy.reduce((a, b) => a + b, 0) || 1;
+  const team = edited.value ? wiresOf(edit.value) : r.team;
+  const est = edited.value ? check.value : r.estimate;
+  const total = est?.dmgBy.reduce((a, b) => a + b, 0) || 1;
   const inCurrent = new Set(current.value.map((x) => x!.mon.uid));
-  return r.team
+  return team
     .map((w, i) => ({ x: byUid.value.get(w.key), i }))
     .filter((y) => !!y.x)
     .map(({ x, i }) => ({
       mon: x!.mon,
       sp: x!.sp,
-      line: `${Math.round((100 * r.estimate.dmgBy[i]) / total)}% dmg · up ${Math.round(r.estimate.upFor[i])}s`,
+      line: est ? `${Math.round((100 * est.dmgBy[i]) / total)}% dmg · up ${Math.round(est.upFor[i])}s` : undefined,
       tag: inCurrent.has(x!.mon.uid) ? undefined : 'New',
       potential: freeByUid.value.get(x!.mon.uid)?.potential,
       rankUp: freeByUid.value.get(x!.mon.uid)?.rankUp,
@@ -183,7 +222,7 @@ const perDay = computed(() => 1 + extra.value.length);
 
   <p v-if="!save" class="muted">Load your save to get a team.</p>
   <p v-else-if="busy && !res" class="muted">Simulating…</p>
-  <p v-if="error" class="bad">{{ error }}</p>
+  <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
   <template v-if="res">
     <p v-if="placeText" class="warn-box">
@@ -194,9 +233,16 @@ const perDay = computed(() => 1 + extra.value.length);
     </p>
     <div class="tiles">
       <div class="tile">
-        <small class="muted">Suggested team</small>
-        <b>{{ summary(res.estimate) }}</b>
-        <small class="muted">≈ {{ lootText(res.estimate.stepMedian) }}</small>
+        <small class="muted">{{ edited ? 'Your edited team' : 'Suggested team' }}</small>
+        <template v-if="shown">
+          <b>{{ summary(shown) }}</b>
+          <small class="muted">≈ {{ lootText(shown.stepMedian) }}</small>
+          <small v-if="edited" class="muted"
+            >{{ shown.progress - res.estimate.progress >= 0 ? '+' : '' }}{{ (shown.progress - res.estimate.progress).toFixed(2) }} steps vs
+            the suggestion</small
+          >
+        </template>
+        <b v-else class="muted">Simulating…</b>
       </div>
       <div class="tile">
         <small class="muted">Your current team</small>
@@ -216,8 +262,22 @@ const perDay = computed(() => 1 + extra.value.length);
         >
       </div>
     </div>
-    <h4>Suggested team <span v-if="busy" class="muted">· updating…</span></h4>
-    <TeamGrid :members="suggested" />
+    <div class="teamhead">
+      <h4>{{ edited ? 'Your edited team' : 'Suggested team' }} <span v-if="busy || checking" class="muted">· updating…</span></h4>
+      <button class="btn" :disabled="!edited" title="Back to the suggested team" @click="optimize">⚡ Optimize</button>
+    </div>
+    <p class="muted note">Pick another Pokémon under any card to test it; <b>⚡ Optimize</b> goes back to the suggestion.</p>
+    <TeamGrid :members="suggested">
+      <template #below="{ index }">
+        <PixelSelect
+          :model-value="edit[index]"
+          :options="optionsFor(index)"
+          searchable
+          big
+          @update:model-value="(v: string) => setSlot(index, v)"
+        />
+      </template>
+    </TeamGrid>
     <template v-if="res.picks.length">
       <h4>Level-ups that help</h4>
       <ul class="picks">
@@ -253,6 +313,16 @@ const perDay = computed(() => 1 + extra.value.length);
 .note {
   font-size: var(--fs-caption);
   line-height: 1.3;
+}
+.teamhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 0 8px;
+}
+.teamhead h4 {
+  margin: 0;
 }
 .tiles {
   display: grid;

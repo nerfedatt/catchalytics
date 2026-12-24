@@ -36,6 +36,9 @@ export type SimRequest =
   | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup }
   /** One team's win rate in a legend fight, for a team you edited by hand. */
   | { kind: 'legendCheck'; team: WireCandidate[]; setup: WireLegendSetup }
+  /** A hand-edited Pokéblock or Candy Factory team, scored like the suggestion's final estimate. */
+  | { kind: 'blocCheck'; team: WireCandidate[]; boss: number; taste: string }
+  | { kind: 'candyCheck'; team: WireCandidate[]; type: string; dexMax: number }
   | { kind: 'lap'; team: WireCandidate[] };
 
 export interface WirePick {
@@ -56,7 +59,15 @@ export type SimResponse =
       here: BlocEstimate | null;
       picks: WirePick[];
     }
-  | { kind: 'candy'; team: WireCandidate[]; estimate: CandyFloorEstimate; current: CandyFloorEstimate | null; picks: WirePick[] }
+  | {
+      kind: 'candy';
+      team: WireCandidate[];
+      estimate: CandyFloorEstimate;
+      current: CandyFloorEstimate | null;
+      picks: WirePick[];
+      /** The whole pool (save uids), best first by its Candy score here: the order of the team pickers. */
+      order: string[];
+    }
   | { kind: 'candyWhy'; reasons: TeamReason[][]; margins: SlotMargin[]; currentReasons: TeamReason[][]; currentMargins: SlotMargin[] }
   | {
       kind: 'legend';
@@ -70,4 +81,6 @@ export type SimResponse =
       current: LegendEstimate | null;
       currentRoles: LegendRole[][] | null;
     }
-  | { kind: 'legendCheck'; estimate: LegendEstimate; roles: LegendRole[][] };
+  | { kind: 'legendCheck'; estimate: LegendEstimate; roles: LegendRole[][] }
+  | { kind: 'blocCheck'; estimate: BlocEstimate }
+  | { kind: 'candyCheck'; estimate: CandyFloorEstimate };
