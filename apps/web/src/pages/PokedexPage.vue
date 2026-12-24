@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { huntTargets, REGIONS, slotOf, variantFamilies, type HuntSource, type HuntTarget } from '@pokecatch/core';
+import {
+  huntTargets,
+  REGIONS,
+  shinyPlan,
+  slotOf,
+  TRADE_TIERS,
+  variantFamilies,
+  type HuntSource,
+  type HuntTarget,
+  type Species,
+} from '@pokecatch/core';
 import ClockStrip from '../components/ClockStrip.vue';
 import PageTabs from '../components/PageTabs.vue';
 import PixelSelect from '../components/PixelSelect.vue';
@@ -11,13 +21,15 @@ import { qBool, qEnum, useQueryState } from '../composables/queryState.ts';
 import { useSave } from '../composables/save.ts';
 
 // Pokédex: species still missing from your dex (Dex hunt) and the forms you lack (Variants), where and when to get them.
-// Dex hunt's shiny mode lists what your shiny dex lacks instead.
+// Dex hunt's shiny mode plans the shiny dex bonus: entries to open, by evolving a shiny up its line, cheapest trades first.
 const { data } = useGameData();
 const { save } = useSave();
 const TABS = ['hunt', 'variants'] as const;
 const tab = ref<(typeof TABS)[number]>('hunt');
 const shiny = ref(false);
-useQueryState({ tab: qEnum(tab, 'hunt', TABS), shiny: qBool(shiny) });
+const SHINY_VIEWS = ['plan', 'sources'] as const;
+const shinyView = ref<(typeof SHINY_VIEWS)[number]>('plan');
+useQueryState({ tab: qEnum(tab, 'hunt', TABS), shiny: qBool(shiny), sv: qEnum(shinyView, 'plan', SHINY_VIEWS) });
 
 // The clock ticks each minute: timings follow it.
 const now = ref(Date.now());
@@ -83,6 +95,49 @@ const regionOptions = computed<PixelOption<string>[]>(() => [
     label: `${r.name} (${targets.value.filter((t) => t.species.region === r.key).length})`,
   })),
 ]);
+
+// ---- Shiny plan ----
+const planOn = computed(() => shiny.value && shinyView.value === 'plan');
+const plan = computed(() => (planOn.value && data.value && save.value ? shinyPlan(data.value, save.value, now.value) : null));
+const SHINY_VIEW_OPTIONS: PixelOption<(typeof SHINY_VIEWS)[number]>[] = [
+  { value: 'plan', label: 'What to get first' },
+  { value: 'sources', label: 'Every source' },
+];
+const speciesById = computed(() => new Map<number, Species>((data.value?.species ?? []).map((s) => [s.id, s])));
+const nameOf = (id: number) => speciesById.value.get(id)?.name ?? `#${id}`;
+const inRegion = (ids: number[]) => region.value === 'all' || ids.some((id) => speciesById.value.get(id)?.region === region.value);
+/** Each start's best other way to a shiny (egg, wild, Elite ✦), from the shiny source list. */
+const otherWay = computed(() => new Map(targets.value.map((t) => [t.species.id, t.best])));
+const TOP = 10;
+const more = ref<Set<number>>(new Set());
+const showMore = (k: number) => (more.value = new Set([...more.value, k]));
+const planTiers = computed(() => {
+  const p = plan.value;
+  if (!p) return [];
+  return TRADE_TIERS.map((label, tier) => {
+    const items = p.picks.filter((x) => x.tier === tier && inRegion(x.opens));
+    return {
+      tier,
+      label,
+      cap: p.trades.cap[tier],
+      left: p.trades.left[tier],
+      spares: p.spares.filter((x) => x.tier === tier),
+      opens: items.reduce((a, x) => a + x.opens.length, 0),
+      items,
+    };
+  });
+});
+const planEvolve = computed(() => plan.value?.evolve.filter((x) => inRegion(x.opens)) ?? []);
+const untradeable = computed(() => plan.value?.picks.filter((x) => x.tier == null && inRegion(x.opens)) ?? []);
+const planOpens = computed(
+  () => planTiers.value.reduce((a, t) => a + t.opens, 0) + planEvolve.value.reduce((a, x) => a + x.opens.length, 0),
+);
+const wishTips = computed(() => {
+  const p = plan.value;
+  if (!p) return [];
+  return p.picks.filter((x) => x.tier != null).slice(0, p.wishMax);
+});
+const pct = (x: number) => `+${Math.round(x * 100)}%`;
 /** `**x**` → bold segments (rule texts mark their key detail). */
 const marked = (t: string) => t.split(/\*\*(.+?)\*\*/).map((x, i) => ({ t: x, b: i % 2 === 1 }));
 const VIEW_FORMS: PixelOption<'missing' | 'all'>[] = [
@@ -149,7 +204,10 @@ const variantCount = computed(() => ({
       <ClockStrip :now="now" />
       <template v-if="tab === 'hunt'">
         <div class="strip">
-          <span
+          <span v-if="plan"
+            ><b>{{ planOpens }}</b> <span class="muted">shiny dex entries to open (the ones that count toward the shiny bonus)</span></span
+          >
+          <span v-else
             ><b>{{ targets.length }}</b>
             <span class="muted">species missing from your {{ shiny ? 'shiny dex' : 'dex' }} (forms are under Variants)</span></span
           >
@@ -163,53 +221,204 @@ const variantCount = computed(() => ({
           >
             ✨ Shiny
           </button>
+          <label v-if="shiny" class="muted small"
+            >Show
+            <PixelSelect v-model="shinyView" :options="SHINY_VIEW_OPTIONS" />
+          </label>
           <label class="muted small"
             >Region
             <PixelSelect v-model="region" :options="regionOptions" />
           </label>
         </div>
-        <p v-if="shiny" class="muted small">
-          Every non-legendary shiny can also come from a shiny trade of the same rarity. Legends are shiny only in Elite ✦, and Arceus never
-          is. Odds are shown, never predicted.
-        </p>
-        <p v-if="!targets.length" class="muted">Nothing missing: your {{ shiny ? 'shiny dex' : 'dex' }} is complete.</p>
-        <section v-for="g in grouped" :key="g.key" class="group">
-          <h3>
-            {{ g.title }} <span class="muted">({{ g.items.length }})</span>
-          </h3>
-          <p class="muted small">{{ g.hint }}</p>
-          <div v-if="g.key === 'none'" class="chips">
-            <span v-for="t in g.items" :key="t.species.id" class="mini"
-              ><img :src="spriteUrl(t.species.id, shiny)" alt="" loading="lazy" />{{ t.species.name }}</span
+        <template v-if="plan">
+          <p class="muted small">
+            The shiny bonus counts species you've <b>registered</b> shiny, not the ones you keep. Evolving a shiny registers each stage it
+            reaches, so one shiny of a line's lowest missing stage opens the whole line. After that you can trade it away. Shiny trades give
+            a shiny of the same rarity as the one you give. Legends and quest Pokémon don't count.
+          </p>
+          <div class="regs">
+            <span v-for="r in plan.regions" :key="r.region" class="reg" :class="{ sel: region === r.region }"
+              ><RegionChip :region="r.region" /> <b>{{ r.got }}</b><span class="muted">/{{ r.all }}</span>
+              <b class="gold">{{ pct(r.bonus) }}</b>
+              <span v-if="r.need" class="muted small">· {{ r.need }} more for {{ pct(r.next) }}</span>
+              <span v-else class="muted small">· max</span></span
             >
           </div>
-          <div v-else class="rows">
-            <div v-for="t in g.items" :key="t.species.id" class="row" :class="{ open: open.has(t.species.id) }">
-              <img class="sprite" :src="spriteUrl(t.species.id, shiny)" alt="" loading="lazy" />
-              <div class="who">
-                <b>{{ t.species.name }}</b>
-                <small class="muted"><RegionChip :region="t.species.region" /></small>
-              </div>
-              <div class="where">
-                <template v-for="(s, i) in open.has(t.species.id) ? t.sources : [t.best!]" :key="i">
-                  <div class="src" :class="{ dim: s.locked }">
-                    <span class="kind">{{ KIND[s.kind] }}</span>
-                    <RegionChip :region="s.region" /><b>{{ s.place }}</b>
-                    <span v-if="s.chapterName" class="muted"> · {{ s.chapterName }}</span>
-                    <span v-if="s.pct" class="pct"> {{ s.pct }}%</span>
-                    <span v-for="k in s.needs" :key="k" class="cond">{{ condLabel(k) }}</span>
-                    <span v-for="k in s.not" :key="'n' + k" class="cond off">not {{ condLabel(k) }}</span>
-                    <span class="when" :class="{ live: s.live && !s.locked && !s.unsure }">{{ timingOf(s) }}</span>
-                    <div v-if="s.notes.length" class="notes muted">{{ s.notes.join(' · ') }}</div>
+
+          <section v-if="planEvolve.length" class="group">
+            <h3>
+              Evolve your shinies first <span class="muted">({{ planEvolve.length }})</span>
+            </h3>
+            <p class="muted small">Free: shinies you own whose next stages aren't registered yet.</p>
+            <div class="rows">
+              <div v-for="x in planEvolve" :key="x.mon.uid" class="row">
+                <img class="sprite" :src="spriteUrl(x.mon.id, true)" alt="" loading="lazy" />
+                <div class="who">
+                  <b>{{ nameOf(x.mon.id) }}</b>
+                  <small class="muted"
+                    >Lv {{ x.mon.level }}<template v-if="x.where !== 'pc'"> · {{ x.where }}</template> · opens
+                    <b class="gold">{{ x.opens.length }}</b></small
+                  >
+                </div>
+                <div class="where">
+                  <div class="chain">
+                    <template v-for="st in x.steps" :key="st.to"
+                      ><span class="how" :class="{ bad: st.blocked }">→ {{ st.how }}</span
+                      ><img
+                        :class="{ dim: !x.opens.includes(st.to) }"
+                        :src="spriteUrl(st.to, true)"
+                        :title="nameOf(st.to)"
+                        alt=""
+                        loading="lazy"
+                    /></template>
                   </div>
-                </template>
+                </div>
               </div>
-              <button v-if="t.sources.length > 1" class="more" @click="toggle(t.species.id)">
-                {{ open.has(t.species.id) ? 'Less' : `+${t.sources.length - 1}` }}
-              </button>
             </div>
-          </div>
-        </section>
+          </section>
+
+          <section class="group">
+            <h3>Shiny trades today</h3>
+            <p class="muted small">
+              <template v-for="(t, i) in planTiers" :key="t.tier"
+                >{{ i ? ' · ' : '' }}<b>{{ t.label }}</b> {{ t.left }}/{{ t.cap }} left</template
+              >
+              (resets at midnight Paris time). Fill your shiny wishes with the top picks, and give a spare of the same rarity.
+            </p>
+            <div class="chips">
+              <span class="muted small">Wish for:</span>
+              <span v-for="x in wishTips" :key="x.starts[0].id" class="mini" :title="x.wished ? 'Already on your wish list' : ''"
+                ><img :src="spriteUrl(x.starts[0].id, true)" alt="" loading="lazy" />{{ x.starts[0].name }}
+                <span class="muted">{{ TRADE_TIERS[x.tier!] }} · {{ x.opens.length }}</span
+                ><span v-if="x.wished" class="gold"> ★</span></span
+              >
+            </div>
+            <p v-if="plan.wishes.length" class="muted small">
+              Your shiny wishes now: {{ plan.wishes.map(nameOf).join(', ') }} ({{ plan.wishes.length }}/{{ plan.wishMax }}).
+            </p>
+          </section>
+
+          <section v-for="t in planTiers" :key="t.tier" class="group">
+            <h3>
+              Get first: {{ t.label }} <span class="muted">({{ t.items.length }} lines, {{ t.opens }} entries)</span>
+            </h3>
+            <p class="muted small">
+              {{ t.left }}/{{ t.cap }} {{ t.label }} trades left today ·
+              <template v-if="t.spares.length">{{ t.spares.length }} spare {{ t.label }} shinies to give</template
+              ><template v-else>no spare {{ t.label }} shiny to give</template>. Most entries first, then the fewest evolutions.
+            </p>
+            <div class="rows">
+              <div v-for="x in more.has(t.tier) ? t.items : t.items.slice(0, TOP)" :key="x.starts[0].id" class="row">
+                <img class="sprite" :src="spriteUrl(x.starts[0].id, true)" alt="" loading="lazy" />
+                <div class="who">
+                  <b>{{ x.starts.map((s) => s.name).join(' / ') }}</b>
+                  <small class="muted"
+                    >opens <b class="gold">{{ x.opens.length }}</b><span v-if="x.wished" class="gold"> · ★ wished</span></small
+                  >
+                </div>
+                <div class="where">
+                  <div class="chain">
+                    <RegionChip :region="x.starts[0].region" />
+                    <template v-for="st in x.steps" :key="st.to"
+                      ><span class="how" :class="{ bad: st.blocked }">→ {{ st.how }}</span
+                      ><img
+                        :class="{ dim: !x.opens.includes(st.to) }"
+                        :src="spriteUrl(st.to, true)"
+                        :title="nameOf(st.to)"
+                        alt=""
+                        loading="lazy"
+                    /></template>
+                  </div>
+                  <div class="notes muted">
+                    <span v-for="r in x.reaches" :key="r" class="gold"
+                      >Reaches the next {{ REGIONS.find((g) => g.key === r)?.name }} step ·
+                    </span>
+                    <template v-if="x.family > 1">{{ x.family - 1 }} more shiny for its other branches · </template>
+                    <template v-if="otherWay.get(x.starts[0].id) && !otherWay.get(x.starts[0].id)!.locked"
+                      >{{ KIND[otherWay.get(x.starts[0].id)!.kind] }} {{ otherWay.get(x.starts[0].id)!.place }}
+                      <template v-if="otherWay.get(x.starts[0].id)!.chapterName"
+                        >({{ otherWay.get(x.starts[0].id)!.chapterName }})</template
+                      >
+                    </template>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button v-if="t.items.length > TOP && !more.has(t.tier)" class="btn more-btn" @click="showMore(t.tier)">
+              Show all {{ t.items.length }}
+            </button>
+            <details v-if="t.spares.length" class="spares">
+              <summary class="muted small">
+                Spare {{ t.label }} shinies ({{ t.spares.length }}): not in a team, nothing left to open
+              </summary>
+              <div class="chips">
+                <span v-for="x in t.spares" :key="x.mon.uid" class="mini"
+                  ><img :src="spriteUrl(x.mon.id, true)" alt="" loading="lazy" />{{ nameOf(x.mon.id) }}
+                  <span class="muted">Lv {{ x.mon.level }}</span
+                  ><span v-if="x.dup" class="gold" title="You own another shiny of it"> ×2</span></span
+                >
+              </div>
+            </details>
+          </section>
+
+          <section v-if="untradeable.length" class="group">
+            <h3>
+              Not tradeable <span class="muted">({{ untradeable.length }})</span>
+            </h3>
+            <p class="muted small">No shiny trade gives these: wild or eggs only.</p>
+            <div class="chips">
+              <span v-for="x in untradeable" :key="x.starts[0].id" class="mini"
+                ><img :src="spriteUrl(x.starts[0].id, true)" alt="" loading="lazy" />{{ x.starts[0].name }}
+                <span class="muted">{{ x.opens.length }}</span></span
+              >
+            </div>
+          </section>
+          <p v-if="!planOpens" class="muted">Every shiny dex entry that counts is open.</p>
+        </template>
+        <template v-else>
+          <p v-if="shiny" class="muted small">
+            Every non-legendary shiny can also come from a shiny trade of the same rarity. Legends are shiny only in Elite ✦, and Arceus
+            never is. Odds are shown, never predicted.
+          </p>
+          <p v-if="!targets.length" class="muted">Nothing missing: your {{ shiny ? 'shiny dex' : 'dex' }} is complete.</p>
+          <section v-for="g in grouped" :key="g.key" class="group">
+            <h3>
+              {{ g.title }} <span class="muted">({{ g.items.length }})</span>
+            </h3>
+            <p class="muted small">{{ g.hint }}</p>
+            <div v-if="g.key === 'none'" class="chips">
+              <span v-for="t in g.items" :key="t.species.id" class="mini"
+                ><img :src="spriteUrl(t.species.id, shiny)" alt="" loading="lazy" />{{ t.species.name }}</span
+              >
+            </div>
+            <div v-else class="rows">
+              <div v-for="t in g.items" :key="t.species.id" class="row" :class="{ open: open.has(t.species.id) }">
+                <img class="sprite" :src="spriteUrl(t.species.id, shiny)" alt="" loading="lazy" />
+                <div class="who">
+                  <b>{{ t.species.name }}</b>
+                  <small class="muted"><RegionChip :region="t.species.region" /></small>
+                </div>
+                <div class="where">
+                  <template v-for="(s, i) in open.has(t.species.id) ? t.sources : [t.best!]" :key="i">
+                    <div class="src" :class="{ dim: s.locked }">
+                      <span class="kind">{{ KIND[s.kind] }}</span>
+                      <RegionChip :region="s.region" /><b>{{ s.place }}</b>
+                      <span v-if="s.chapterName" class="muted"> · {{ s.chapterName }}</span>
+                      <span v-if="s.pct" class="pct"> {{ s.pct }}%</span>
+                      <span v-for="k in s.needs" :key="k" class="cond">{{ condLabel(k) }}</span>
+                      <span v-for="k in s.not" :key="'n' + k" class="cond off">not {{ condLabel(k) }}</span>
+                      <span class="when" :class="{ live: s.live && !s.locked && !s.unsure }">{{ timingOf(s) }}</span>
+                      <div v-if="s.notes.length" class="notes muted">{{ s.notes.join(' · ') }}</div>
+                    </div>
+                  </template>
+                </div>
+                <button v-if="t.sources.length > 1" class="more" @click="toggle(t.species.id)">
+                  {{ open.has(t.species.id) ? 'Less' : `+${t.sources.length - 1}` }}
+                </button>
+              </div>
+            </div>
+          </section>
+        </template>
       </template>
 
       <template v-else-if="tab === 'variants'">
@@ -283,6 +492,53 @@ const variantCount = computed(() => ({
 </template>
 
 <style scoped>
+.regs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.reg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+.reg.sel {
+  border-color: var(--yellow);
+}
+.chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.chain img {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+}
+.chain img.dim {
+  opacity: 0.35;
+}
+.how {
+  font-size: var(--fs-caption);
+  color: var(--muted);
+}
+.how.bad {
+  color: var(--orange);
+}
+.more-btn {
+  margin-top: 8px;
+}
+.spares {
+  margin-top: 8px;
+}
+.spares summary {
+  cursor: pointer;
+}
 .strip {
   display: flex;
   flex-wrap: wrap;

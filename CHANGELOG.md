@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.313, build `app.d2ae51c7ab` (bug fixes and trade tweaks; no data table changed)
+
+### Added
+
+- **Pokédex → Dex hunt, ✨ Shiny: “What to get first”.** It plans the shiny bonus, which counts species _registered_ shiny, not the ones you keep. One shiny of a line's lowest missing stage, evolved to the top, opens the whole line. The page shows each region's shiny dex, its bonus and how many more entries reach the next step. Then come your own shinies to evolve first, today's shiny trades left by rarity (read from the save), the picks to wish for, and a ranked list per trade rarity. That list sorts by entries opened, then the fewest evolutions, with each step's level or item, regions whose next step a pick reaches, and the other ways (egg, wild). Spare shinies to give sit under each rarity: not in a team, nothing left to open, duplicates first. The previous list is under Show → Every source.
+- Game data: the trade rules the planner uses (quest Pokémon, shinies that can't be traded, wish slots).
+
+### Fixed
+
+- **Shiny bonus** (Dashboard, stat math): counted as the game does, without quest Pokémon (Spiritomb, Rotom, Larvesta, the Axew line…) and with a shiny form counting for its species.
+
 ## [0.6.23] - 2026-12-24
 
 **Game:** v0.6.312, build `app.9c5cbb99cb`
