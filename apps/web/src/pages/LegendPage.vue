@@ -13,7 +13,6 @@ import {
   legendSpecies,
   REGIONS,
   teamApart,
-  teamFits,
   teamKey,
   towerWeek,
   type LegendEstimate,
@@ -36,6 +35,7 @@ import { qBool, qEnum, qNum, qStr, useQueryState } from '../composables/querySta
 import { speciesGrades, useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { simulate, useCandidates, usePoolOptions, type OwnedMon } from '../composables/sim.ts';
+import { poolOptions, slotOptions, useTeamEdit } from '../composables/teamEdit.ts';
 import { badgeBg, roman, type PixelOption } from '../ui.ts';
 import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
 
@@ -369,81 +369,45 @@ const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendR
       };
     });
 // ---- Hand edits: swap suggested members and re-check the win rate, like the Underground bays ----
-/** The team shown under "Suggested team", as save uids: the suggestion until you swap someone. */
-const edit = ref<string[]>([]);
-watch(res, (r) => (edit.value = r ? r.team.map((w) => w.key) : []));
-const edited = computed(() => !!res.value && edit.value.join() !== res.value.team.map((w) => w.key).join());
-const editWires = computed(() => edit.value.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w));
-const check = shallowRef<Extract<SimResponse, { kind: 'legendCheck' }> | null>(null);
-const checking = ref(false);
-let checkGen = 0;
-let checkTimer: ReturnType<typeof setTimeout> | undefined;
-watch(edit, () => {
-  const id = ++checkGen;
-  clearTimeout(checkTimer);
-  check.value = null;
-  checking.value = edited.value;
-  if (!edited.value) return;
-  checkTimer = setTimeout(async () => {
+const wiresOf = (uids: string[]) => uids.map((uid) => freeByUid.value.get(uid)?.wire).filter((w): w is WireCandidate => !!w);
+const {
+  edit,
+  edited,
+  result: check,
+  checking,
+  error: checkError,
+  optimize,
+  setSlot,
+} = useTeamEdit(
+  () => res.value?.team,
+  async (uids) => {
     const d = data.value,
       z = zone.value;
-    if (!d || !z) return;
-    try {
-      const r = await simulate(d, { kind: 'legendCheck', team: editWires.value, setup: setupNow(z.id) });
-      if (id === checkGen && r.kind === 'legendCheck') check.value = r;
-    } catch (e) {
-      if (id === checkGen) error.value = (e as Error).message;
-    } finally {
-      if (id === checkGen) checking.value = false;
-    }
-  }, 300);
-});
-const optimize = () => {
-  if (res.value) edit.value = res.value.team.map((w) => w.key);
-};
-const setSlot = (i: number, uid: string) => {
-  const next = [...edit.value];
-  const j = next.indexOf(uid);
-  if (j >= 0) next[j] = next[i]; // picking a teammate swaps the two
-  next[i] = uid;
-  edit.value = next;
-};
+    if (!d || !z) return null;
+    const r = await simulate(d, { kind: 'legendCheck', team: wiresOf(uids), setup: setupNow(z.id) });
+    return r.kind === 'legendCheck' ? r : null;
+  },
+);
+const editWires = computed(() => wiresOf(edit.value));
 /** What the edited team scores: the check once it's back, the suggestion's own estimate when unedited. */
 const shown = computed(() => (!res.value ? null : edited.value ? (check.value?.estimate ?? null) : res.value.estimate));
 /** Every Pokémon you could put in a slot, best for this boss first (species grade, then shiny, rank and level). */
 const swapOptions = computed<PixelOption<string>[]>(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
+  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value }) : null;
   if (!d || !mu) return [];
   const grades = speciesGrades(d, mu, 0);
-  return free.value
-    .map((x) => ({ x, g: grades.get(x.sp.id)?.grade ?? 0 }))
-    .sort(
-      (a, b) =>
-        b.g - a.g || +!!b.x.mon.shiny - +!!a.x.mon.shiny || (b.x.mon.rank ?? 0) - (a.x.mon.rank ?? 0) || b.x.mon.level - a.x.mon.level,
-    )
-    .map(({ x, g }) => ({
-      value: x.mon.uid,
-      label: `${x.mon.shiny ? '✦ ' : ''}${x.sp.name}${x.mon.rank ? ' ' + roman(x.mon.rank) : ''} · Lv${x.mon.level}${x.rankUp ? ' ⇡R5' : x.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}`,
-      img: spriteUrl(x.mon.id, !!x.mon.shiny),
-    }));
+  const g = (x: OwnedMon) => grades.get(x.sp.id)?.grade ?? 0;
+  return poolOptions(free.value, g, (x) => (g(x) ? `${letter(g(x))} ${Math.round(g(x))}` : ''));
 });
-/** Slot i's choices: teammates swap places; Pokémon that break the team rules (one per species, one Mega, the legendary cap in Elite) are greyed. */
-const optionsFor = (i: number): PixelOption<string>[] => {
-  const d = data.value;
-  if (!d) return [];
-  const others = edit.value.filter((_, j) => j !== i).flatMap((uid) => freeByUid.value.get(uid) ?? []);
-  const legends = others.filter((x) => isLegend(x.sp)).length;
-  const cap = simTier.value ? (L.value?.ELITE.LEGENDS ?? 1) : Infinity;
-  return swapOptions.value.map((o) => {
-    const m = freeByUid.value.get(o.value);
-    if (!m || edit.value.includes(o.value)) return o;
-    if (!teamFits(d, others, m.sp)) return { ...o, label: `${o.label} · team rule`, disabled: true };
-    if (isLegend(m.sp) && legends >= cap) return { ...o, label: `${o.label} · legendary cap`, disabled: true };
-    return o;
-  });
-};
+/** Slot i's choices: also greys legendaries past the Elite cap. */
+const optionsFor = (i: number) =>
+  slotOptions(data.value, swapOptions.value, edit.value, i, freeByUid.value, (x, others) =>
+    simTier.value && isLegend(x.sp) && others.filter((o) => isLegend(o.sp)).length >= (L.value?.ELITE.LEGENDS ?? 1)
+      ? 'legendary cap'
+      : null,
+  );
 const suggested = computed(() =>
   !res.value
     ? []
@@ -494,13 +458,13 @@ const tips = computed(() => {
   const ids = l.eliteTips[foe.value] ?? l.eliteTips[zone.value.id] ?? [];
   return ids.map((id) => ({ id, name: nameOf(id), owned: ownedIds.value.has(id) }));
 });
-/** Our own picks: every species' ranking grade (Lv100, rank 0) against this boss's types and moves. */
+/** Our own picks: every species' ranking grade (Lv100, rank 0) in this fight (tier, weather, night). */
 const PICKS = 15;
 const picksOwned = ref(false);
 const picks = computed(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value) : null;
+  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value }) : null;
   if (!d || !mu) return [];
   const dex = new Map(allSpecies(d).map((s) => [s.id, s]));
   return [...speciesGrades(d, mu, 0)]
@@ -652,7 +616,7 @@ const megaNote = computed(() => {
 
       <p v-if="!save" class="muted">Load your save to get a team.</p>
       <p v-else-if="busy && !res" class="muted">Simulating…</p>
-      <p v-if="error" class="bad">{{ error }}</p>
+      <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
       <template v-if="res">
         <div class="tiles">
@@ -763,8 +727,9 @@ const megaNote = computed(() => {
             </button>
           </div>
           <p class="muted note">
-            Species grade at Lv100, rank 0 (100 = the median fully evolved Pokémon): damage on the boss's types against how many hits it
-            takes from the boss's worst move for it (its learnset, counter and rage moves). Ignores the one-legendary rule and your ranks.
+            Species grade at Lv100, rank 0 (100 = the median fully evolved Pokémon) in this fight: its expected damage on the boss (the
+            boss's real Defense and Sp. Def, the weather and night) × how long it lasts under the boss's hits, counters and rage move, plus
+            burn and poison. Ignores the one-legendary rule and your ranks.
           </p>
         </div>
       </div>

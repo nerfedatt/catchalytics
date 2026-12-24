@@ -45,8 +45,13 @@ export interface RankRow {
   potentialMon: SaveMon | null;
 }
 
-/** Grade medians by matchup id, for one game build: kept across visits, since each costs ~200 ms to work out. */
+/**
+ * Grade medians by matchup id, for one game build and scoring model: kept across visits, since each costs ~200 ms to
+ * work out. Bump SCORING when a matchup's scores change (2: legend and Mega raid bosses scored on the real fight).
+ */
 const MEDIANS_KEY = 'pctk.gradeMedians';
+const SCORING = 2;
+const medianTag = (data: GameData) => `${data.build}|${SCORING}`;
 let medians: { build: string; m: Record<string, number> } = (() => {
   try {
     const v = JSON.parse(localStorage.getItem(MEDIANS_KEY) ?? 'null');
@@ -56,7 +61,7 @@ let medians: { build: string; m: Record<string, number> } = (() => {
   }
 })();
 const mediansOf = (data: GameData) => {
-  if (medians.build !== String(data.build)) medians = { build: String(data.build), m: {} };
+  if (medians.build !== medianTag(data)) medians = { build: medianTag(data), m: {} };
   return medians.m;
 };
 const keepMedians = () => {
