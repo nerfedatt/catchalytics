@@ -181,12 +181,17 @@ export function ownedSpecies(s: RawSave, keyOf: (id: number) => number = baseSpe
   return { normal, shiny, where };
 }
 
-/** Shiny stat bonus per region: +2% per 10% of the region's shiny dex (legends excluded), up to +20%. */
+/**
+ * Shiny stat bonus per region: +2% per 10% of the region's shiny dex, up to +20%. As the game's shinyDexIds and
+ * shinyGot count it: legends, mythicals and quest Pokémon are out, and a shiny form counts for its species.
+ */
 export function shinyBonusByRegion(s: RawSave, data: GameData): Record<RegionKey, number> {
   const out = {} as Record<RegionKey, number>;
+  const quest = new Set(data.rules.trade?.quest ?? []);
+  const shinyForm = new Set((data.forms ?? []).filter((f) => f.base != null && s.dex?.[f.id]?.shiny).map((f) => f.base));
   for (const r of REGIONS) {
-    const pool = data.species.filter((x) => x.region === r.key && !x.legendary && !x.mythical);
-    const got = pool.filter((x) => s.dex?.[x.id]?.shiny).length;
+    const pool = data.species.filter((x) => x.region === r.key && !x.legendary && !x.mythical && !quest.has(x.id));
+    const got = pool.filter((x) => s.dex?.[x.id]?.shiny || shinyForm.has(x.id)).length;
     const frac = pool.length ? got / pool.length : 0;
     out[r.key] = (data.rules.shinyDexMax * Math.floor(frac * data.rules.shinyDexSteps + 1e-9)) / data.rules.shinyDexSteps;
   }
