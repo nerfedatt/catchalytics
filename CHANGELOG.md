@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.23] - 2026-12-24
+
+**Game:** v0.6.312, build `app.9c5cbb99cb`
+
 ### Added
 
 - **💾 Save team** on the Legendary boss, Pokéblock and Candy Factory teams, next to ⚡ Optimize: the team shown is kept in this browser for that boss (and tier) or type, and shown next time instead of a new search (only its own estimate is run). ⚡ Optimize drops it.
