@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.22] - 2026-12-24
+
+**Game:** v0.6.312, build `app.9c5cbb99cb`
+
 ### Added
 
 - **Pokéblock and Candy Factory teams can be edited** too: pick another Pokémon under any suggested card to see the new estimate; **⚡ Optimize** goes back to the suggestion.
