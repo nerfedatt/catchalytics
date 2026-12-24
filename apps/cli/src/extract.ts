@@ -1264,6 +1264,12 @@ const slim: GameData = {
     rankMax: CONFIG.UNDERGROUND.RANK_MAX,
     shinyDexMax: CONFIG.SHINY_DEX?.MAX ?? 0.1,
     shinyDexSteps: CONFIG.SHINY_DEX?.STEPS ?? 1,
+    // Quest Pokémon: out of the shiny dex (the game's shinyDexIds) and trade-locked. Shiny trades: NO_SHINY never.
+    trade: {
+      quest: CONFIG.ONLINE_TRADE?.QUEST ?? [],
+      noShiny: CONFIG.ONLINE_TRADE?.NO_SHINY ?? [],
+      wishMax: CONFIG.WORLD_TRADE?.WISH_MAX ?? 5,
+    },
     // No stat bonus for theme-type Pokémon: removed in v0.4.82 ("+30% → none").
     themes: UG.THEMES.map((t: Loose) => ({
       key: t.key,

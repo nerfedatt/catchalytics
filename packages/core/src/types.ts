@@ -207,6 +207,8 @@ export interface GameData {
     rankMax: number;
     shinyDexMax: number;
     shinyDexSteps: number;
+    /** Trades (ONLINE_TRADE / WORLD_TRADE): quest Pokémon (trade-locked, out of the shiny dex), never-traded shinies, wish slots. */
+    trade?: { quest: number[]; noShiny: number[]; wishMax: number };
     themes: Theme[];
     blocBosses: BlocBoss[];
     /** Type effectiveness is clamped to this range in battle. */
