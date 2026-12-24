@@ -38,7 +38,7 @@ const ranked = computed(() => {
 const top = computed(() =>
   ranked.value
     .slice(0, data.value?.rules.raid?.MINE ?? 2)
-    .map((x) => ({ mon: x.mon, sp: x.sp, line: `${letter(x.grade)} ${Math.round(x.grade)}`, potential: x.potential })),
+    .map((x) => ({ mon: x.mon, sp: x.sp, line: `${letter(x.grade)} ${Math.round(x.grade)}`, potential: x.potential, rankUp: x.rankUp })),
 );
 const moveName = (k: string | null) => (k ? (data.value?.moves[k]?.name ?? k) : '–');
 const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
@@ -68,7 +68,8 @@ const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
             ><span v-if="x.mon.shiny" class="gold">✦</span>{{ x.sp.name }}
             <small class="muted"
               >Lv{{ x.mon.level }}{{ x.mon.rank ? ` R${x.mon.rank}` : ''
-              }}<span v-if="x.potential" class="up" title="Weighed at Lv100"> ⇡100</span></small
+              }}<span v-if="x.rankUp" class="up" title="Weighed at rank V and Lv100: rank it up first"> ⇡R5</span
+              ><span v-else-if="x.potential" class="up" title="Weighed at Lv100"> ⇡100</span></small
             >
             <PlaceIcon v-if="x.where !== 'pc'" :where="x.where" /></span
         ></span>

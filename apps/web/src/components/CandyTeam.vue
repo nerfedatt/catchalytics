@@ -84,9 +84,13 @@ async function run() {
     if (id === runId) busy.value = false;
   }
 }
-watch([type, () => opts.value.dexMax, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp], run, {
-  immediate: true,
-});
+watch(
+  [type, () => opts.value.dexMax, () => free.value.length, () => pool.value.busy, () => pool.value.levelUp, () => pool.value.rankUp],
+  run,
+  {
+    immediate: true,
+  },
+);
 
 /** Short name of a Pokémon in a chip: shiny star, rank and level when below 100. */
 const short = (uid: string | null) => {
@@ -127,6 +131,7 @@ const suggested = computed(() => {
       sp: x!.sp,
       tag: inCurrent.has(x!.mon.uid) ? undefined : 'New',
       potential: freeByUid.value.get(x!.mon.uid)?.potential,
+      rankUp: freeByUid.value.get(x!.mon.uid)?.rankUp,
       chips: w ? chips(w.margins[i], w.reasons[i]) : undefined,
     }));
 });

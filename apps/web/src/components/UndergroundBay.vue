@@ -47,7 +47,7 @@ const options = computed<PixelOption<string>[]>(() =>
       const g = m.grade[props.bay.theme] ?? 0;
       return {
         value: m.mon.uid,
-        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}${props.elsewhere.has(m.mon.uid) ? ' · other bay' : ''}`,
+        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.rankUp ? ' ⇡R5' : m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}${props.elsewhere.has(m.mon.uid) ? ' · other bay' : ''}`,
         img: spriteUrl(m.mon.id, !!m.mon.shiny),
       };
     }),
@@ -288,7 +288,8 @@ const bagGems = computed(() => {
               <b>{{ members[i - 1].mon.shiny ? '✦' : '' }}{{ members[i - 1].sp.name }}</b>
               <small class="muted"
                 >Lv{{ members[i - 1].mon.level }}{{ members[i - 1].mon.rank ? ` R${members[i - 1].mon.rank}` : ''
-                }}<span v-if="members[i - 1].potential" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
+                }}<span v-if="members[i - 1].rankUp" class="up" title="Weighed at rank V and Lv100: rank it up first"> ⇡R5</span
+                ><span v-else-if="members[i - 1].potential" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
               >
               <small v-if="members[i - 1].grade[bay.theme]" :style="{ color: gradeColor(letter(members[i - 1].grade[bay.theme])) }"
                 >{{ letter(members[i - 1].grade[bay.theme]) }} {{ Math.round(members[i - 1].grade[bay.theme]) }}</small
