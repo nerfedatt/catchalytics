@@ -30,13 +30,20 @@ const shown = computed(() => {
   const q = fold(query.value.trim());
   return q ? props.options.filter((o) => fold(o.label).includes(q) || fold(o.group ?? '').includes(q)) : props.options;
 });
+/** Sideways shift (px) that keeps the open menu on screen, e.g. from a picker in a right-hand card on a phone. */
+const shift = ref(0);
+const menu = ref<HTMLElement | null>(null);
 watch(open, async (o) => {
+  shift.value = 0;
   if (!o) return;
   query.value = '';
-  if (props.searchable) {
-    await nextTick();
-    search.value?.focus();
+  await nextTick();
+  const r = menu.value?.getBoundingClientRect();
+  if (r) {
+    const room = document.documentElement.clientWidth - 8;
+    shift.value = r.right > room ? Math.max(room - r.right, 8 - r.left) : 0;
   }
+  if (props.searchable) search.value?.focus();
 });
 const onSearchKey = (e: KeyboardEvent) => {
   if (e.key === 'Enter' && shown.value.length) pick(shown.value[0]);
@@ -78,7 +85,14 @@ onUnmounted(() => {
       </span>
       <i class="chev" />
     </button>
-    <div v-if="open" class="menu" :class="align ?? 'left'" role="listbox">
+    <div
+      v-if="open"
+      ref="menu"
+      class="menu"
+      :class="align ?? 'left'"
+      :style="shift ? { transform: `translateX(${shift}px)` } : undefined"
+      role="listbox"
+    >
       <div v-if="withDir" class="dirs">
         <button type="button" :class="{ on: desc }" @click="desc = true">↓ Descending</button>
         <button type="button" :class="{ on: !desc }" @click="desc = false">↑ Ascending</button>
@@ -205,6 +219,7 @@ onUnmounted(() => {
   top: calc(100% + 8px);
   z-index: 45;
   min-width: max(100%, 220px);
+  max-width: calc(100vw - 16px);
   padding: 8px;
   background: var(--panel);
   border: 2px solid var(--line);
