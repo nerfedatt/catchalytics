@@ -13,6 +13,8 @@ export interface Fighter {
   hp: number;
   /** A boss (raid boss): boss status rules apply to it. */
   boss?: boolean;
+  /** Weather damage multipliers on its moves by type (`WEATHER.TYPES[w].damage`), when the fight has weather. */
+  wx?: Record<string, number>;
 }
 
 /** Battle effectiveness: the game clamps the type multiplier (CONFIG.TYPE_EFF_MIN/MAX). */
@@ -91,7 +93,7 @@ export function hitDamage(
   if (!m || m.power <= 0) return 0;
   const e = battleEff(data, m.type, d.sp.types);
   if (e === 0) return 0;
-  const stab = a.sp.types.includes(m.type) ? 1.5 : 1;
+  const stab = (a.sp.types.includes(m.type) ? 1.5 : 1) * (a.wx?.[m.type] ?? 1);
   const gap = data.rules.battle.levelGap ** (a.level - d.level);
   return Math.max(1, Math.floor(damageCore(data, a, d, key, cuts) * stab * e * gap * roll));
 }

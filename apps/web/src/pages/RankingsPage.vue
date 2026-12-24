@@ -381,7 +381,8 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         >
       </div>
       <p v-else-if="matchup?.group === 'bloc'" class="note muted">
-        The boss attacks with its real moves:
+        Graded on the real timed fight: the damage it deals alone against the boss's stats and strike-backs, averaged over the five daily
+        tastes. The boss attacks with its real moves:
         <span v-for="k in matchup.foeMoves" :key="k">
           <TypeChip v-if="data?.moves[k]" :type="data.moves[k].type" /> {{ data?.moves[k]?.name ?? k }}
         </span>

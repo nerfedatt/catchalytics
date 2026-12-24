@@ -47,10 +47,10 @@ export interface RankRow {
 
 /**
  * Grade medians by matchup id, for one game build and scoring model: kept across visits, since each costs ~200 ms to
- * work out. Bump SCORING when a matchup's scores change (2: legend and Mega raid bosses scored on the real fight).
+ * work out. Bump SCORING when a matchup's scores change (2: legend and Mega raid bosses scored on the real fight; 3: Pokéblock bosses too, and chapter Mega raid weather).
  */
 const MEDIANS_KEY = 'pctk.gradeMedians';
-const SCORING = 2;
+const SCORING = 3;
 const medianTag = (data: GameData) => `${data.build}|${SCORING}`;
 let medians: { build: string; m: Record<string, number> } = (() => {
   try {
