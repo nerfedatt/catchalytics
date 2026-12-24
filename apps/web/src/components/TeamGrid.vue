@@ -14,7 +14,8 @@ export interface TeamChip {
 
 /**
  * A team as cards, at least a sixth of the row each: sprite, name, rank, level, an optional line and reason chips. A
- * Pokémon out of the PC (Day Care, Underground) gets the game's icon for where it is; `potential` marks one weighed at Lv100.
+ * Pokémon out of the PC (Day Care, Underground) gets the game's icon for where it is; `potential` marks one weighed at Lv100, `rankUp` one weighed at rank V.
+ * The `below` slot (per card, with its `index`) holds controls that don't open the card.
  */
 defineProps<{
   members: {
@@ -27,6 +28,7 @@ defineProps<{
     dim?: boolean;
     chips?: TeamChip[];
     potential?: boolean;
+    rankUp?: boolean;
   }[];
   /** Cards open the Pokémon's detail (emits `open` with its save uid). */
   clickable?: boolean;
@@ -39,7 +41,7 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
 <template>
   <div class="tgrid">
     <div
-      v-for="m in members"
+      v-for="(m, i) in members"
       :key="m.mon.uid"
       class="tmon"
       :class="{ dim: m.dim, click: clickable, busy: placeOf(m.mon.uid) !== 'pc' }"
@@ -56,17 +58,22 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
       <img :src="spriteUrl(m.mon.id, !!m.mon.shiny)" :alt="m.sp.name" loading="lazy" />
       <b><span v-if="m.mon.shiny" class="gold">✦</span> {{ m.sp.name }}</b>
       <small class="muted"
-        >Lv. {{ m.mon.level
-        }}<span v-if="m.potential && m.mon.level < 100" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
+        >Lv. {{ m.mon.level }}<span v-if="m.rankUp" class="up" title="Weighed at rank V and Lv100: rank it up first"> ⇡R5</span
+        ><span v-else-if="m.potential && m.mon.level < 100" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
       >
       <small v-if="m.line" class="line">{{ m.line }}</small>
       <span v-if="m.chips?.length" class="chips">
         <span v-for="c in m.chips" :key="c.label" class="chip" :class="c.tone" :title="c.tip">{{ c.label }}</span>
       </span>
+      <div v-if="$slots.below" class="below" @click.stop @keydown.stop><slot name="below" :index="i" /></div>
     </div>
   </div>
 </template>
 <style scoped>
+.below {
+  align-self: stretch;
+  margin-top: 4px;
+}
 .tgrid {
   display: grid;
   /* Six columns on wide screens (gap 8px ×5), fewer when a sixth gets narrower than 140px. */
