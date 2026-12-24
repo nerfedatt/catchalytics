@@ -70,9 +70,21 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
   </div>
 </template>
 <style scoped>
+/* The swap picker: as wide as the card, its label cut short; the card's own sprite stands in for its icon. */
 .below {
   align-self: stretch;
+  min-width: 0;
   margin-top: 4px;
+}
+.below :deep(.psel) {
+  display: block;
+  width: 100%;
+}
+.below :deep(.trigger) {
+  padding: 0 8px;
+}
+.below :deep(.trigger > .ico) {
+  display: none;
 }
 .tgrid {
   display: grid;
@@ -82,6 +94,7 @@ const placeOf = (uid: string) => places.value.get(uid) ?? 'pc';
 }
 .tmon {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
