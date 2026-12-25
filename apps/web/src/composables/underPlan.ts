@@ -2,6 +2,7 @@ import { computed, shallowRef, watch, type Ref } from 'vue';
 import {
   allMons,
   assignToGroups,
+  refineUnderPlan,
   speciesOf,
   matchups,
   scoreIn,
@@ -10,6 +11,7 @@ import {
   UNDER_PER_DAY,
   type GameData,
   type MonPlace,
+  type PlanEstimator,
   type RawSave,
   type SaveMon,
   type Species,
@@ -17,6 +19,7 @@ import {
 } from '@pokecatch/core';
 import { speciesById } from './gameData.ts';
 import { prepareScales, scaleFor, useShinyBonus, useUndergroundOptions } from './rankings.ts';
+import { runJobs } from './pool.ts';
 import { gameDay } from './save.ts';
 import { suggestionPool, usePoolOptions, weighedCtx } from './sim.ts';
 
@@ -99,6 +102,24 @@ function assignTeams(d: GameData, available: UnderMon[], bays: Bay[]): { teams: 
   const teams = picks.map((ps, g) => ps.filter((c) => weight[c][g] >= 0));
   const total = teams.reduce((t, ps, g) => t + ps.reduce((u, c) => u + weight[c][g], 0), 0);
   return { teams: teams.map((ps) => ps.map((c) => cands[c].mon.uid)), total };
+}
+
+/** Simulated runs per team while searching: a quick look from one start floor, then a steadier one from each. */
+const QUICK_RUNS = 24;
+const STEADY_RUNS = 90;
+
+/** Start floors worth comparing: from 75 up, unlocked by your best floor (else your highest one). */
+export function startFloorsFor(d: GameData | null, bestFloor: number): number[] {
+  const all = d?.rules.underground.startFloors ?? [75, 100, 150];
+  const open = all.filter((s) => s >= 75 && (!bestFloor || s <= bestFloor));
+  return open.length ? open : [Math.max(1, ...all.filter((s) => s <= bestFloor))];
+}
+
+/** An optimized plan: a team (uids) per bay, by bay index, and its simulated gem value next to the grades' plan. */
+export interface OptimizedPlan {
+  teams: Map<number, string[]>;
+  value: number;
+  before: number;
 }
 
 export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave | null>) {
@@ -227,5 +248,67 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
   /** Supreme geodes only drop once Mega Evolution is open (a Mega Stone record in the save). */
   const mega = computed(() => !!(save.value as { mega?: unknown } | null)?.mega);
 
-  return { bays, available, left, themes, isToday, best, mega };
+  /**
+   * The best teams by simulated gem value, starting from the grades' picks (`refineUnderPlan`): for every free bay at
+   * once, or for the bay `only` with the Pokémon in `taken` (the other bays' teams) left where they are. Resolves to
+   * null when `cancelled` says the answer isn't needed any more.
+   */
+  async function optimize(cancelled: () => boolean, only?: number, taken?: Set<string>): Promise<OptimizedPlan | null> {
+    const d = data.value;
+    if (!d) return null;
+    const mons = available.value.filter((m) => !taken?.has(m.mon.uid));
+    const free = bays.value.filter((b) => !b.running && (only == null || b.index === only));
+    const cands = new Map(mons.map((m) => [m.mon.uid, { sp: m.sp, ctx: m.ctx, key: m.mon.uid }]));
+    const planBays = free.map((b) => {
+      const chosen = only != null || b.recommended.length > 0;
+      // A bay left out by the grades still gets a team, so the search can prefer it.
+      const uids = only == null && chosen ? b.recommended : assignTeams(d, mons, [b]).teams[0];
+      const pool = mons
+        .filter((m) => (m.grade[b.theme] ?? 0) > 0)
+        .sort((x, y) => y.grade[b.theme] - x.grade[b.theme])
+        .map((m) => cands.get(m.mon.uid)!);
+      return { theme: b.theme, chosen: chosen && uids.length > 0, team: uids.map((u) => cands.get(u)!), pool };
+    });
+    if (!planBays.some((b) => b.chosen)) return null;
+
+    const starts = startFloorsFor(d, best.value);
+    const quickStart = starts.filter((s) => s <= 100).pop() ?? starts[0];
+    const dexMax = opts.value.dexMax,
+      hasMega = mega.value;
+    const stopped = new Error('cancelled');
+    const est: PlanEstimator = async (jobs) => {
+      if (cancelled()) throw stopped;
+      const parts = jobs.flatMap((j) => (j.steady ? starts : [quickStart]).map((start) => ({ j, start })));
+      const res = await runJobs(
+        d,
+        parts.map(({ j, start }) => ({
+          kind: 'underRun' as const,
+          team: j.team.map((c) => ({ id: c.sp.id, ctx: c.ctx, key: c.key })),
+          theme: j.theme,
+          start,
+          dexMax,
+          mega: hasMega,
+          runs: j.steady ? STEADY_RUNS : QUICK_RUNS,
+          seed: j.steady ? 1 : 2,
+        })),
+      );
+      if (cancelled()) throw stopped;
+      const value = new Map(jobs.map((j) => [j, 0]));
+      parts.forEach(({ j }, i) => value.set(j, Math.max(value.get(j)!, res[i].gems)));
+      return jobs.map((j) => value.get(j)!);
+    };
+    try {
+      const plan = await refineUnderPlan(d, planBays, est);
+      return {
+        teams: new Map(free.map((b, i) => [b.index, (plan.teams[i] ?? []).map((c) => c.key)])),
+        value: plan.value,
+        before: plan.before,
+      };
+    } catch (e) {
+      if (e === stopped) return null;
+      throw e;
+    }
+  }
+
+  return { bays, available, left, themes, isToday, best, mega, optimize };
 }

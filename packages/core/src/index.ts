@@ -8,6 +8,7 @@ export * from './save.ts';
 export * from './battle.ts';
 export * from './status.ts';
 export * from './underground.ts';
+export * from './underplan.ts';
 export * from './bloc.ts';
 export * from './candy.ts';
 export * from './raid.ts';

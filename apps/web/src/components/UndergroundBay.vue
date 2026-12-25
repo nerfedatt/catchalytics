@@ -14,7 +14,7 @@ import {
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
 import { runJobs } from '../composables/pool.ts';
-import type { Bay, UnderMon } from '../composables/underPlan.ts';
+import { startFloorsFor, type Bay, type UnderMon } from '../composables/underPlan.ts';
 import type { HelperJobResult } from '../workers/jobs.ts';
 import type { WireCandidate } from '../workers/simTypes.ts';
 import { badgeBg, gradeColor, roman, type PixelOption } from '../ui.ts';
@@ -30,9 +30,13 @@ const props = defineProps<{
   bestFloor: number;
   /** Mega Evolution open: Supreme geodes can drop. */
   mega: boolean;
+  /** The team is the last one Optimize worked out. */
+  optimized: boolean;
+  /** Optimize is running (for this bay or all of them). */
+  optimizing: boolean;
 }>();
 const team = defineModel<string[]>({ required: true });
-const emit = defineEmits<{ open: [mon: SaveMon] }>();
+const emit = defineEmits<{ open: [mon: SaveMon]; optimize: [] }>();
 const { data } = useGameData();
 
 const theme = computed(() => (data.value ? themeOf(data.value, props.bay.theme) : null));
@@ -47,20 +51,28 @@ const options = computed<PixelOption<string>[]>(() =>
       const g = m.grade[props.bay.theme] ?? 0;
       return {
         value: m.mon.uid,
-        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.rankUp ? ' ⇡R5' : m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}${props.elsewhere.has(m.mon.uid) ? ' · other bay' : ''}`,
+        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.rankUp ? ' ⇡R5' : m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}`,
         img: spriteUrl(m.mon.id, !!m.mon.shiny),
       };
     }),
 );
 const PLACE: Partial<Record<UnderMon['where'], string>> = { daycare: ' · Day Care', underground: ' · Underground' };
-/** Slot `i`'s choices: what the other slots rule out (a 2nd Mega, a 2nd Arceus or Kyurem…) is greyed out. */
+/** Slot `i`'s choices: Pokémon already picked, here or in another bay, and what the team rules bar (a 2nd Mega…) are greyed out. */
 const optionsFor = (i: number): PixelOption<string>[] => {
   const d = data.value;
   const others = members.value.filter((_, j) => j !== i);
-  if (!d || !others.length) return options.value;
+  if (!d) return options.value;
+  const here = new Set(others.map((m) => m.mon.uid));
   return options.value.map((o) => {
     const m = byUid.value.get(o.value);
-    return m && !teamFits(d, others, m.sp) ? { ...o, label: `${o.label} · team rule`, disabled: true } : o;
+    const why = props.elsewhere.has(o.value)
+      ? 'other bay'
+      : here.has(o.value)
+        ? 'in this team'
+        : m && !teamFits(d, others, m.sp)
+          ? 'team rule'
+          : '';
+    return why ? { ...o, label: `${o.label} · ${why}`, disabled: true } : o;
   });
 };
 const setSlot = (i: number, uid: string) => {
@@ -68,9 +80,7 @@ const setSlot = (i: number, uid: string) => {
   next[i] = uid;
   team.value = next.filter(Boolean);
 };
-const optimize = () => (team.value = [...props.bay.recommended]);
-const usePreset = () => (team.value = props.bay.preset.filter((u) => byUid.value.has(u)));
-const isRecommended = computed(() => team.value.join() === props.bay.recommended.join());
+const usePreset = () => (team.value = props.bay.preset.filter((u) => byUid.value.has(u) && !props.elsewhere.has(u)));
 
 // Guard check on every change (after a short pause), run estimate on demand. Both run on the helper threads.
 const hint = shallowRef<HelperJobResult['underHint'] | null>(null);
@@ -109,11 +119,7 @@ onUnmounted(() => {
 });
 
 /** Start floors to compare: the usual ones you've unlocked (the game only offers starts up to your best floor). */
-const starts = computed(() => {
-  const all = data.value?.rules.underground.startFloors ?? [75, 100, 150];
-  const open = all.filter((s) => s >= 75 && (!props.bestFloor || s <= props.bestFloor));
-  return open.length ? open : [Math.max(1, ...all.filter((s) => s <= props.bestFloor))];
-});
+const starts = computed(() => startFloorsFor(data.value, props.bestFloor));
 function simulateRuns() {
   const d = data.value,
     th = theme.value;
@@ -212,10 +218,21 @@ const bagGems = computed(() => {
       <span class="types muted">{{ theme?.types.join(' · ') }}</span>
       <span class="grow" />
       <template v-if="!bay.running">
-        <button v-if="bay.preset.length" class="btn small" title="Your preset team for this bay in the game" @click="usePreset">
+        <button
+          v-if="bay.preset.length"
+          class="btn small"
+          title="Your preset team for this bay in the game, without Pokémon picked in another bay"
+          @click="usePreset"
+        >
           Preset
         </button>
-        <button class="btn small" :class="{ primary: !isRecommended }" :disabled="!bay.recommended.length" @click="optimize">
+        <button
+          class="btn small"
+          :class="{ primary: !optimized }"
+          :disabled="optimizing || !available.length"
+          title="The best team for this bay by simulated runs, without the Pokémon picked in the other bays"
+          @click="emit('optimize')"
+        >
           ⚡ Optimize
         </button>
       </template>
