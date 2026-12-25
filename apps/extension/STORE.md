@@ -18,7 +18,7 @@ Copy these fields into the [Chrome Web Store Developer Dashboard](https://chrome
 >
 > What it does:
 > • Copies your Poke'Catch save to the dashboard in the same browser, so you never export it by hand.
-> • Reads today's event info shown on the game's home screen: the Candy Factory type, the Pokéblock boss and its taste, and your Shiny Raid boss once it is revealed.
+> • Reads today's event info shown on the game's home screen: the Candy Factory type, the Pokéblock boss and its taste, and your Shiny Raid boss once it is revealed. On the Battle Tower screen, it reads the week's climb types.
 > • Shows today's to-do list in the toolbar popup: Candy Factory, Pokéblock, Shiny Raid and Underground expeditions, with your progress. Click a line to open the matching team planner.
 >
 > What it never does:
@@ -49,8 +49,8 @@ Use a save with no personal name visible, or crop the trainer name out of the to
 
 **Permission justifications:**
 
-- `storage`: keeps the latest copy of the player's save and today's event info (Candy Factory type, Pokéblock boss, revealed raid boss) so the popup and the dashboard can show them when the game tab is closed.
-- Host access to `pokecatch-online.app`: a content script reads the game's save from the site's localStorage and today's event info from the home screen. It only reads; it never writes, clicks or sends requests.
+- `storage`: keeps the latest copy of the player's save and today's event info (Candy Factory type, Pokéblock boss, revealed raid boss, the week's Battle Tower types) so the popup and the dashboard can show them when the game tab is closed.
+- Host access to `pokecatch-online.app`: a content script reads the game's save from the site's localStorage and event info from the home screen and the Battle Tower screen. It only reads; it never writes, clicks or sends requests.
 - Content script on `nerfedatt.github.io/catchalytics`: answers the dashboard's request for the save, from the same page only. (The `localhost` entries are for development; remove them from the store build if the review asks.)
 
 **Remote code:** No. All code ships in the package.

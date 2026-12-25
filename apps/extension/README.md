@@ -10,7 +10,7 @@ A Manifest V3 extension for Chrome and Edge that hands your Poke'Catch save to t
 
 ## How it works
 
-- `game.js` runs on the game's page in the extension's isolated world. It reads one localStorage key, `gachamon-save-v1`, when the page loads and whenever you leave the tab, and copies it into the extension's own storage. It also reads what the home screen shows for today: the Candy Factory type, the Pokéblock boss and taste, and your Shiny Raid boss once revealed (never the hidden draw lane).
+- `game.js` runs on the game's page in the extension's isolated world. It reads one localStorage key, `gachamon-save-v1`, when the page loads and whenever you leave the tab, and copies it into the extension's own storage. It also reads what the home screen shows for today: the Candy Factory type, the Pokéblock boss and taste, and your Shiny Raid boss once revealed (never the hidden draw lane). On the Battle Tower screen, it reads the week's climb: the types of each ten floors.
 - `dashboard.js` runs on the dashboard (GitHub Pages, and `localhost:5173`/`4173` for development). It answers the page's `window.postMessage` requests, from the same origin only.
 - `background.js` asks open game tabs for a fresh copy before the dashboard gets it.
 - The popup (`popup/`) lists today's events with your progress (Underground expeditions out of 10) and opens the matching team planner on the dashboard.
