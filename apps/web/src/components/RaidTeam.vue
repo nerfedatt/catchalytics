@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { matchups, scoreIn, letter, RAID_KO_MARGIN } from '@pokecatch/core';
+import { fittingTop, matchups, scoreIn, letter, RAID_KO_MARGIN } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { scaleFor, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
@@ -35,10 +35,15 @@ const ranked = computed(() => {
     })
     .sort((a, b) => b.grade - a.grade);
 });
+/** Your best `MINE` that keep the team rules (one Mega, one per single-form family, no TEAM_APART pair). */
 const top = computed(() =>
-  ranked.value
-    .slice(0, data.value?.rules.raid?.MINE ?? 2)
-    .map((x) => ({ mon: x.mon, sp: x.sp, line: `${letter(x.grade)} ${Math.round(x.grade)}`, potential: x.potential, rankUp: x.rankUp })),
+  (data.value ? fittingTop(data.value, ranked.value, data.value.rules.raid?.MINE ?? 2).team : []).map((x) => ({
+    mon: x.mon,
+    sp: x.sp,
+    line: `${letter(x.grade)} ${Math.round(x.grade)}`,
+    potential: x.potential,
+    rankUp: x.rankUp,
+  })),
 );
 const moveName = (k: string | null) => (k ? (data.value?.moves[k]?.name ?? k) : '–');
 const rounds = (n: number) => (n >= 1000 ? '∞' : n.toFixed(1));
