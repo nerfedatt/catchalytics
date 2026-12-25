@@ -198,6 +198,7 @@ export const bestStart = (runs: RunEstimate[]): RunEstimate | undefined =>
 
 /**
  * Monte Carlo of whole runs from `start` (our own random foes, camps, ranks and fights with statuses).
+ * `seed` gives another set of draws, so an estimate can be checked on runs it wasn't picked from.
  * Camps: one before every guard plus a 17% chance per floor (CONFIG.UNDERGROUND.CAMP), each a full heal.
  */
 export function estimateRun(
@@ -209,11 +210,12 @@ export function estimateRun(
   runs = 120,
   maxFloor = 400,
   mega = true,
+  seed = 0,
 ): RunEstimate {
   const byId = new Map(d.species.map((s) => [s.id, s]));
   const wild = wildPool(theme, dexMax).map((id) => byId.get(id)!);
   const guards = theme.guards.map((id) => byId.get(id)!);
-  const rand = mulberry32(start * 7919 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
+  const rand = mulberry32(seed * 15485863 + start * 7919 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
   const camp = 0.17,
     extra = ug(d).extraFights ?? { from: 250, to: 400, max: 2 };
   const ends: number[] = [];
