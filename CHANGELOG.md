@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- **Raid team:** the suggested pair (and the raid planner's best pair) now keeps the team rules: one Mega, one per single-form family, no Kyurem fusion with its dragon. It could suggest two Megas.
+
 ## [0.6.25] - 2026-12-24
 
 **Game:** v0.6.313, build `app.d2ae51c7ab`
