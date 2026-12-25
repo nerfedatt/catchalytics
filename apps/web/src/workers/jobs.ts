@@ -56,7 +56,7 @@ export type HelperJob =
   /** Underground guard check of a team in a theme. */
   | { kind: 'underHint'; team: WireCandidate[]; theme: string }
   /** Underground run estimate of a team in a theme from a start floor. */
-  | { kind: 'underRun'; team: WireCandidate[]; theme: string; start: number; dexMax: number; mega: boolean };
+  | { kind: 'underRun'; team: WireCandidate[]; theme: string; start: number; dexMax: number; mega: boolean; runs?: number; seed?: number };
 
 export interface HelperJobResult {
   candyStretch: number[];
@@ -129,7 +129,10 @@ export function jobRunner(d: GameData) {
       const th = themeOf(d, j.theme);
       if (!th) throw new Error(`No theme ${j.theme}`);
       const team = j.team.filter((c) => byId.has(c.id)).map(fighterOf);
-      out = j.kind === 'underHint' ? startFloorHint(d, team, th) : estimateRun(d, team, th, j.start, j.dexMax, 120, 400, j.mega);
+      out =
+        j.kind === 'underHint'
+          ? startFloorHint(d, team, th)
+          : estimateRun(d, team, th, j.start, j.dexMax, j.runs ?? 120, 400, j.mega, j.seed);
     } else out = meta(j);
     return out as HelperJobResult[K];
   };

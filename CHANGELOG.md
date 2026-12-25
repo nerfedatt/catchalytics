@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **Underground team: Optimize** now simulates whole runs instead of only adding up grades. It starts from the grades' teams, tries swaps within and between bays, and keeps the plan with the most total gem value. **Optimize all** plans every free bay at once; a bay's own Optimize leaves the other bays' teams alone.
+
+### Fixed
+
+- **Underground team:** a Pokémon picked in one bay can no longer be picked in another. It's greyed out in the other bays' lists, and skipped when loading a preset.
+
 ## [0.6.26] - 2026-12-25
 
 **Game:** v0.6.313, build `app.d2ae51c7ab`
