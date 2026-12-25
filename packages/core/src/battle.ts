@@ -209,6 +209,8 @@ const cutsOf = (data: GameData, att: StatusState, def: StatusState): StatusCuts 
  * fight ends without a KO and the run goes on. Mutates the members' HP and statuses.
  * `survived`: the team still stands (the run goes on); `won`: the foe was KO'd or out-lasted. `actions`: moves taken by
  * both sides (the adventure spends one step on each).
+ * `opts.slots`: only the first so many standing members of `team` are on the team, the next one joining when one faints
+ * (Battle Tower). `opts.tn`: matchup values worked out elsewhere, to share them between fights.
  */
 export function simFight(
   data: GameData,
@@ -216,6 +218,7 @@ export function simFight(
   foe: Fighter,
   foeMult: number,
   rand: () => number,
+  opts: { slots?: number; tn?: (f: Fighter) => number } = {},
 ): { won: boolean; survived: boolean; foeLeft: number; actions: number } {
   const r = statusRules(data);
   for (const m of team) {
@@ -228,11 +231,23 @@ export function simFight(
   const landed = new Map<object, Record<string, number>>(); // resist counters per target, this battle
   const tnCache = new Map<Fighter, number>();
   const tnOf = (f: Fighter) => {
+    if (opts.tn) return opts.tn(f);
     let v = tnCache.get(f);
     if (v == null) tnCache.set(f, (v = duel(data, f, foe).tn));
     return v;
   };
-  const pick = () => team.filter((m) => m.hp > 0).sort((x, y) => tnOf(y.f) - tnOf(x.f))[0];
+  const { slots } = opts;
+  /** Who is on the team: everyone, or with `slots` the first ones standing. */
+  const line = () => {
+    if (!slots) return team;
+    const out: Member[] = [];
+    for (const m of team) if (m.hp > 0 && out.push(m) === slots) break;
+    return out;
+  };
+  const pick = () =>
+    line()
+      .filter((m) => m.hp > 0)
+      .sort((x, y) => tnOf(y.f) - tnOf(x.f))[0];
   let cur = pick();
   if (!cur) return { won: false, survived: false, foeLeft: 1, actions: 0 };
   const moveCache = new Map<string, string | null>();
@@ -410,7 +425,8 @@ export function simFight(
     if (calm > r.stallRounds || round > r.maxRounds) {
       // Stall (`STALL_ROUNDS`): the side with more HP left (share, fainted members at 0 since v0.6.292) wins; otherwise the
       // trainer leaves. The run goes on either way.
-      const share = team.reduce((x, m) => x + Math.max(0, m.hp), 0) / team.reduce((x, m) => x + m.f.hp, 0);
+      const on = line();
+      const share = on.reduce((x, m) => x + Math.max(0, m.hp), 0) / on.reduce((x, m) => x + m.f.hp, 0);
       return { won: share > foeHp / foe.hp, survived: true, foeLeft: foeHp / foe.hp, actions };
     }
   }

@@ -121,6 +121,7 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
     key: 'tower',
     label: 'Battle Tower',
     icon: '🗼',
+    path: '/tower',
     done: best > 0 && best >= (S.tower?.top ?? 0),
     progress: best ? `Floor ${best}${S.tower?.top ? ` / best ${S.tower.top}` : ''}` : 'Not climbed yet',
   });
