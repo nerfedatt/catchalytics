@@ -1,35 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import {
-  allSpecies,
-  bestTaste,
-  gemTierOf,
-  SUPREME,
-  candiesFor,
-  letter,
-  matchups,
-  scoreIn,
-  xpBetween,
-  type Matchup,
-  type SaveMon,
-  type Species,
-  type StatKey,
-  type TastePair,
-  type StatContext,
-} from '@pokecatch/core';
+import { allSpecies, letter, type Species } from '@pokecatch/core';
 import FlavorText from '../components/FlavorText.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qList, useQueryState } from '../composables/queryState.ts';
-import { scaleFor, useShinyBonus } from '../composables/rankings.ts';
+import { useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
-import { FLAVORS, gradeColor, roman } from '../ui.ts';
+import { monLabel, useUpgrades, type Evolution, type TasteUp } from '../composables/upgrades.ts';
+import { gradeColor, roman } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 const { all } = useCandidates(data, 1);
+const { gems, gemCount, gemRarity, tierName, itemName, overall, gradeOf, bestCopies, rankUpOf, levelCost, tasteUpOf, evolutionsOf } =
+  useUpgrades(data, all);
 
 // ---------------------------------------------------------------- Bags
 const bag = ref<'' | 'gems' | 'items' | 'mega'>('');
@@ -45,14 +32,9 @@ useQueryState({
   open: qList(openSecs),
 });
 
-const gems = computed(() => save.value?.under?.gems ?? {});
-const gemCount = (type: string, tier: number) => gems.value[`${type}:${tier}`] ?? 0;
 const typeKeys = computed(() => Object.keys(data.value?.types ?? {}));
 /** Gem tiers: common … legendary, then Supreme (4). */
 const TIERS = [0, 1, 2, 3, 4];
-/** Gem tiers 0–3 match the rarities; gem tier 4 is the Supreme gem (rarity 5). */
-const gemRarity = (t: number) => data.value?.tiers[t === 4 ? SUPREME : t];
-const tierName = (t: number) => gemRarity(t)?.label ?? String(t);
 const tierColor = (t: number) => gemRarity(t)?.color ?? '#888';
 const gemTotal = computed(() => Object.values(gems.value).reduce((a, b) => a + b, 0));
 const tierTotal = (t: number) => typeKeys.value.reduce((a, k) => a + gemCount(k, t), 0);
@@ -80,7 +62,6 @@ const items = computed(() => {
   }).filter((g) => g.list.length);
 });
 const hideImg = (e: Event) => ((e.target as HTMLImageElement).style.visibility = 'hidden');
-const itemName = (k: string) => data.value?.itemNames?.[k] ?? k.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 /** Mega Stones: normal (`g`) and shiny (`s`) stones, each ready or in use, with the species they're for (the game's MEGA_GEMS). */
 const megaStones = computed(() => {
@@ -100,27 +81,6 @@ const megaStones = computed(() => {
 const megaTotal = computed(() => megaStones.value.reduce((a, m) => a + m.ready + m.used, 0));
 
 // ---------------------------------------------------------------- Suggestions
-const overall = computed<Matchup | null>(() => (data.value ? matchups(data.value)[0] : null));
-const gradeOf = (sp: Species, ctx: StatContext) => {
-  const d = data.value!,
-    mu = overall.value!;
-  return scaleFor(d, mu)(scoreIn(d, sp, mu, ctx).score);
-};
-/** Gem tier a species uses: its rarity tier (mythicals count as legendary, Supreme Megas use Supreme gems). */
-const gemTier = (sp: Species) => gemTierOf(sp);
-const bigCandies = (from: number, rank: number) => (data.value ? candiesFor(data.value, xpBetween(data.value, from, 100, rank)) : 0);
-
-/** Best copy per species and shininess (highest rank, then level). */
-const bestCopies = computed(() => {
-  const m = new Map<string, OwnedMon>();
-  for (const x of all.value) {
-    const k = `${x.sp.id}${x.mon.shiny ? 's' : ''}`;
-    const o = m.get(k);
-    if (!o || (x.mon.rank ?? 0) > (o.mon.rank ?? 0) || ((x.mon.rank ?? 0) === (o.mon.rank ?? 0) && x.mon.level > o.mon.level)) m.set(k, x);
-  }
-  return [...m.values()];
-});
-
 interface Row {
   x: OwnedMon;
   now: number;
@@ -129,32 +89,13 @@ interface Row {
   note?: string;
 }
 
-/** Rank-ups you can pay now: Lv100, below the max rank, with rank+1 gems of its tier in either of its types. */
+/** Rank-ups you can pay now. */
 const rankUps = computed<Row[]>(() => {
-  const d = data.value;
-  if (!d || !overall.value) return [];
-  const max = d.rules.rankMax;
+  if (!data.value || !overall.value) return [];
   return bestCopies.value
-    .filter((x) => x.mon.level >= 100 && (x.mon.rank ?? 0) < max)
-    .map((x) => {
-      const r = x.mon.rank ?? 0,
-        need = r + 1,
-        tier = gemTier(x.sp);
-      const have = x.sp.types.reduce((a, t) => a + gemCount(t, tier), 0);
-      return { x, r, need, tier, have };
-    })
-    .filter((y) => y.have >= y.need)
-    .map(({ x, r, need, tier, have }) => {
-      const now = gradeOf(x.sp, x.wire.ctx);
-      const after = gradeOf(x.sp, { ...x.wire.ctx, rank: r + 1, level: 100 });
-      return {
-        x,
-        now,
-        after,
-        cost: `${need} ${tierName(tier).toLowerCase()} ${x.sp.types.join('/')} gem${need > 1 ? 's' : ''} (have ${have})`,
-        note: `Back to Lv5: ≈${Math.round(bigCandies(5, r + 1))} Big Candies to Lv100 again`,
-      };
-    })
+    .map(rankUpOf)
+    .filter((r) => !!r && r.have >= r.need)
+    .map((r) => ({ x: r!.x, now: gradeOf(r!.x.sp, r!.x.wire.ctx), after: gradeOf(r!.x.sp, r!.ctx), cost: r!.cost, note: r!.note }))
     .sort((a, b) => b.after - a.after)
     .slice(0, 20);
 });
@@ -167,123 +108,35 @@ const levelUps = computed<Row[]>(() => {
     .map((x) => ({ x, after: gradeOf(x.sp, { ...x.wire.ctx, level: 100 }) }))
     .sort((a, b) => b.after - a.after)
     .slice(0, 20)
-    .map(({ x, after }) => ({
-      x,
-      now: gradeOf(x.sp, x.wire.ctx),
-      after,
-      cost: `≈${Math.max(1, Math.round(bigCandies(x.mon.level, x.mon.rank ?? 0)))} Big Candies`,
-    }));
+    .map(({ x, after }) => ({ x, now: gradeOf(x.sp, x.wire.ctx), after, cost: levelCost(x) }));
 });
 
-// ---------------------------------------------------------------- Tastes
-const TASTE_MAX = 25;
-/**
- * A change that gains less than this many grade points (a near tie, as on the detail card) isn't worth it: a reroll
- * costs ≈4 rainbow blocks and wipes the fed ones, and switching the liked stat re-feeds up to 25 blocks.
- */
-const SWITCH_MIN = 2;
-interface TasteRow {
-  x: OwnedMon;
-  now: number;
-  after: number;
-  step: 'roll' | 'reroll' | 'feed';
-  /** Current liked stats (most fed first) and hated stat; no hate when not rolled yet. */
-  likes: StatKey[];
-  hate?: StatKey;
-  /** Target taste, shown only when it differs from the current pick. */
-  to: { like: StatKey; hate: StatKey };
-  changed: boolean;
-  blocks: number;
-  have: number;
-  rainbow: number;
-  /** Liked stats that feeding the target drains. */
-  drains: StatKey[];
-}
-
-/**
- * Taste boosts: your strongest copies (by grade without taste) whose taste isn't the best one yet, by `bestTaste`:
- * not rolled, the wrong hated or liked stat (only when changing it gains at least SWITCH_MIN points), or the liked
- * stat below level 25.
- */
-const tasteUps = computed<TasteRow[]>(() => {
-  const d = data.value,
-    mu = overall.value;
-  if (!d || !mu) return [];
-  const scale = scaleFor(d, mu);
-  const bagItems = save.value?.items ?? {};
-  const out: TasteRow[] = [];
-  const strongest = bestCopies.value
+/** Taste boosts: your strongest copies (by grade without taste) whose taste isn't the best one yet. */
+const tasteUps = computed<(TasteUp & { now: number })[]>(() => {
+  if (!data.value || !overall.value) return [];
+  return bestCopies.value
     .map((x) => ({ x, g0: gradeOf(x.sp, { ...x.wire.ctx, taste: undefined }) }))
     .sort((a, b) => b.g0 - a.g0)
-    .slice(0, 60);
-  for (const { x } of strongest) {
-    const t = x.mon.taste?.h ? x.mon.taste : undefined;
-    const plan = bestTaste(d, x.sp, mu, x.wire.ctx, scale, t?.h);
-    // Keep the current hate, then the current (most fed) liked stat, unless changing it gains SWITCH_MIN points.
-    const close = (p?: TastePair) => !!p && plan.grade - p.grade < SWITCH_MIN;
-    const keepHate = t && plan.pairs.find((p) => p.hate === t.h);
-    const likes = (Object.entries(t?.up ?? {}) as [StatKey, number | undefined][])
-      .filter(([, lv]) => lv)
-      .sort(([, a], [, b]) => b! - a!)
-      .map(([k]) => k);
-    const keepBoth = t && plan.pairs.find((p) => p.hate === t.h && p.like === likes[0]);
-    const target = close(keepBoth) ? keepBoth! : close(keepHate) ? keepHate! : plan;
-    const step = !t ? 'roll' : t.h !== target.hate ? 'reroll' : 'feed';
-    const blocks = Math.max(0, Math.ceil(TASTE_MAX - (t?.up?.[target.like] ?? 0) - 1e-6));
-    if (step === 'feed' && !blocks) continue;
-    out.push({
-      x,
-      now: gradeOf(x.sp, x.wire.ctx),
-      after: target.grade,
-      step,
-      likes,
-      hate: t?.h,
-      to: { like: target.like, hate: target.hate },
-      changed: step !== 'feed' || likes[0] !== target.like,
-      blocks,
-      have: bagItems[`taste-${FLAVORS[target.like].key}`] ?? 0,
-      rainbow: bagItems['mystery-candy'] ?? 0,
-      drains: step === 'feed' ? likes.filter((k) => k !== target.like) : [],
-    });
-  }
-  return out.sort((a, b) => b.after - a.after).slice(0, 30);
+    .slice(0, 60)
+    .map(({ x }) => tasteUpOf(x))
+    .filter((r) => !!r)
+    .map((r) => ({ ...r!, now: gradeOf(r!.x.sp, r!.x.wire.ctx) }))
+    .sort((a, b) => b.after - a.after)
+    .slice(0, 30);
 });
 
-/** Evolutions you can do now: unranked copies at the level, or with the item in your bag. Ranked Pokémon can't evolve. */
-const evolutions = computed(() => {
-  const d = data.value;
-  if (!d || !overall.value) return [];
-  const byId = new Map(d.species.map((s) => [s.id, s]));
-  const ownedIds = new Set(all.value.map((x) => x.sp.id));
-  const bagItems = save.value?.items ?? {};
-  const out: { x: OwnedMon; to: Species; how: string; ready: boolean; isNew: boolean; now: number; after: number }[] = [];
-  for (const x of bestCopies.value) {
-    if (x.mon.rank) continue;
-    for (const e of x.sp.evo ?? []) {
-      const to = byId.get(e.to);
-      if (!to) continue;
-      const lvOk = !e.level || x.mon.level >= e.level;
-      const itemOk = !e.item || (bagItems[e.item] ?? 0) > 0;
-      const ready = lvOk && itemOk;
-      const isNew = !ownedIds.has(to.id);
-      if (!ready && !isNew) continue;
-      const how = [
-        e.level ? `Lv${e.level}` : '',
-        e.item ? itemName(e.item) + (itemOk ? '' : ' (none in bag)') : '',
-        e.party ? `with ${byId.get(e.party)?.name} in the team` : '',
-        e.weather?.length ? `in ${e.weather.join('/')}` : '',
-        e.time ? `by ${e.time}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      out.push({ x, to, how, ready, isNew, now: gradeOf(x.sp, x.wire.ctx), after: gradeOf(to, x.wire.ctx) });
-    }
-  }
-  return out.sort((a, b) => Number(b.ready) - Number(a.ready) || Number(b.isNew) - Number(a.isNew) || b.after - a.after).slice(0, 30);
+/** Evolutions you can do now, or toward a species you don't own. */
+const evolutions = computed<(Evolution & { now: number; after: number })[]>(() => {
+  if (!data.value || !overall.value) return [];
+  return bestCopies.value
+    .flatMap(evolutionsOf)
+    .filter((e) => e.ready || e.isNew)
+    .map((e) => ({ ...e, now: gradeOf(e.x.sp, e.x.wire.ctx), after: gradeOf(e.to, e.x.wire.ctx) }))
+    .sort((a, b) => Number(b.ready) - Number(a.ready) || Number(b.isNew) - Number(a.isNew) || b.after - a.after)
+    .slice(0, 30);
 });
 
 const g = (v: number) => ({ text: `${letter(v)} ${Math.round(v)}`, color: gradeColor(letter(v)) });
-const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}` : ''}`;
 
 // ---------------------------------------------------------------- Detail card
 const bonus = useShinyBonus(data);
