@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.28] - 2026-12-25
+
+**Game:** v0.6.32, build `app.84d26a2ecc`
+
+### Added
+
+- **Battle Tower page:** the floor your box can reach this week (from 60 simulated runs), how many runs clear each ten floors, and what the foes look like there. Below, one list of rank-ups, level-ups, tastes, evolutions and Day Care returns, sorted by floors gained. All fights are simulated 1v1; the game makes some 2v2.
+- **Extension:** reads the week's climb types from the game's Battle Tower screen. Open it once a week; without it, the estimate treats every type pair as equally likely.
+
 ## [0.6.27] - 2026-12-25
 
 **Game:** v0.6.313, build `app.d2ae51c7ab`

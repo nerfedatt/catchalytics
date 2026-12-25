@@ -10,6 +10,7 @@ import PowerUpsPage from './pages/PowerUpsPage.vue';
 import RaidPage from './pages/RaidPage.vue';
 import RankingsPage from './pages/RankingsPage.vue';
 import ScorerRefPage from './pages/ScorerRefPage.vue';
+import TowerPage from './pages/TowerPage.vue';
 import UndergroundPage from './pages/UndergroundPage.vue';
 
 /** Each page's settings (its URL query) as you last left them, kept across restarts of the Home Screen app. */
@@ -36,6 +37,7 @@ export const router = createRouter({
     { path: '/pokeblock', name: 'pokeblock', component: PokeblockPage, meta: { title: 'Pokéblock Boss' } },
     { path: '/candy', name: 'candy', component: CandyPage, meta: { title: 'Candy Factory' } },
     { path: '/raid', name: 'raid', component: RaidPage, meta: { title: 'Shiny Raid' } },
+    { path: '/tower', name: 'tower', component: TowerPage, meta: { title: 'Battle Tower' } },
     { path: '/legends', name: 'legends', component: LegendPage, meta: { title: 'Legendary Bosses' } },
     { path: '/pokedex', name: 'pokedex', component: PokedexPage, meta: { title: 'Pokédex' } },
     {

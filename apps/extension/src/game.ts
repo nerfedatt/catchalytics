@@ -1,5 +1,5 @@
 // Content script on Poke'Catch's page (isolated world). Read-only: it reads one localStorage key and a few things the
-// game already shows on its home screen, and copies them into the extension's own storage. It never writes the page's
+// game already shows on its screens, and copies them into the extension's own storage. It never writes the page's
 // storage, never touches the login token (`sb-*-auth-token`), never runs code in the page, never clicks and never calls
 // the game's servers. Hidden things stay hidden: in the raid draw, only the boss the game has revealed is read, and for
 // expeditions only the floor and bag the Underground screen shows, never the run's result in the save.
@@ -26,6 +26,14 @@ interface Live {
    * the shield's HP left (%), the damage boost chip, and whether it says caught. `at`: when read.
    */
   wb?: { at: number; kind: string; until: number | null; pct: number | null; caught: boolean; boost: number | null };
+  /** The Battle Tower screen's climb: each stage's floors and types, and the week (its Monday, UTC) it was drawn in. */
+  tower?: { week: string; stages: TowerStage[] };
+}
+
+interface TowerStage {
+  from: number;
+  to: number;
+  types: string[];
 }
 
 interface UnderBay {
@@ -90,6 +98,27 @@ function readWorldBoss(): Live['wb'] | null {
   };
 }
 
+/** The Monday (00:00 UTC) that starts the Battle Tower's week, as YYYY-MM-DD. */
+function towerWeek(): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** "This week's climb" on the Battle Tower screen (`.tw-climb`): the floors and types it lists. */
+function readTower(): Live['tower'] | null {
+  const el = document.querySelector(CLIMB);
+  if (!el) return null;
+  const stages: TowerStage[] = [];
+  for (const li of el.querySelectorAll('.tw-st')) {
+    // "Floors 1-10" in any language: the first two numbers.
+    const [from, to] = (li.querySelector('.tw-st-h b')?.textContent?.match(/\d+/g) ?? []).map(Number);
+    const types = [...li.querySelectorAll<HTMLElement>('.tw-st-h .type[data-type]')].map((t) => t.dataset.type ?? '').filter(Boolean);
+    if (from > 0 && to >= from && types.length) stages.push({ from, to, types });
+  }
+  return stages.length ? { week: climbWeek.get(el) ?? towerWeek(), stages } : null;
+}
+
 /** Copies the current save into the extension's storage. Returns whether there was one. */
 async function copySave(): Promise<boolean> {
   const text = localStorage.getItem(SAVE_KEY);
@@ -104,7 +133,11 @@ async function copySave(): Promise<boolean> {
  */
 const drawnOn = new WeakMap<Element, string>();
 const TILES = '.rh-hb';
+/** The same for the Battle Tower's climb, by week. */
+const climbWeek = new WeakMap<Element, string>();
+const CLIMB = '.tw-climb';
 function stampTiles(): void {
+  for (const el of document.querySelectorAll(CLIMB)) if (!climbWeek.has(el)) climbWeek.set(el, towerWeek());
   const day = gameDay();
   for (const el of document.querySelectorAll(TILES)) if (!drawnOn.has(el)) drawnOn.set(el, day);
 }
@@ -114,7 +147,7 @@ function fresh<T extends Element>(el: T | null, day: string): T | null {
   return el && (!tile || (drawnOn.get(tile) ?? day) === day) ? el : null;
 }
 
-/** What the home screen shows right now. Fields are left out when their tile isn't on screen or is from an earlier day. */
+/** What the game's screens show right now. Fields are left out when their tile isn't on screen or is from an earlier day. */
 function readLive(): Live {
   const day = gameDay();
   stampTiles();
@@ -137,13 +170,15 @@ function readLive(): Live {
   if (bays) live.under = { at: 0, bays };
   const wb = readWorldBoss();
   if (wb) live.wb = wb;
+  const tower = readTower();
+  if (tower) live.tower = tower;
   return live;
 }
 
 let lastLive = '';
 async function copyLive(): Promise<void> {
   const live = readLive();
-  if (!live.candy && !live.raid && !live.bloc && !live.under && !live.wb) return;
+  if (!live.candy && !live.raid && !live.bloc && !live.under && !live.wb && !live.tower) return;
   // Compare without the read time, so an unchanged screen isn't written again.
   const json = JSON.stringify(live);
   if (json === lastLive) return;

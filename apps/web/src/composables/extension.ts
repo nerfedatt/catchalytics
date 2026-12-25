@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { BLOC_TASTES, type GameData, type WorldBossTile } from '@pokecatch/core';
+import { BLOC_TASTES, towerWeek, type GameData, type TowerStage, type WorldBossTile } from '@pokecatch/core';
 
 // Talks to the Catchalytics browser extension, when it's installed. Its content script on this page answers
 // window messages from this origin only. The save stays in this browser.
@@ -18,6 +18,8 @@ export interface LiveData {
   under?: { at: number; bays: LiveUnderBay[] };
   /** The World Boss tile as last shown in the game. */
   wb?: WorldBossTile;
+  /** The Battle Tower's climb as last shown in the game, and the week it was for. */
+  tower?: { week: string; stages: TowerStage[] };
 }
 
 export interface LiveUnderBay {
@@ -83,6 +85,14 @@ export function requestExtensionSave(timeout = 4000): Promise<ExtensionSave | nu
     window.addEventListener('message', on);
     window.postMessage({ source: PAGE, type: 'get-save', id }, location.origin);
   });
+}
+
+/** This week's Battle Tower climb from the extension. Null when it hasn't read this week's. */
+export function liveClimb(d: GameData | null): TowerStage[] | null {
+  const t = live.value.tower;
+  if (!d || !t || t.week !== towerWeek()) return null;
+  const stages = t.stages.filter((s) => s.types.length && s.types.every((k) => k in d.types));
+  return stages.length ? stages : null;
 }
 
 /** Today's Pokéblock boss and taste from the extension, matched to the game's boss list. Null when unknown or not today. */

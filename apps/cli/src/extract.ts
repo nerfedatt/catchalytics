@@ -553,6 +553,27 @@ function candyRules() {
   };
 }
 
+/** Battle Tower (`Tower`): floor levels, bosses, ranks, themes, who can climb, and the last dex number foes come from (`maxDex`). */
+function towerRules() {
+  const T = CONFIG.TOWER;
+  const STORY: Loose = evalLoose(literalAfter(src, 'a.STORY='));
+  const open = (STORY.REGIONS as Loose[]).filter((r) => r.key && r.dex && !r.wip).map((r) => r.dex[1] as number);
+  return {
+    MARGIN: T.MARGIN,
+    ABOVE: T.ABOVE,
+    SIZE: T.SIZE,
+    LEVEL_START: T.LEVEL_START,
+    LEVEL_STEP: T.LEVEL_STEP,
+    LEVEL_MAX: T.LEVEL_MAX,
+    THEME_FLOORS: T.THEME_FLOORS,
+    BOSS_EVERY: T.BOSS_EVERY,
+    BOSS_LEVEL: T.BOSS_LEVEL,
+    BOSS_TOP: T.BOSS_TOP,
+    RANKS: T.RANKS,
+    MAX_DEX: Math.min(T.MAX_DEX, Math.max(...open, 1)),
+  };
+}
+
 /**
  * Shiny raids: the boss's level and strength (`St`), the team sizes, and each region's boss pool. The server now
  * draws the bosses (`Cloud.raids.days`) from the whole region (`K`): the client's capture-rate and `RARE_OUT`
@@ -1348,6 +1369,7 @@ const slim: GameData = {
     },
     bloc: blocRules(),
     candy: candyRules(),
+    tower: towerRules(),
     raid: raidRules(),
     legend,
   },

@@ -1,6 +1,6 @@
 // Small, independent pieces of the heavy sims, run by the helper threads (helper.worker.ts, composables/pool.ts):
 // Candy Factory stretches, Pokéblock estimates, slices of the Ranking page's Meta grades, grade scales, and the
-// Underground guard checks and run estimates.
+// Underground guard checks and run estimates, and Battle Tower runs and upgrade gains.
 import {
   allSpecies,
   candyStretchCounts,
@@ -15,8 +15,10 @@ import {
   metaMatchups,
   scaleFromMedian,
   scoreIn,
+  simTowerRuns,
   startFloorHint,
   themeOf,
+  towerModel,
   type BlocEstimate,
   type Candidate,
   type FightPlace,
@@ -26,6 +28,7 @@ import {
   type RunEstimate,
   type Species,
   type StatContext,
+  type TowerStage,
   type TypeKey,
 } from '@pokecatch/core';
 import type { WireCandidate } from './simTypes.ts';
@@ -56,7 +59,14 @@ export type HelperJob =
   /** Underground guard check of a team in a theme. */
   | { kind: 'underHint'; team: WireCandidate[]; theme: string }
   /** Underground run estimate of a team in a theme from a start floor. */
-  | { kind: 'underRun'; team: WireCandidate[]; theme: string; start: number; dexMax: number; mega: boolean; runs?: number; seed?: number };
+  | { kind: 'underRun'; team: WireCandidate[]; theme: string; start: number; dexMax: number; mega: boolean; runs?: number; seed?: number }
+  /** Battle Tower runs `r0`..`r1 - 1` of a box: the last floor cleared in each. */
+  | { kind: 'towerRuns'; box: WireCandidate[]; stages: TowerStage[]; r0: number; r1: number }
+  /**
+   * Battle Tower floors gained by each change to the box, one at a time: the box entry with the same key becomes `ups[i]`
+   * (or `ups[i]` joins the box when it isn't there).
+   */
+  | { kind: 'towerGains'; box: WireCandidate[]; stages: TowerStage[]; ups: WireCandidate[] };
 
 export interface HelperJobResult {
   candyStretch: number[];
@@ -66,6 +76,8 @@ export interface HelperJobResult {
   median: number;
   underHint: ReturnType<typeof startFloorHint>;
   underRun: RunEstimate;
+  towerRuns: number[];
+  towerGains: number[];
 }
 
 /** Contiguous slice `part` of `parts` of a list. */
@@ -133,6 +145,18 @@ export function jobRunner(d: GameData) {
         j.kind === 'underHint'
           ? startFloorHint(d, team, th)
           : estimateRun(d, team, th, j.start, j.dexMax, j.runs ?? 120, 400, j.mega, j.seed);
+    } else if (j.kind === 'towerRuns') out = simTowerRuns(d, j.box.filter((c) => byId.has(c.id)).map(fighterOf), j.stages, j.r0, j.r1);
+    else if (j.kind === 'towerGains') {
+      const wires = j.box.filter((c) => byId.has(c.id));
+      const box = wires.map(fighterOf);
+      const at = new Map(wires.map((c, i) => [c.key, i]));
+      const floorOf = towerModel(d, j.stages);
+      const base = floorOf(box);
+      out = j.ups.map((u) => {
+        const next = [...box];
+        next[at.get(u.key) ?? next.length] = fighterOf(u);
+        return floorOf(next) - base;
+      });
     } else out = meta(j);
     return out as HelperJobResult[K];
   };

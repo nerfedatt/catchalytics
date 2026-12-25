@@ -56,6 +56,7 @@ const nav: NavItem[] = [
   { to: '/pokeblock', label: 'Pokéblock Boss', icon: '🥊', short: 'Pokéblock' },
   { to: '/candy', label: 'Candy Factory', icon: '🍬', short: 'Candy' },
   { to: '/raid', label: 'Shiny Raid', icon: '✨', short: 'Raid' },
+  { to: '/tower', label: 'Battle Tower', icon: '🗼', short: 'Tower' },
   { to: '/legends', label: 'Legendary Bosses', icon: '🐉', short: 'Legends' },
   { to: '/pokedex', label: 'Pokédex', icon: '📕', short: 'Pokédex' },
   { to: '/afk', label: 'AFK Farming', icon: '🧭', short: 'AFK' },
@@ -78,7 +79,7 @@ const tabs: Tab[] = [
   { key: 'ranking', ...page('/ranking') },
   { key: 'dex', ...page('/pokedex') },
   { key: 'daily', short: 'Daily', icon: '📅', items: ['/underground', '/pokeblock', '/candy', '/raid'].map(page) },
-  { key: 'more', short: 'More', icon: '☰', items: ['/legends', '/mega', '/afk', '/power-ups', '/scorer'].map(page) },
+  { key: 'more', short: 'More', icon: '☰', items: ['/tower', '/legends', '/mega', '/afk', '/power-ups', '/scorer'].map(page) },
 ];
 const sheet = ref<string | null>(null);
 const openTab = computed(() => tabs.find((t) => t.key === sheet.value) ?? null);

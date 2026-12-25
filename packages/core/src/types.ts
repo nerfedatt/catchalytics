@@ -220,6 +220,7 @@ export interface GameData {
     xp?: XpRules;
     bloc?: BlocRules;
     candy?: CandyRules;
+    tower?: TowerRules;
     raid?: RaidRules;
     legend?: LegendRules;
   };
@@ -671,6 +672,27 @@ export interface CandyRules {
   SB_EVERY?: number;
   SB_SLOW?: number;
   SB_SLOW_EVERY?: number;
+}
+
+/** CONFIG.TOWER: floor levels, bosses, foe ranks, themes and who can climb. */
+export interface TowerRules {
+  /** A Pokémon more than MARGIN levels below the floor's foes can't fight there. */
+  MARGIN: number;
+  /** One more than ABOVE levels above them only fights once the others have fainted. */
+  ABOVE: number;
+  SIZE: number;
+  LEVEL_START: number;
+  LEVEL_STEP: number;
+  LEVEL_MAX: number;
+  THEME_FLOORS: number;
+  BOSS_EVERY: number;
+  BOSS_LEVEL: number;
+  /** Bosses pick from the theme's BOSS_TOP species with the highest base-stat totals. */
+  BOSS_TOP: number;
+  /** CURVE: [floor, rank points] shared over the foes; BOSS: extra points; OVER_PT: strength per point past every rank. */
+  RANKS: { CURVE: [number, number][]; BOSS: number; OVER_PT: number };
+  /** Last National Dex number foes come from (the open regions). */
+  MAX_DEX: number;
 }
 
 /** CONFIG.RAID: the boss (level, HP and power scaling by base-stat total), team sizes, weather, and boss pools by region. */
