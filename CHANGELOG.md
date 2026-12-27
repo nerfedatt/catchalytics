@@ -6,6 +6,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.29] - 2026-12-27
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
+### Added
+
+- **Underground:** the game's six new bay themes: Overgrown (Grass/Bug/Fairy), Industrial (Electric/Steel/Poison), Frozen (Ice/Water/Flying), Boneyard (Ghost/Ground/Rock), Hideout (Fighting/Dark/Normal) and Meteorite (Dragon/Fire/Psychic). Rankings, team picks, Optimize and run simulations cover them.
+- **Psychic Terrain,** the game's new weather.
+
+### Changed
+
+- **Mega Legendary raids:** the simulator uses each arena's own damage multipliers, new in the game (Ice does half damage to Mega Rayquaza, for example).
+
+### Fixed
+
+- **Underground start floors** follow your all-time best floor. The game now keeps it apart from its friends' record, which restarted.
+- **Extractor:** reads the new bundle, where tables are written and read under two different names.
+
 ## [0.6.28] - 2026-12-25
 
 **Game:** v0.6.32, build `app.84d26a2ecc`

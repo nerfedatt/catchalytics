@@ -26,7 +26,7 @@ const props = defineProps<{
   available: UnderMon[];
   dexMax: number;
   /** uids picked in the other bays */ elsewhere: Set<string>;
-  /** Your best Underground floor (`under.best`): the game offers start floors up to it. */
+  /** Your best Underground floor (`underTop`): the game offers start floors up to it. */
   bestFloor: number;
   /** Mega Evolution open: Supreme geodes can drop. */
   mega: boolean;

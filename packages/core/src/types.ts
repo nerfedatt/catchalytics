@@ -536,6 +536,8 @@ export interface LegendZone {
   badge?: string;
   /** Fixed arena weather (null = none). Absent: the live weather, unless the arena is indoors. */
   weather?: string | null;
+  /** Damage multipliers by move type here, instead of the weather's own (Mega Legendary raids). */
+  weatherDamage?: Record<string, number>;
   bg: string;
   when?: 'day' | 'night';
   moon?: 'full' | 'new';

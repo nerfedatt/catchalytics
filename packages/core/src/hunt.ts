@@ -15,7 +15,7 @@ export type Phase = 'day' | 'night';
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
-const WEATHERS = new Set(['rain', 'storm', 'sun', 'sand', 'snow', 'ash', 'fog', 'blizzard', 'breeze', 'gale']);
+const WEATHERS = new Set(['rain', 'storm', 'sun', 'sand', 'snow', 'ash', 'fog', 'blizzard', 'breeze', 'gale', 'psyche']);
 export const isWeather = (k: string) => WEATHERS.has(k);
 
 /** The game's season (`DAYTIME.season`): local days since the epoch, 3 days each. */

@@ -234,7 +234,7 @@ const fixed = computed(() => (zone.value ? fixedWeather(zone.value) : null));
 const weather = computed(() => (fixed.value !== undefined ? fixed.value : weatherPick.value || null));
 const weatherOptions = computed<PixelOption<string>[]>(() => [
   { value: '', label: 'No weather' },
-  ...Object.keys(data.value?.rules.raid?.weatherDamage ?? {}).map((k) => ({ value: k, label: cap(k) })),
+  ...Object.keys(data.value?.rules.raid?.weatherDamage ?? {}).map((k) => ({ value: k, label: weatherName(k) })),
 ]);
 const nightFixed = computed(() => (zone.value?.when ? zone.value.when === 'night' : zone.value?.moon ? true : null));
 const nowNight = () => {
@@ -242,6 +242,7 @@ const nowNight = () => {
   return h >= 20 || h < 8;
 };
 const night = computed(() => nightFixed.value ?? (timePick.value === 'auto' ? nowNight() : timePick.value === 'night'));
+const weatherName = (k: string) => data.value?.hunt?.weathers[k]?.name ?? cap(k);
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const moveName = (k?: string) => (k ? (data.value?.moves[k]?.name ?? k) : '');
 const regionColor = computed(() => badgeBg(REGIONS.find((r) => r.key === zone.value?.region)?.color));
@@ -605,7 +606,7 @@ const megaNote = computed(() => {
           >
         </div>
         <div class="env">
-          <span v-if="fixed !== undefined" class="muted">Weather: {{ fixed ? cap(fixed) : 'none' }} (fixed)</span>
+          <span v-if="fixed !== undefined" class="muted">Weather: {{ fixed ? weatherName(fixed) : 'none' }} (fixed)</span>
           <span v-else class="opt">Weather <PixelSelect v-model="weatherPick" :options="weatherOptions" /></span>
           <span v-if="nightFixed !== null" class="muted"
             >{{ nightFixed ? 'Night only' : 'Day only' }}{{ zone.moon ? ` (${zone.moon} moon)` : '' }}</span

@@ -8,6 +8,7 @@ import {
   scoreIn,
   statContextOf,
   teamFits,
+  underTop,
   UNDER_PER_DAY,
   type GameData,
   type MonPlace,
@@ -244,7 +245,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
   });
 
   /** Your best floor: start floors above it are locked in the game. */
-  const best = computed(() => save.value?.under?.best ?? 0);
+  const best = computed(() => underTop(save.value));
   /** Supreme geodes only drop once Mega Evolution is open (a Mega Stone record in the save). */
   const mega = computed(() => !!(save.value as { mega?: unknown } | null)?.mega);
 
