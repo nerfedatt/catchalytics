@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { loadLatestSave } from './save.ts';
 import { loadScorer, statMult, personalGrade, raidMatchup } from './grades.ts';
 import { eventPerDay, eventRunsToday } from '../../../packages/core/src/today.ts';
+import { underTop } from '../../../packages/core/src/save.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = Object.fromEntries(
@@ -44,6 +45,12 @@ const THEME_NAMES = {
   dark: 'Dark (Ghost/Dark/Poison)',
   ancient: 'Ancient (Dragon/Fighting)',
   galleries: 'Galleries (Normal/Bug/Flying)',
+  lush: 'Overgrown (Grass/Bug/Fairy)',
+  industrial: 'Industrial (Electric/Steel/Poison)',
+  frozen: 'Frozen (Ice/Water/Flying)',
+  ossuary: 'Boneyard (Ghost/Ground/Rock)',
+  hideout: 'Hideout (Fighting/Dark/Normal)',
+  meteor: 'Meteorite (Dragon/Fire/Psychic)',
 };
 
 // ---- Load ----
@@ -208,7 +215,7 @@ const runsLine = (key) => {
 };
 L.push(`| Candy factory | ${runsLine('candy')}; best floor ${S0.candy?.best ?? '—'} |`);
 L.push(`| Pokéblock boss | ${runsLine('bloc')} |`);
-L.push(`| Underground | ${runsLeft}/${runsToday} runs left today, ${bays} bays at once, best floor ${S0.under?.best ?? '—'} |`);
+L.push(`| Underground | ${runsLeft}/${runsToday} runs left today, ${bays} bays at once, best floor ${underTop(S0) || '—'} |`);
 L.push(
   `| Trade | ${S0.tradeOut ? `offering ${S0.tradeOut.mon?.shiny ? 'shiny ' : ''}#${S0.tradeOut.mon?.id} for #${S0.tradeOut.want}, expires ${fmtT(S0.tradeOut.expires)} (${inH(S0.tradeOut.expires)})` : 'none'} |`,
 );

@@ -27,7 +27,18 @@ import type {
   RegionKey,
   UnlockCond,
 } from '../../../packages/core/src/types.ts';
-import { accuracyOf, buildLearnsets, evalLiteral, evalLoose, evalTable, literalAfter, movePowerOf, type Loose } from './bundle.ts';
+import {
+  accuracyOf,
+  buildLearnsets,
+  evalLiteral,
+  evalLoose,
+  evalStory,
+  evalTable,
+  literalAfter,
+  movePowerOf,
+  namespaceOf,
+  type Loose,
+} from './bundle.ts';
 
 const ORIGIN = 'https://pokecatch-online.app';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -73,11 +84,14 @@ function statusImmunities(): Record<string, string[]> {
     console.warn('Status immunities not found (the STATUS module changed); using the v0.6.30 table.');
     return { burn: ['fire'], poison: ['poison', 'steel'], freeze: ['ice'], paralysis: ['electric'], sleep: [], confusion: [] };
   }
-  return evalLiteral(m[0]);
+  return evalLiteral(m[0], NS);
 }
 
 const { build, src, en } = await getBundles();
-const take = (name: string): any => evalLiteral(literalAfter(src, `a.${name}=`));
+const NS = namespaceOf(src);
+/** Where a module or table is assigned on the game's namespace: `a.NAME=`. */
+const setter = (name: string) => `${NS.write}.${name}=`;
+const take = (name: string): any => evalLiteral(literalAfter(src, setter(name)), NS);
 const CHANGELOG = take('CHANGELOG');
 const POKEDEX: RawSpecies[] = take('POKEDEX');
 const MOVES: Record<string, Move> = take('MOVES');
@@ -95,12 +109,12 @@ const HABITATS = take('HABITATS');
 const SPRITE_BOUNDS: Record<string, [number, number, number, number]> = take('SPRITE_BOUNDS');
 const TYPES: Record<string, { fr: string; color: string }> = take('TYPES');
 const TYPE_CHART = take('TYPE_CHART');
-const CONFIG: Loose = evalLiteral(literalAfter(src, 'a.CONFIG='), { CHANGELOG, POKEDEX, MOVES });
-const STATUS = evalTable(src, 'STATUS', { CONFIG, POKEDEX, MOVES });
+const CONFIG: Loose = evalLiteral(literalAfter(src, setter('CONFIG')), NS, { CHANGELOG, POKEDEX, MOVES });
+const STATUS = evalTable(src, NS, 'STATUS', { CONFIG, POKEDEX, MOVES });
 // The game's runtime learnsets (pre-evolution moves merged, levels re-spread, patches applied). It mutates what it gets: pass copies.
 // The same pass also edits EVOLUTIONS (e.g. Porygon's line becomes a family, not evolutions): keep its copy, the game uses it at runtime.
 const RUNTIME_EVOLUTIONS: Record<string, RawEvolution[]> = structuredClone(EVOLUTIONS);
-const LEARN = buildLearnsets(src, { CONFIG, MOVES, STATUS, POKEDEX: structuredClone(POKEDEX), EVOLUTIONS: RUNTIME_EVOLUTIONS });
+const LEARN = buildLearnsets(src, NS, { CONFIG, MOVES, STATUS, POKEDEX: structuredClone(POKEDEX), EVOLUTIONS: RUNTIME_EVOLUTIONS });
 const version = /v(\d+(?:\.\d+)+)/.exec(CHANGELOG[0]?.title || '')?.[1] || '?';
 
 // English names from the game's own translation file (window.I18N_DATA.en).
@@ -134,14 +148,14 @@ fs.writeFileSync(path.join(dataDir, 'game-latest.json'), JSON.stringify(full));
 // ---- Slim file for the dashboard ----
 // The game's runtime dex: its UNOWN, SPECIALS and FORMS modules push Unown letters, event Pokémon and every form
 // (Megas from `a.KALOS.megas`, Rotom, Arceus plates…) into POKEDEX. We run them on a copy, in the bundle's order.
-const KALOS = (evalLoose(literalAfter(src, 'a.KALOS=')) as Loose) ?? {};
+const KALOS = (evalLoose(literalAfter(src, setter('KALOS'))) as Loose) ?? {};
 if (!KALOS.megas?.length) console.warn('No Mega forms found (a.KALOS.megas): Megas will be missing.');
 const RT_DEX: Loose[] = structuredClone(POKEDEX);
 const RT_EVOLUTIONS: Record<string, RawEvolution[]> = structuredClone(EVOLUTIONS);
 const rtCtx = { CONFIG, POKEDEX: RT_DEX, MOVES, BASE_EXP: {}, EVOLUTIONS: RT_EVOLUTIONS, KALOS, TYPES };
-evalTable(src, 'UNOWN', rtCtx);
-evalTable(src, 'SPECIALS', rtCtx);
-const FORMS = evalTable(src, 'FORMS', rtCtx);
+evalTable(src, NS, 'UNOWN', rtCtx);
+evalTable(src, NS, 'SPECIALS', rtCtx);
+const FORMS = evalTable(src, NS, 'FORMS', rtCtx);
 if (!FORMS?.LIST) console.warn('FORMS module not found: forms and Megas will be missing.');
 /** FORMS entry id → its base species (the game's `FORMS.baseOf`). */
 const formBase: Record<number, number> = Object.fromEntries(((FORMS?.LIST ?? []) as Loose[]).map((z) => [z.id, z.base]));
@@ -211,11 +225,11 @@ const species = POKEDEX.map((p) => toSpecies(p, LEARN));
 
 // ---- Legend zones and Elite (the game's `LegendZones`, CONFIG.LEGEND_ZONE / ELITE / BOSS_STATUS) ----
 // ---- Forms (Megas, Primals, Rotom, Arceus, Unown letters, event Pokémon…) ----
-const formsSrc = literalAfter(src, 'a.FORMS=function()');
+const formsSrc = literalAfter(src, setter('FORMS') + 'function()');
 const SPECIALS: Loose[] = (() => {
   try {
     // The variable's minified name changes from build to build.
-    const marker = /a\.SPECIALS=function\(\)\{const [\w$]+=/.exec(src)?.[0] ?? 'a.SPECIALS=';
+    const marker = /\.SPECIALS=function\(\)\{const [\w$]+=/.exec(src)?.[0] ?? setter('SPECIALS');
     return evalLoose(literalAfter(src, marker)) as Loose[];
   } catch {
     console.warn('SPECIALS not read: event Pokémon fall back to their base name.');
@@ -253,7 +267,7 @@ function formName(p: Loose): string {
   const form = formLabel(p) ?? String(p.id);
   return full ? form : `${baseName} (${form})`;
 }
-const FORM_LEARN = buildLearnsets(src, {
+const FORM_LEARN = buildLearnsets(src, NS, {
   CONFIG,
   MOVES,
   STATUS,
@@ -348,9 +362,9 @@ function unlockOf(c: Loose | undefined): string | undefined {
 }
 
 function legendRules(): NonNullable<GameData['rules']['legend']> {
-  const ret = literalAfter(src, 'a.LegendZones=');
+  const ret = literalAfter(src, setter('LegendZones'));
   const name = (key: string) => new RegExp(`[{,]${key}:([\\w$]+)`).exec(ret)?.[1];
-  const at = src.indexOf('a.LegendZones=');
+  const at = src.indexOf(setter('LegendZones'));
   /** The literal a minified name is bound to, searching back from the module's export. */
   const bound = (key: string): Loose | undefined => {
     const v = name(key);
@@ -367,7 +381,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
     const text = literalAfter(src, '', last)
       .replace(/(?<=[[,:])([\w$]+)(?=[,\]}])/g, (x: string) => binds.get(x) ?? x)
       // Values read from the config (`need:a.CONFIG.CELLS.need`): put them in too.
-      .replace(/\ba\.CONFIG((?:\.\w+)+)/g, (x: string, path: string) => {
+      .replace(new RegExp(`(?<![\\w$.])${NS.read.replace(/\$/g, '\\$')}\\.CONFIG((?:\\.\\w+)+)`, 'g'), (x: string, path: string) => {
         const v = path
           .slice(1)
           .split('.')
@@ -400,6 +414,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       ...(z.counter ? { counter: z.counter } : {}),
       // `weather` set (null = none) is fixed; left out, the arena follows the live weather unless indoors.
       ...('weather' in z ? { weather: z.weather } : {}),
+      ...(z.weatherDamage ? { weatherDamage: z.weatherDamage } : {}),
       bg: z.bg,
       ...(z.when ? { when: z.when } : {}),
       ...(z.moon ? { moon: z.moon } : {}),
@@ -510,6 +525,12 @@ const THEME_NAMES: Record<string, string> = {
   dark: 'Shadowy',
   ancient: 'Ancient',
   galleries: 'Tunnels',
+  lush: 'Overgrown',
+  industrial: 'Industrial',
+  frozen: 'Frozen',
+  ossuary: 'Boneyard',
+  hideout: 'Hideout',
+  meteor: 'Meteorite',
 };
 
 /** Pokéblock boss fight (`BlocBoss.plan`): a timed damage race, see packages/core/src/bloc.ts. */
@@ -556,7 +577,7 @@ function candyRules() {
 /** Battle Tower (`Tower`): floor levels, bosses, ranks, themes, who can climb, and the last dex number foes come from (`maxDex`). */
 function towerRules() {
   const T = CONFIG.TOWER;
-  const STORY: Loose = evalLoose(literalAfter(src, 'a.STORY='));
+  const STORY: Loose = evalStory(src, NS);
   const open = (STORY.REGIONS as Loose[]).filter((r) => r.key && r.dex && !r.wip).map((r) => r.dex[1] as number);
   return {
     MARGIN: T.MARGIN,
@@ -824,8 +845,8 @@ function chapterMoney(
 }
 
 function huntData(): HuntData {
-  const STORY: Loose = evalLoose(literalAfter(src, 'a.STORY='));
-  const SCENES: Loose = evalLoose(literalAfter(src, 'a.SCENES=') + '()');
+  const STORY: Loose = evalStory(src, NS);
+  const SCENES: Loose = evalLoose(literalAfter(src, setter('SCENES')) + '()');
   /** The game's `indoorNode`: no time of day or weather there. (Its area-name test is left to the scenes.) */
   const isIndoor = (s: Loose): boolean => {
     if (typeof s.indoor === 'boolean') return s.indoor;
@@ -856,7 +877,7 @@ function huntData(): HuntData {
     return Object.keys(y).length ? y : null;
   };
   let region: RegionKey = 'kanto';
-  const ENC: Record<string, [number, number, number, number, string][]> = JSON.parse(literalAfter(src, 'a.ENCOUNTERS='));
+  const ENC: Record<string, [number, number, number, number, string][]> = JSON.parse(literalAfter(src, setter('ENCOUNTERS')));
   const chapters: HuntChapter[] = (STORY.CHAPTERS as Loose[]).map((c, ci) => {
     if (c.reg) region = c.reg;
     const routes: HuntRoute[] = [];
@@ -1061,7 +1082,7 @@ function megaSources(STORY: Loose): MegaSources {
   const key = /return\{(?:[\w$]+:[\w$]+,)*SHINY_FIRST:/.exec(src);
   if (!key) throw new Error('Mega module not found (return{…SHINY_FIRST:…}).');
   const at = key.index;
-  const body = src.slice(src.lastIndexOf('a.MEGA_GEMS||[]', at), at);
+  const body = src.slice(src.lastIndexOf(`${NS.read}.MEGA_GEMS||[]`, at), at);
   const names = Object.fromEntries(
     src
       .slice(at + 7, src.indexOf('}', at))
@@ -1207,7 +1228,7 @@ function worldBossRules(): WorldBossRules {
 
 /** Shiny Raid bosses that come as special forms (the Raids module's `{666:[66604,66613]}`: Fancy and Poké Ball Vivillon). */
 function raidForms(): Record<string, number[]> {
-  const at = src.indexOf('a.Raids=function()');
+  const at = src.indexOf(setter('Raids') + 'function()');
   const body = src.slice(at, at + 20000);
   const m = /=(\{\d+:\[\d+(?:,\d+)*\](?:,\d+:\[\d+(?:,\d+)*\])*\}),[\w$]+=\([\w$]+,[\w$]+,[\w$]+=[\w$]+\(\)\)=>/.exec(body);
   return m ? (evalLoose(m[1]) as Record<string, number[]>) : {};
@@ -1215,8 +1236,8 @@ function raidForms(): Record<string, number[]> {
 
 /** Vivillon patterns by time-zone region (the FORMS module's zone table), their odds, and the days before a move counts. */
 function vivillonZones(): VivillonZones | undefined {
-  const at = src.indexOf('a.FORMS=function()');
-  const body = src.slice(at, src.indexOf('}(),a.', at));
+  const at = src.indexOf(setter('FORMS') + 'function()');
+  const body = src.slice(at, src.indexOf(`}(),${NS.write}.`, at));
   const zones = [...body.matchAll(/\[\[((?:\[[\d,]+\],?){3})\],\/(.+?)\/,"(\w+)"\]/g)].map((m) => ({
     key: m[3],
     tiers: JSON.parse(`[${m[1]}]`) as number[][],
@@ -1249,7 +1270,7 @@ function stoneHints(): Record<string, string> {
 /** The Mega raids (`MegaChapters` RAIDS): where, under which weather, and their chapter index (matched like the game's `ia`). */
 function megaRaids(STORY: Loose): MegaRaid[] {
   // Found by shape, not by its minified name (U until v0.6.231, H since v0.6.232): the first `=[{key:"…"` in the module.
-  const at = src.indexOf('a.MegaChapters=');
+  const at = src.indexOf(setter('MegaChapters'));
   const list: Loose[] = evalLoose(literalAfter(src, '=', src.indexOf('=[{key:"', at)));
   if (!Array.isArray(list) || !list.every((r) => r.key && r.mega)) throw new Error('Mega raids not found in MegaChapters');
   return list.map((r) => ({
