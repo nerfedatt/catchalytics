@@ -103,7 +103,9 @@ export interface RawSave {
     day?: string;
     sent?: number;
     extra?: number;
+    /** Best floor. Since game v0.6.35 it only counts recent runs (the friends' record); `top` is the all-time one. */
     best?: number;
+    top?: number;
     gems?: Record<string, number>;
     /** Pokémon (uids) sent on an expedition today. */
     used?: Record<string, unknown>;
@@ -133,6 +135,9 @@ export function parseSave(text: string): RawSave {
 }
 
 /** Where a Pokémon is: the PC, the daycare, a trade offer, or away on an Underground expedition. */
+/** All-time best Underground floor: the game offers start floors up to it. Saves from before v0.6.35 only have `best`. */
+export const underTop = (s: RawSave | null | undefined): number => Math.max(s?.under?.top ?? 0, s?.under?.best ?? 0);
+
 export type MonPlace = 'pc' | 'daycare' | 'trade' | 'underground';
 
 export function allMons(s: RawSave): { mon: SaveMon; where: MonPlace }[] {

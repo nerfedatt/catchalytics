@@ -303,7 +303,7 @@ class Arena {
     this.setup = setup;
     this.r = statusRules(d);
     this.R = legendRules(d);
-    this.wx = (setup.weather && d.rules.raid?.weatherDamage[setup.weather]) || {};
+    this.wx = (setup.weather && (setup.zone.weatherDamage ?? d.rules.raid?.weatherDamage[setup.weather])) || {};
     this.night = setup.night ? this.R.NIGHT_DAMAGE : {};
   }
   /** Weather and night multiplier on a move type (`WEATHER.damageMult`). */
