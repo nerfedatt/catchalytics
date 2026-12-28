@@ -1,22 +1,28 @@
 // Small, independent pieces of the heavy sims, run by the helper threads (helper.worker.ts, composables/pool.ts):
-// Candy Factory stretches, Pokéblock estimates, slices of the Ranking page's Meta grades, grade scales, and the
+// Candy Factory stretches, Pokéblock team searches and estimates, legend fight plans, slices of the Ranking page's Meta grades, grade scales, and the
 // Underground guard checks and run estimates, and Battle Tower runs and upgrade gains.
 import {
   allSpecies,
+  blocFight,
   candyStretchCounts,
   estimateBloc,
+  estimateFight,
+  estimateLegend,
   estimateRun,
   fighter,
   gradeMedian,
+  legendRoles,
   listedSpecies,
   matchupId,
   matchups,
   metaGrade,
   metaMatchups,
+  planLegend,
   scaleFromMedian,
   scoreIn,
   simTowerRuns,
   startFloorHint,
+  suggestBlocTeam,
   themeOf,
   towerModel,
   type BlocEstimate,
@@ -24,6 +30,8 @@ import {
   type FightPlace,
   type Fighter,
   type GameData,
+  type LegendMember,
+  type LegendSetup,
   type MatchupOptions,
   type RunEstimate,
   type Species,
@@ -31,7 +39,13 @@ import {
   type TowerStage,
   type TypeKey,
 } from '@pokecatch/core';
-import type { WireCandidate } from './simTypes.ts';
+import type { SimRequest, SimResponse, WireCandidate, WireLegendSetup } from './simTypes.ts';
+
+export interface BlocTeamResult {
+  team: WireCandidate[];
+  estimate: BlocEstimate;
+}
+type LegendRequest = Extract<SimRequest, { kind: 'legend' | 'legendCheck' }>;
 
 export interface MetaRequest {
   opts: MatchupOptions;
@@ -50,6 +64,12 @@ export type HelperJob =
   /** Sims `s0`..`s1 - 1` of a Candy Factory stretch: counts per fight floors cleared. */
   | { kind: 'candyStretch'; team: WireCandidate[]; type: string; dexMax: number; from: number; s0: number; s1: number }
   | { kind: 'bloc'; team: WireCandidate[]; boss: number; taste: string; sims: number; seed: number; place?: FightPlace }
+  /** The Pokéblock team search over a whole pool. */
+  | { kind: 'blocTeam'; pool: WireCandidate[]; boss: number; taste: string }
+  /** Each Pokémon's damage alone against a Pokéblock boss (3 fights). */
+  | { kind: 'blocSolo'; list: WireCandidate[]; boss: number; taste: string }
+  /** A legend fight's team plan, or the check of a hand-edited team. */
+  | { kind: 'legend'; req: LegendRequest }
   /** Grade medians of the Meta matchups in slice `part` of `parts`: [matchup id, median]. */
   | { kind: 'metaScales'; opts: MatchupOptions; part: number; parts: number }
   /** Meta grades: listed species in slice `part` of `parts` (when `shinyBonus` is set), and `copies`. */
@@ -71,6 +91,9 @@ export type HelperJob =
 export interface HelperJobResult {
   candyStretch: number[];
   bloc: BlocEstimate;
+  blocTeam: BlocTeamResult;
+  blocSolo: number[];
+  legend: SimResponse;
   metaScales: [string, number][];
   meta: MetaResponse;
   median: number;
@@ -84,6 +107,14 @@ export interface HelperJobResult {
 export const slice = <T>(list: T[], part: number, parts: number): T[] =>
   list.slice(Math.floor((part * list.length) / parts), Math.floor(((part + 1) * list.length) / parts));
 
+const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
+
+function legendSetup(d: GameData, s: WireLegendSetup): LegendSetup {
+  const zone = d.rules.legend?.zones.find((z) => z.id === s.zone);
+  if (!zone) throw new Error(`Unknown legend zone ${s.zone}`);
+  return { zone, foe: s.foe, tier: s.tier, weather: s.weather, night: s.night };
+}
+
 /** Job runner for one thread: keeps the species map and fighters between jobs. */
 export function jobRunner(d: GameData) {
   const byId = new Map(allSpecies(d).map((s) => [s.id, s]));
@@ -96,6 +127,34 @@ export function jobRunner(d: GameData) {
     if (!f) fighters.set(k, (f = fighter(d, byId.get(c.id)!, c.ctx)));
     return f;
   };
+
+  function legend(req: LegendRequest): SimResponse {
+    const setup = legendSetup(d, req.setup);
+    const members = (list: WireCandidate[]): LegendMember[] => {
+      const shiny = new Set(list.filter((c) => c.shiny).map((c) => c.key));
+      return hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
+    };
+    // A hand-edited team: the same runs and seed as the planner's final estimates.
+    if (req.kind === 'legendCheck') {
+      const team = members(req.team);
+      const estimate = estimateLegend(d, setup, team, 400, 11);
+      return { kind: 'legendCheck', estimate, roles: legendRoles(d, setup, team, estimate) };
+    }
+    const cur = members(req.current);
+    const plan = planLegend(d, setup, members(req.pool), cur);
+    const back = (t: LegendMember[]): WireCandidate[] => t.map((m) => ({ ...wire(m), ...(m.shiny ? { shiny: true } : {}) }));
+    return {
+      kind: 'legend',
+      team: back(plan.team),
+      estimate: plan.estimate,
+      roles: legendRoles(d, setup, plan.team, plan.estimate),
+      margins: plan.margins.map((m) => ({ alt: m.alt?.key ?? null, win: m.win, delta: m.delta })),
+      game: back(plan.game),
+      gameEstimate: plan.gameEstimate,
+      current: plan.current,
+      currentRoles: plan.current ? legendRoles(d, setup, cur, plan.current) : null,
+    };
+  }
 
   function meta(job: Extract<HelperJob, { kind: 'meta' }>): MetaResponse {
     const { req } = job;
@@ -131,6 +190,13 @@ export function jobRunner(d: GameData) {
     if (j.kind === 'candyStretch')
       out = candyStretchCounts(d, j.team.filter((c) => byId.has(c.id)).map(fighterOf), j.type as TypeKey, j.dexMax, j.from, j.s0, j.s1);
     else if (j.kind === 'bloc') out = estimateBloc(d, hydrate(j.team), byId.get(j.boss)!, j.taste, j.sims, j.seed, j.place);
+    else if (j.kind === 'blocTeam') {
+      const r = suggestBlocTeam(d, hydrate(j.pool), byId.get(j.boss)!, j.taste);
+      out = { team: r.team.map(wire), estimate: r.estimate };
+    } else if (j.kind === 'blocSolo') {
+      const fight = blocFight(d, byId.get(j.boss)!, j.taste);
+      out = hydrate(j.list).map((m) => estimateFight(fight, [m], 3).dmg);
+    } else if (j.kind === 'legend') out = legend(j.req);
     else if (j.kind === 'metaScales')
       out = slice(metaMatchups(d, j.opts), j.part, j.parts).map((m): [string, number] => [matchupId(m), gradeMedian(d, m)]);
     else if (j.kind === 'median') {

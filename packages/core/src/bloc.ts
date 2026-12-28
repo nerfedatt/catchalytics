@@ -86,7 +86,6 @@ export interface BlocResult {
   allKo: boolean;
 }
 
-/** One simulated fight. `rand` is our own generator. */
 /**
  * Where you are in the adventure when you start a Pokéblock fight. The game computes your team's stats there as in any
  * fight (`statsOf`, `maxHp`): levels count up to a zone's or event's cap, ranks above an Elite zone's or League's
@@ -120,22 +119,45 @@ export interface SaveAdvPlace {
   league?: { tier?: number } | null;
 }
 
-export function simulateBloc(
-  d: GameData,
-  team: BlocMember[],
-  boss: Species,
-  taste: BlocTaste,
-  rand: () => number,
-  place: FightPlace = {},
-): BlocResult {
+/** A team member ready to fight: everything that stays the same from one simulated fight to the next. */
+interface ReadyMember {
+  def: number;
+  spd: number;
+  hp: number;
+  /** Its hit on the boss at each step, before the roll, crit and special (0 without a damaging move). */
+  hits: number[];
+  /** The boss's type multiplier on it, per boss move. */
+  weak: number[];
+}
+
+/**
+ * One boss, taste and place, set up once for many simulated fights: boss stats per step and each member's move, stats
+ * and damage are worked out the first time they're needed, then reused. Team searches run thousands of fights with the
+ * same Pokémon, so share one of these across them.
+ */
+export interface BlocFight {
+  run: (team: BlocMember[], rand: () => number) => BlocResult;
+}
+
+export function blocFight(d: GameData, boss: Species, taste: BlocTaste, place: FightPlace = {}): BlocFight {
   const R = blocRules(d);
-  const steps = blocSteps(d, taste);
-  const n = team.length;
-  let step = 0,
-    cur = blocBossAt(d, boss, 0, taste),
-    left = cur.hp,
-    total = 0;
-  const mem = team.map((t) => {
+  const states = blocSteps(d, taste).map((_, i) => blocBossAt(d, boss, i, taste));
+  const bossInterval = R.BOSS_S / (taste === 'spe' ? 1 + R.LIKE : 1);
+  const bossMoves = (d.rules.blocBosses.find((b) => b.id === boss.id)?.moves ?? []).map((key) => {
+    const mv = d.moves[key];
+    return mv && mv.power > 0
+      ? {
+          type: mv.type,
+          power: mv.power,
+          spec: mv.cat === 'spec',
+          spread: R.SPREAD.includes(key),
+          stab: boss.types.includes(mv.type) ? 1.5 : 1,
+        }
+      : null;
+  });
+
+  const ready = new WeakMap<BlocMember, ReadyMember>();
+  const prepare = (t: BlocMember): ReadyMember => {
     const lv = Math.min(100, t.ctx.level);
     // Stats where the fight starts (see FightPlace); the damage formula keeps the real level.
     const statLv = place.level ? Math.min(t.ctx.level, place.level) : t.ctx.level;
@@ -144,115 +166,127 @@ export function simulateBloc(
     const key = gameMove(d, t.sp, lv, boss.types);
     const m = key ? d.moves[key] : null;
     const b = d.rules.battle;
-    const hp = place.noHpBoost
-      ? Math.floor(st.hp * Math.min(b.hpLevelMax, 1 + (b.hpLevelScale * statLv) / 100))
-      : battleHp(d, st.hp, statLv);
+    const spec = m?.cat === 'spec';
+    const stab = m && t.sp.types.includes(m.type) ? 1.5 : 1;
+    const eff = m ? Math.max(0.25, typeProduct(d, m.type, boss.types)) : 1;
     return {
-      st,
-      lv,
-      m,
-      cat: m?.cat === 'spec' ? ('spa' as const) : ('atk' as const),
-      stab: m && t.sp.types.includes(m.type) ? 1.5 : 1,
-      hp,
-      ko: null as number | null,
-      dmg: 0,
+      def: st.def,
+      spd: st.spd,
+      hp: place.noHpBoost ? Math.floor(st.hp * Math.min(b.hpLevelMax, 1 + (b.hpLevelScale * statLv) / 100)) : battleHp(d, st.hp, statLv),
+      hits: m
+        ? states.map((s) => dmgFormula(lv, m.power, spec ? st.spa : st.atk, spec ? s.stats.spd : s.stats.def) * stab * eff)
+        : states.map(() => 0),
+      weak: bossMoves.map((mv) => (mv ? typeProduct(d, mv.type, t.sp.types) : 1)),
     };
-  });
-  const bossInterval = R.BOSS_S / (taste === 'spe' ? 1 + R.LIKE : 1);
-  const bossMoves = d.rules.blocBosses.find((b) => b.id === boss.id)?.moves ?? [];
-  let bossAt = bossInterval,
-    mi = Math.floor(rand() * Math.max(1, bossMoves.length));
-  const clock = mem.map((_, i) => ({ hit: 0.3 + (i * R.HIT_S) / n, sp: R.SPECIAL_S * (0.35 + (0.65 * i) / n) }));
-
-  const strike = (i: number, mult: number) => {
-    const a = mem[i];
-    if (!a.m) return;
-    const def = a.cat === 'atk' ? cur.stats.def : cur.stats.spd;
-    const crit = rand() < 1 / 16,
-      roll = 0.85 + 0.15 * rand();
-    const dmg = Math.round(
-      dmgFormula(a.lv, a.m.power, a.st[a.cat], def) *
-        a.stab *
-        Math.max(0.25, typeProduct(d, a.m.type, cur.types)) *
-        roll *
-        (crit ? 1.5 : 1) *
-        mult *
-        R.TEAM_K,
-    );
-    total += dmg;
-    a.dmg += dmg;
-    let rest = dmg;
-    while (rest >= left && step < steps.length - 1) {
-      rest -= left;
-      step++;
-      cur = blocBossAt(d, boss, step, taste);
-      left = cur.hp;
-    }
-    left = Math.max(0, left - rest);
   };
 
-  for (let guard = 0; guard < 20000; guard++) {
-    const up = mem.filter((m) => m.ko == null);
-    if (!up.length) break;
-    let t = bossAt,
-      who = -1,
-      what = 'boss' as 'boss' | 'hit' | 'sp';
-    mem.forEach((m, i) => {
-      if (m.ko != null) return;
-      if (clock[i].sp < t) {
-        t = clock[i].sp;
-        who = i;
-        what = 'sp';
-      }
-      if (clock[i].hit < t) {
-        t = clock[i].hit;
-        who = i;
-        what = 'hit';
-      }
+  const run = (team: BlocMember[], rand: () => number): BlocResult => {
+    const n = team.length;
+    const mem = team.map((t) => {
+      let r = ready.get(t);
+      if (!r) ready.set(t, (r = prepare(t)));
+      return r;
     });
-    if (t >= R.RIPOSTE_S) break;
-    if (what === 'hit') {
-      strike(who, 1);
-      clock[who].hit = t + R.HIT_S * (0.92 + 0.16 * rand());
-    } else if (what === 'sp') {
-      strike(who, R.SPECIAL_X);
-      clock[who].sp = t + R.SPECIAL_S;
-      clock[who].hit = Math.max(clock[who].hit, t + 1);
-    } else {
-      const key = bossMoves[mi++ % bossMoves.length];
-      const mv = key ? d.moves[key] : null;
-      if (mv && mv.power > 0) {
-        const spread = R.SPREAD.includes(key);
-        const atk = mv.cat === 'spec' ? cur.stats.spa : cur.stats.atk;
-        const stab = boss.types.includes(mv.type) ? 1.5 : 1;
-        const targets = spread ? up : [up[Math.floor(rand() * up.length)]];
-        for (const tg of targets) {
-          const def = mv.cat === 'spec' ? tg.st.spd : tg.st.def;
-          const mon = team[mem.indexOf(tg)];
-          const dmg = Math.round(
-            dmgFormula(cur.level, mv.power, atk, def) *
-              stab *
-              typeProduct(d, mv.type, mon.sp.types) *
-              (0.85 + 0.15 * rand()) *
-              (spread ? R.SPREAD_X : 1) *
-              R.BOSS_K,
-          );
-          tg.hp = Math.max(0, tg.hp - dmg);
-          if (!tg.hp) tg.ko = t;
+    const hp = mem.map((m) => m.hp);
+    const ko: (number | null)[] = mem.map(() => null);
+    const dmgBy = mem.map(() => 0);
+    /** Members still standing, in team order. */
+    let up = mem.map((_, i) => i);
+    let step = 0,
+      left = states[0].hp,
+      total = 0;
+    let bossAt = bossInterval,
+      mi = Math.floor(rand() * Math.max(1, bossMoves.length));
+    const hitAt = mem.map((_, i) => 0.3 + (i * R.HIT_S) / n);
+    const spAt = mem.map((_, i) => R.SPECIAL_S * (0.35 + (0.65 * i) / n));
+
+    const strike = (i: number, mult: number) => {
+      const hit = mem[i].hits[step];
+      if (!hit) return;
+      const crit = rand() < 1 / 16,
+        roll = 0.85 + 0.15 * rand();
+      const dmg = Math.round(hit * roll * (crit ? 1.5 : 1) * mult * R.TEAM_K);
+      total += dmg;
+      dmgBy[i] += dmg;
+      let rest = dmg;
+      while (rest >= left && step < states.length - 1) {
+        rest -= left;
+        step++;
+        left = states[step].hp;
+      }
+      left = Math.max(0, left - rest);
+    };
+
+    for (let guard = 0; guard < 20000 && up.length; guard++) {
+      let t = bossAt,
+        who = -1,
+        special = false;
+      for (const i of up) {
+        if (spAt[i] < t) {
+          t = spAt[i];
+          who = i;
+          special = true;
+        }
+        if (hitAt[i] < t) {
+          t = hitAt[i];
+          who = i;
+          special = false;
         }
       }
-      bossAt = t + bossInterval;
+      if (t >= R.RIPOSTE_S) break;
+      if (who >= 0 && !special) {
+        strike(who, 1);
+        hitAt[who] = t + R.HIT_S * (0.92 + 0.16 * rand());
+      } else if (who >= 0) {
+        strike(who, R.SPECIAL_X);
+        spAt[who] = t + R.SPECIAL_S;
+        hitAt[who] = Math.max(hitAt[who], t + 1);
+      } else {
+        const k = mi++ % bossMoves.length;
+        const mv = bossMoves[k];
+        if (mv) {
+          const cur = states[step];
+          const atk = mv.spec ? cur.stats.spa : cur.stats.atk;
+          const targets = mv.spread ? up : [up[Math.floor(rand() * up.length)]];
+          for (const i of targets) {
+            const m = mem[i];
+            const dmg = Math.round(
+              dmgFormula(cur.level, mv.power, atk, mv.spec ? m.spd : m.def) *
+                mv.stab *
+                m.weak[k] *
+                (0.85 + 0.15 * rand()) *
+                (mv.spread ? R.SPREAD_X : 1) *
+                R.BOSS_K,
+            );
+            hp[i] = Math.max(0, hp[i] - dmg);
+            if (!hp[i]) ko[i] = t;
+          }
+          up = up.filter((i) => ko[i] == null);
+        }
+        bossAt = t + bossInterval;
+      }
     }
-  }
-  return {
-    step,
-    pct: left / cur.hp,
-    dmg: total,
-    dmgBy: mem.map((m) => m.dmg),
-    upFor: mem.map((m) => m.ko ?? R.RIPOSTE_S),
-    allKo: mem.every((m) => m.ko != null),
+    return {
+      step,
+      pct: left / states[step].hp,
+      dmg: total,
+      dmgBy,
+      upFor: ko.map((x) => x ?? R.RIPOSTE_S),
+      allKo: !up.length,
+    };
   };
+  return { run };
 }
+
+/** One simulated fight. `rand` is our own generator. */
+export const simulateBloc = (
+  d: GameData,
+  team: BlocMember[],
+  boss: Species,
+  taste: BlocTaste,
+  rand: () => number,
+  place: FightPlace = {},
+): BlocResult => blocFight(d, boss, taste, place).run(team, rand);
 
 /** Blocks for reaching steps 1..step: [flavour key or 'rainbow', count]. On "all" days the flavours rotate. */
 export function blocLoot(d: GameData, taste: BlocTaste, step: number): { taste: number; rainbow: number } {
@@ -306,6 +340,11 @@ export function estimateBloc(
   seed = 1,
   place: FightPlace = {},
 ): BlocEstimate {
+  return estimateFight(blocFight(d, boss, taste, place), team, sims, seed);
+}
+
+/** `estimateBloc` with a fight already set up. */
+export function estimateFight(fight: BlocFight, team: BlocMember[], sims = 60, seed = 1): BlocEstimate {
   let rnd = seed >>> 0 || 1;
   const rand = () => {
     rnd = (rnd + 0x6d2b79f5) | 0;
@@ -319,7 +358,7 @@ export function estimateBloc(
   const dmgBy = team.map(() => 0),
     upFor = team.map(() => 0);
   for (let i = 0; i < sims; i++) {
-    const r = simulateBloc(d, team, boss, taste, rand, place);
+    const r = fight.run(team, rand);
     stepsSeen.push(r.step);
     prog += r.step + (1 - r.pct);
     dmg += r.dmg;
@@ -343,10 +382,11 @@ export function suggestBlocTeam<M extends BlocMember>(
   size = blocRules(d).TEAM,
   sims = 24,
 ): { team: M[]; estimate: BlocEstimate } {
+  const fight = blocFight(d, boss, taste);
   if (pool.length <= size && fittingTop(d, pool, size).bench.length === 0)
-    return { team: pool, estimate: estimateBloc(d, pool, boss, taste, sims * 2) };
+    return { team: pool, estimate: estimateFight(fight, pool, sims * 2) };
   // 1) Solo value: damage over a full fight when it stays up (no boss pressure), times how long it survives in a mixed team.
-  const solo = pool.map((m) => estimateBloc(d, [m], boss, taste, 4).dmg);
+  const solo = pool.map((m) => estimateFight(fight, [m], 4).dmg);
   const order = pool.map((_, i) => ({ i, sp: pool[i].sp })).sort((a, b) => solo[b.i] - solo[a.i]);
   const top = fittingTop(d, order, size);
   const shortlist = [...top.team, ...top.bench].slice(0, size + 10).map((x) => x.i);
@@ -357,29 +397,28 @@ export function suggestBlocTeam<M extends BlocMember>(
       team.filter((_, j) => j !== out).map((i) => pool[i]),
       pool[c].sp,
     );
-  let best = estimateBloc(
-    d,
+  let best = estimateFight(
+    fight,
     team.map((i) => pool[i]),
-    boss,
-    taste,
     sims,
   ).progress;
-  // 2) Swap pass: try each bench candidate in place of each member.
+  // 2) Swap pass: try each bench candidate in place of each member. The fights are seeded, so a candidate that didn't
+  // help this exact team isn't tried again until the team changes.
+  let version = 0;
+  const failedAt = new Map<number, number>();
   for (let pass = 0; pass < 2; pass++) {
     let improved = false;
     for (const c of shortlist) {
-      if (team.includes(c)) continue;
+      if (team.includes(c) || failedAt.get(c) === version) continue;
       let bestSwap = -1,
         bestVal = best;
       for (let j = 0; j < team.length; j++) {
         if (!fits(c, j)) continue;
         const t2 = team.slice();
         t2[j] = c;
-        const v = estimateBloc(
-          d,
+        const v = estimateFight(
+          fight,
           t2.map((i) => pool[i]),
-          boss,
-          taste,
           sims,
         ).progress;
         if (v > bestVal + 1e-3) {
@@ -391,10 +430,11 @@ export function suggestBlocTeam<M extends BlocMember>(
         team[bestSwap] = c;
         best = bestVal;
         improved = true;
-      }
+        version++;
+      } else failedAt.set(c, version);
     }
     if (!improved) break;
   }
   const out = team.map((i) => pool[i]);
-  return { team: out, estimate: estimateBloc(d, out, boss, taste, sims * 3, 7) };
+  return { team: out, estimate: estimateFight(fight, out, sims * 3, 7) };
 }

@@ -14,6 +14,8 @@ import {
 } from '@pokecatch/core';
 import type { HelperJob } from '../workers/jobs.ts';
 import type { SimRequest, SimResponse, WireCandidate } from '../workers/simTypes.ts';
+// Inlined, like the helper threads (see pool.ts).
+import SimWorker from '../workers/sim.worker.ts?worker&inline';
 import { POOL_SIZE, runJobs } from './pool.ts';
 import { useShinyBonus } from './rankings.ts';
 import { useSave } from './save.ts';
@@ -26,13 +28,25 @@ const pending = new Map<number, { ok: (r: SimResponse) => void; ko: (e: Error) =
 /** Runs an event simulation in the background worker, which spreads its estimates over the helper threads. */
 export function simulate(data: GameData, req: SimRequest): Promise<SimResponse> {
   if (!worker) {
-    worker = new Worker(new URL('../workers/sim.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent<{ id: number; res?: SimResponse; error?: string; jid?: number; jobs?: HelperJob[] }>) => {
+    const w = new SimWorker();
+    worker = w;
+    // A dead worker answers nothing: fail what waits on it, and start a fresh one on the next request.
+    w.onerror = (e) => {
+      e.preventDefault();
+      w.terminate();
+      if (worker !== w) return;
+      worker = null;
+      sentData = null;
+      const lost = [...pending.values()];
+      pending.clear();
+      for (const p of lost) p.ko(new Error(e.message || 'The simulator stopped. Reload the page.'));
+    };
+    w.onmessage = (e: MessageEvent<{ id: number; res?: SimResponse; error?: string; jid?: number; jobs?: HelperJob[] }>) => {
       const { jid, jobs } = e.data;
       if (jid != null) {
         runJobs(sentData!, jobs!).then(
-          (results) => worker!.postMessage({ jid, results }),
-          (err: Error) => worker!.postMessage({ jid, error: err.message }),
+          (results) => w.postMessage({ jid, results }),
+          (err: Error) => w.postMessage({ jid, error: err.message }),
         );
         return;
       }

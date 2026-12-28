@@ -3,6 +3,8 @@
 import { toRaw } from 'vue';
 import type { GameData } from '@pokecatch/core';
 import type { HelperJob, HelperJobResult } from '../workers/jobs.ts';
+// Inlined in the page's own script: a tab left open across a deploy can't fetch the old worker file any more.
+import HelperWorker from '../workers/helper.worker.ts?worker&inline';
 
 /**
  * Most helper threads: every core but two, so the page and the rest of the computer keep some (a page can't lower its
@@ -33,7 +35,7 @@ let idle: ReturnType<typeof setTimeout> | undefined;
 
 function spawn(): Helper {
   const h: Helper = {
-    w: new Worker(new URL('../workers/helper.worker.ts', import.meta.url), { type: 'module' }),
+    w: new HelperWorker(),
     data: null,
     task: null,
   };

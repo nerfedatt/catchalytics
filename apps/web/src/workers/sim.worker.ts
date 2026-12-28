@@ -1,5 +1,6 @@
-// Heavy event simulations off the main thread: team suggestions, current-team estimates and level-up picks. The many
-// small estimates inside them go to the helper threads through the page (composables/pool.ts), so they run in parallel.
+// Heavy event simulations off the main thread: team suggestions, current-team estimates and level-up picks. This thread
+// only coordinates: the searches and estimates go to the helper threads through the page (composables/pool.ts), so they
+// run in parallel and one long search never holds up the other pages' requests.
 import {
   allSpecies,
   batched,
@@ -11,23 +12,17 @@ import {
   candyEstimator,
   fighter,
   levelUpPicks,
-  estimateLegend,
-  legendRoles,
   outclassedAt100,
-  planLegend,
-  suggestBlocTeam,
   suggestCandyTeam,
   type BlocEstimate,
   type Candidate,
   type CandyStretchRunner,
   type GameData,
-  type LegendMember,
-  type LegendSetup,
   type StatContext,
   type TypeKey,
 } from '@pokecatch/core';
-import type { HelperJob } from './jobs.ts';
-import type { SimRequest, SimResponse, WireCandidate, WireLegendSetup } from './simTypes.ts';
+import type { BlocTeamResult, HelperJob } from './jobs.ts';
+import type { SimRequest, SimResponse, WireCandidate } from './simTypes.ts';
 
 let data: GameData | null = null;
 /** Helper threads the page may run. */
@@ -72,45 +67,9 @@ function hydrate(list: WireCandidate[]): Candidate[] {
 }
 const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
 
-function legendSetup(d: GameData, s: WireLegendSetup): LegendSetup {
-  const zone = d.rules.legend?.zones.find((z) => z.id === s.zone);
-  if (!zone) throw new Error(`Unknown legend zone ${s.zone}`);
-  return { zone, foe: s.foe, tier: s.tier, weather: s.weather, night: s.night };
-}
-
-/** A hand-edited team, scored with the same runs and seed as the planner's final estimates. */
-function runLegendCheck(d: GameData, req: Extract<SimRequest, { kind: 'legendCheck' }>): SimResponse {
-  const setup = legendSetup(d, req.setup);
-  const shiny = new Set(req.team.filter((c) => c.shiny).map((c) => c.key));
-  const team: LegendMember[] = hydrate(req.team).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
-  const estimate = estimateLegend(d, setup, team, 400, 11);
-  return { kind: 'legendCheck', estimate, roles: legendRoles(d, setup, team, estimate) };
-}
-
-function runLegend(d: GameData, req: Extract<SimRequest, { kind: 'legend' }>): SimResponse {
-  const setup = legendSetup(d, req.setup);
-  const shiny = new Set([...req.pool, ...req.current].filter((c) => c.shiny).map((c) => c.key));
-  const toMember = (list: WireCandidate[]): LegendMember[] => hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
-  const cur = toMember(req.current);
-  const plan = planLegend(d, setup, toMember(req.pool), cur);
-  const back = (t: LegendMember[]): WireCandidate[] => t.map((m) => ({ ...wire(m), ...(m.shiny ? { shiny: true } : {}) }));
-  return {
-    kind: 'legend',
-    team: back(plan.team),
-    estimate: plan.estimate,
-    roles: legendRoles(d, setup, plan.team, plan.estimate),
-    margins: plan.margins.map((m) => ({ alt: m.alt?.key ?? null, win: m.win, delta: m.delta })),
-    game: back(plan.game),
-    gameEstimate: plan.gameEstimate,
-    current: plan.current,
-    currentRoles: plan.current ? legendRoles(d, setup, cur, plan.current) : null,
-  };
-}
-
 async function run(req: SimRequest): Promise<SimResponse> {
   const d = data!;
-  if (req.kind === 'legend') return runLegend(d, req);
-  if (req.kind === 'legendCheck') return runLegendCheck(d, req);
+  if (req.kind === 'legend' || req.kind === 'legendCheck') return (await helperJob({ kind: 'legend', req })) as SimResponse;
   // Same sims and seed as suggestBlocTeam's and suggestCandyTeam's final estimates, so the numbers compare.
   if (req.kind === 'blocCheck')
     return {
@@ -150,8 +109,6 @@ async function run(req: SimRequest): Promise<SimResponse> {
   }
   if (req.kind === 'bloc') {
     const pool = hydrate(req.pool);
-    const boss = byId().get(req.boss)!;
-    const sug = suggestBlocTeam(d, pool, boss, req.taste);
     const current = hydrate(req.current);
     const bloc = (t: Candidate[], sims: number, seed: number) =>
       helperJob({ kind: 'bloc', team: t.map(wire), boss: req.boss, taste: req.taste, sims, seed }) as Promise<BlocEstimate>;
@@ -168,12 +125,19 @@ async function run(req: SimRequest): Promise<SimResponse> {
             place: req.place,
           }) as Promise<BlocEstimate>)
         : null;
+    const found = (await helperJob({ kind: 'blocTeam', pool: req.pool, boss: req.boss, taste: req.taste })) as BlocTeamResult;
+    const sug = { team: hydrate(found.team), estimate: found.estimate };
     // Level-up picks: the 12 strongest under Lv100 (solo damage at Lv100), tried in place of the 3 weakest members.
     // Skipped when you already own the same species at Lv100 that's at least as strong.
     const low = pool.filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool));
-    const solo = await Promise.all(low.map((c) => bloc([{ ...c, ctx: { ...c.ctx, level: 100 } }], 3, 1)));
+    const solo = (await helperJob({
+      kind: 'blocSolo',
+      list: low.map((c) => ({ ...wire(c), ctx: { ...c.ctx, level: 100 } })),
+      boss: req.boss,
+      taste: req.taste,
+    })) as number[];
     const under = low
-      .map((c, i) => ({ c, v: solo[i].dmg }))
+      .map((c, i) => ({ c, v: solo[i] }))
       .sort((a, b) => b.v - a.v)
       .slice(0, 12)
       .map((x) => x.c);

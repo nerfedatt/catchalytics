@@ -114,11 +114,15 @@ watch(
 const teamTitle = computed(() => (edited.value ? 'Your edited team' : saved.value ? 'Your saved team' : 'Suggested team'));
 const busy = ref(false);
 const error = ref('');
+/** The latest search: late answers for another boss, taste or pool are dropped. */
+let runId = 0;
 async function run() {
   const d = data.value;
   if (!d || !free.value.length) return;
+  const id = ++runId;
   if (saved.value) {
     res.value = null;
+    busy.value = false;
     recheck();
     return;
   }
@@ -133,11 +137,11 @@ async function run() {
       taste: taste.value,
       ...(place.value ? { place: place.value } : {}),
     });
-    if (r.kind === 'bloc' && !saved.value) res.value = r;
+    if (id === runId && r.kind === 'bloc' && !saved.value) res.value = r;
   } catch (e) {
-    error.value = (e as Error).message;
+    if (id === runId) error.value = (e as Error).message;
   } finally {
-    busy.value = false;
+    if (id === runId) busy.value = false;
   }
 }
 watch(
