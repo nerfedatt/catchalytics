@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.30] - 2026-12-28
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
 ### Changed
 
 - **Pokéblock Boss:** the team search runs 2.5 to 3 times faster, with the same results.
