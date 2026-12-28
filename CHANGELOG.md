@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **Pokéblock Boss:** the team search runs 2.5 to 3 times faster, with the same results.
+- **Team searches** (Pokéblock Boss, Legendary Bosses) run on the helper threads, so a long one no longer holds up the other pages' sims.
+
+### Fixed
+
+- **"Simulating…" that never ends:** if the sim thread fails, the page shows an error and the next sim starts a new thread. The threads now come with the page itself, so a tab left open across an update can still start them.
+- **Pokéblock Boss:** switching boss or taste quickly no longer shows a late result for the previous one.
+
 ## [0.6.29] - 2026-12-27
 
 **Game:** v0.6.35, build `app.443c0fff1a`
