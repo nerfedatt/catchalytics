@@ -19,6 +19,7 @@ import {
 import PokemonDetail from '../components/PokemonDetail.vue';
 import NotificationBell from '../components/NotificationBell.vue';
 import SaveLoader from '../components/SaveLoader.vue';
+import TypeRadar from '../components/TypeRadar.vue';
 import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { gameDay, useSave } from '../composables/save.ts';
 import { gradeColor, roman } from '../ui.ts';
@@ -166,6 +167,8 @@ const tierColor = (t: number) => data.value?.tiers[t]?.color ?? '#888';
         </div>
       </section>
     </div>
+
+    <TypeRadar v-if="bonus" :bonus="bonus" @open="(species, mon) => (opened = { species, mon, shiny: !!mon.shiny })" />
 
     <section class="panel">
       <div class="panel-head blue">💪 Your strongest (overall) <RouterLink to="/ranking" class="aside">Full ranking ›</RouterLink></div>
