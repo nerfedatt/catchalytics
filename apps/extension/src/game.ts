@@ -119,8 +119,12 @@ function readTower(): Live['tower'] | null {
   return stages.length ? { week: climbWeek.get(el) ?? towerWeek(), stages } : null;
 }
 
+/** False once the extension was reloaded or updated: this copy of the script is cut off, and the tab needs a refresh. */
+const connected = () => !!chrome.runtime?.id;
+
 /** Copies the current save into the extension's storage. Returns whether there was one. */
 async function copySave(): Promise<boolean> {
+  if (!connected()) return false;
   const text = localStorage.getItem(SAVE_KEY);
   if (!text) return false;
   await chrome.storage.local.set({ save: { text, at: Date.now() } });
@@ -177,6 +181,7 @@ function readLive(): Live {
 
 let lastLive = '';
 async function copyLive(): Promise<void> {
+  if (!connected()) return;
   const live = readLive();
   if (!live.candy && !live.raid && !live.bloc && !live.under && !live.wb && !live.tower) return;
   // Compare without the read time, so an unchanged screen isn't written again.
@@ -199,7 +204,8 @@ document.addEventListener('visibilitychange', () => {
 });
 // The home screen is re-rendered often: look again shortly after each change, at most every 2 s.
 let pending = 0;
-new MutationObserver(() => {
+new MutationObserver((_changes, observer) => {
+  if (!connected()) return observer.disconnect();
   // Date new tiles as soon as they appear, not when the throttled read runs (which may be after midnight).
   stampTiles();
   if (pending) return;
