@@ -8,7 +8,7 @@ Catch + analytics. An unofficial, **read-only** companion for [Poke'Catch](https
 
 ## Features
 
-- **Dashboard**: resources, today's activity checklist (each item opens its event page), Pokédex and shiny-dex progress (with your shiny stat bonus per region), your strongest Pokémon.
+- **Dashboard**: resources, today's activity checklist (each item opens its event page), Pokédex and shiny-dex progress (with your shiny stat bonus per region), your strength by type and which Pokémon to raise next, your strongest Pokémon.
 - **Overall ranking**: every species graded across the general matchups. Normal or shiny view; Pokémon you don't own are greyed out, as in the Pokédex. With your save loaded, each card also shows how _your_ copy scores (level, rank, shiny bonus, taste).
 - **Event pages** (Underground, Pokéblock boss, Candy Factory, Shiny raid): a ranking against that event's real opponents, and a Team tab that suggests a team from your free Pokémon, compares it with your current team and your last real result, and lists the level-ups that would help most. The Pokéblock fight and the Candy Factory rules are ported from the game's code and checked against real results.
 - **Battle Tower**: an estimate of the floor your box can reach this week, stage by stage, and one list of the rank-ups, level-ups, tastes and evolutions that gain the most floors.
