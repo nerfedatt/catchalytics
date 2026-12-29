@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.34] - 2026-12-29
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
 ### Fixed
 
 - **Extension:** no more "Extension context invalidated" errors from tabs left open while it's reloaded or updated. Those tabs still need a refresh.
