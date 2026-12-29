@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.33] - 2026-12-29
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
 ### Changed
 
 - **Battle Tower power-ups:** a rank-up now goes as high as your gems allow, up to rank V, with the total gems and candies. Tick the box to see rank V for all.
