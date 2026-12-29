@@ -15,6 +15,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 window.addEventListener('message', async (e: MessageEvent) => {
   if (e.source !== window || e.origin !== location.origin || e.data?.source !== PAGE) return;
+  // The extension was reloaded: this copy of the script is cut off until the tab is refreshed.
+  if (!chrome.runtime?.id) return;
   if (e.data.type === 'ping') post({ type: 'hello' });
   if (e.data.type !== 'get-save') return;
   try {
