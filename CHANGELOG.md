@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- **Weekly list:** the Legendary Mega Raid now follows your save: it shows this week's boss and your step once you start, and is ticked when you catch the shiny. It always showed as not done before.
+
 ## [0.6.30] - 2026-12-28
 
 **Game:** v0.6.35, build `app.443c0fff1a`
