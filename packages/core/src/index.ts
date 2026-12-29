@@ -35,3 +35,4 @@ export * from './weekly.ts';
 export * from './where.ts';
 export * from './taste.ts';
 export * from './meta.ts';
+export * from './typestrength.ts';
