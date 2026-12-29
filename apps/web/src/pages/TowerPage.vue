@@ -30,7 +30,7 @@ import type { WireCandidate } from '../workers/simTypes.ts';
 const { data } = useGameData();
 const { save } = useSave();
 const { all } = useCandidates(data, 1);
-const { bestCopies, rankUpOf, levelCost, tasteUpOf, evolutionsOf, overall } = useUpgrades(data, all);
+const { bestCopies, rankUpTo, rankUpMax, levelCost, tasteUpOf, evolutionsOf, overall } = useUpgrades(data, all);
 const rules = computed(() => data.value?.rules.tower ?? null);
 
 /** Who the game sends: the PC and Underground expeditions, not the Day Care. */
@@ -113,33 +113,53 @@ interface Upgrade {
 }
 /** Candidates tried per kind, strongest first: the rest would hardly be sent out. */
 const PER_KIND = 50;
+/** More rank-ups: a rare Pokémon your gems take to rank III can gain more than a common one at rank V. */
+const PER_RANK = 120;
 const candidates = computed<Upgrade[]>(() => {
   const d = data.value,
     r = rules.value;
   if (!d || !r || !overall.value) return [];
   const fights = (level: number) => level >= r.LEVEL_MAX - r.MARGIN;
-  const strongest = (list: Upgrade[]) =>
+  // The strongest copies of each species in the box now: only one climbs, so an upgrade that stays behind another copy is no use.
+  const copies = new Map<number, { uid: string; s: number }[]>();
+  for (const x of box.value) {
+    const list = copies.get(x.sp.id) ?? [];
+    list.push({ uid: x.mon.uid, s: towerStrength(statsOf(x.sp, x.wire.ctx)) });
+    copies.set(x.sp.id, list);
+  }
+  const strongest = (list: Upgrade[], n = PER_KIND) =>
     list
       .map((u) => ({ u, s: towerStrength(statsOf(u.sp, u.ctx)) }))
+      .filter(({ u, s }) => !copies.get(u.sp.id)?.some((c) => c.uid !== u.x.mon.uid && c.s >= s))
       .sort((a, b) => b.s - a.s)
-      .slice(0, PER_KIND)
+      .slice(0, n)
       .map(({ u }) => u);
   const mine = bestCopies.value.filter(climbs);
   const up = (kind: Kind, x: OwnedMon, o: Partial<Upgrade> & Pick<Upgrade, 'ctx' | 'what'>): Upgrade => ({
-    key: `${kind}:${x.mon.uid}:${o.sp?.id ?? ''}`,
+    key: `${kind}:${x.mon.uid}:${o.sp?.id ?? ''}:${o.ctx.rank ?? 0}`,
     kind,
     x,
     sp: x.sp,
     payable: true,
     ...o,
   });
-  const ranks = mine.flatMap((x) => {
-    const k = rankUpOf(x);
-    return k ? [up('rank', x, { ctx: k.ctx, what: `→ R${roman(k.ctx.rank)}`, cost: k.cost, note: k.note, payable: k.have >= k.need })] : [];
-  });
+  // As far as your gems go, and all the way to the top rank when they don't reach it.
+  const ranks = mine.flatMap((x) =>
+    [rankUpMax(x), rankUpTo(x, d.rules.rankMax)].flatMap((k, i, [paid]) =>
+      k && (i === 0 || k.ctx.rank !== paid?.ctx.rank)
+        ? [up('rank', x, { ctx: k.ctx, what: `→ R${roman(k.ctx.rank)}`, cost: k.cost, note: k.note, payable: i === 0 })]
+        : [],
+    ),
+  );
   return [
-    ...strongest(ranks.filter((u) => u.payable)),
-    ...strongest(ranks.filter((u) => !u.payable)),
+    ...strongest(
+      ranks.filter((u) => u.payable),
+      PER_RANK,
+    ),
+    ...strongest(
+      ranks.filter((u) => !u.payable),
+      PER_RANK,
+    ),
     ...strongest(
       mine
         .filter((x) => x.mon.level < 100 && x.mon.level >= 20)
@@ -175,12 +195,14 @@ useQueryState({
 const SHOWN = 40;
 /** Under this, an upgrade changes nothing you'd notice. */
 const MIN_GAIN = 0.02;
-const useful = computed(() =>
-  candidates.value
+const useful = computed(() => {
+  const found = candidates.value
     .map((u) => ({ ...u, gain: gains.value?.get(u.key) ?? 0 }))
-    .filter((u) => u.gain >= MIN_GAIN && (u.payable || allRanks.value))
-    .sort((a, b) => b.gain - a.gain),
-);
+    .filter((u) => u.gain >= MIN_GAIN && (u.payable || allRanks.value));
+  // One rank-up a Pokémon: with the box ticked, the top rank instead of the one your gems reach.
+  const toTop = new Set(found.filter((u) => !u.payable).map((u) => u.x.mon.uid));
+  return found.filter((u) => u.kind !== 'rank' || !u.payable || !toTop.has(u.x.mon.uid)).sort((a, b) => b.gain - a.gain);
+});
 const kinds = computed(() => KINDS.map((k) => ({ ...k, n: useful.value.filter((u) => u.kind === k.key).length })).filter((k) => k.n));
 const list = computed(() => useful.value.filter((u) => !kind.value || u.kind === kind.value).slice(0, SHOWN));
 
@@ -356,7 +378,8 @@ const openedMon = computed(() => {
         </div>
         <p class="muted note">
           Gains come from the same climb without the luck, so they compare well with each other; doing several adds up to a little less than
-          the sum. A rank-up counts once the Pokémon is back at Lv100: until then it's out of the climb.
+          the sum. Rank-ups go as high as your gems allow (tick the box to see rank V for all). A rank-up counts once the Pokémon is back at
+          Lv100: until then it's out of the climb.
         </p>
       </div>
     </section>

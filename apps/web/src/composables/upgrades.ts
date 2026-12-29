@@ -100,22 +100,41 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
     return [...m.values()];
   });
 
-  /** The next rank of a Lv100 copy: rank+1 gems of its tier in either of its types. Null below Lv100 or at the top rank. */
-  function rankUpOf(x: OwnedMon): RankUp | null {
+  /**
+   * A Lv100 copy taken to rank `to`: each rank r costs r gems of its tier in either of its types, and starts again at
+   * Lv5. Null below Lv100, or when it has that rank already.
+   */
+  function rankUpTo(x: OwnedMon, to: number): RankUp | null {
     const d = data.value,
       r = x.mon.rank ?? 0;
-    if (!d || x.mon.level < 100 || r >= d.rules.rankMax) return null;
-    const need = r + 1,
+    if (!d || x.mon.level < 100 || to <= r || to > d.rules.rankMax) return null;
+    const steps = Array.from({ length: to - r }, (_, i) => r + 1 + i);
+    const need = steps.reduce((a, n) => a + n, 0),
       tier = gemTierOf(x.sp),
       have = x.sp.types.reduce((a, t) => a + gemCount(t, tier), 0);
+    const candies = Math.round(steps.reduce((a, n) => a + bigCandies(5, n), 0));
     return {
       x,
       need,
       have,
       cost: `${need} ${tierName(tier).toLowerCase()} ${x.sp.types.join('/')} gem${need > 1 ? 's' : ''} (have ${have})`,
-      note: `Back to Lv5: ≈${Math.round(bigCandies(5, r + 1))} Big Candies to Lv100 again`,
-      ctx: { ...x.wire.ctx, rank: r + 1, level: 100 },
+      note:
+        steps.length > 1
+          ? `Back to Lv5 ${steps.length} times: ≈${candies} Big Candies in all to end at Lv100`
+          : `Back to Lv5: ≈${candies} Big Candies to Lv100 again`,
+      ctx: { ...x.wire.ctx, rank: to, level: 100 },
     };
+  }
+  /** The next rank. */
+  const rankUpOf = (x: OwnedMon) => rankUpTo(x, (x.mon.rank ?? 0) + 1);
+  /** The highest rank your gems pay for, one step at a time. Null when they don't pay for the next one. */
+  function rankUpMax(x: OwnedMon): RankUp | null {
+    let best: RankUp | null = null;
+    for (let to = (x.mon.rank ?? 0) + 1; ; to++) {
+      const k = rankUpTo(x, to);
+      if (!k || k.have < k.need) return best;
+      best = k;
+    }
   }
 
   const levelCost = (x: OwnedMon) => `≈${Math.max(1, Math.round(bigCandies(x.mon.level, x.mon.rank ?? 0)))} Big Candies`;
@@ -185,5 +204,20 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
     return out;
   }
 
-  return { gems, gemCount, gemRarity, tierName, itemName, overall, gradeOf, bestCopies, rankUpOf, levelCost, tasteUpOf, evolutionsOf };
+  return {
+    gems,
+    gemCount,
+    gemRarity,
+    tierName,
+    itemName,
+    overall,
+    gradeOf,
+    bestCopies,
+    rankUpOf,
+    rankUpTo,
+    rankUpMax,
+    levelCost,
+    tasteUpOf,
+    evolutionsOf,
+  };
 }
