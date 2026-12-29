@@ -35,10 +35,29 @@ export function chromaRun(save: RawSave | null | undefined, zone: LegendZone, fo
   return zone.forms ? e?.cxf?.[String(form)] : e?.cx;
 }
 
+/** Paris date, as YYYY-MM-DD. */
+const parisDate = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(t);
 /** Paris weekday (0 Sunday … 6 Saturday). The legendary Mega raid opens on Tuesdays (`MegaRaid` day 2). */
-const parisDay = (t: number) =>
-  new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(t) + 'T12:00:00Z').getUTCDay();
+const parisDay = (t: number) => new Date(parisDate(t) + 'T12:00:00Z').getUTCDay();
 export const MEGA_RAID_DAY = 2;
+
+/**
+ * This week's legendary Mega raid, from your own progress: the boss you captured, beat or caught shiny since Tuesday
+ * (Paris). The save doesn't name the boss of the week, so it's undefined until your first step, and on Mondays.
+ */
+export function megaRaidRun(game: GameData, save: RawSave, now = Date.now()) {
+  const since = (parisDay(now) - MEGA_RAID_DAY + 7) % 7;
+  if (since === 6) return undefined;
+  const tuesday = new Date(Date.parse(parisDate(now) + 'T12:00:00Z') - since * 86_400_000).toISOString().slice(0, 10);
+  const runs = (game.rules.legend?.zones ?? []).flatMap((zone) => {
+    const e = zone.mega ? save.elite?.[String(zone.id)] : undefined;
+    if (!e) return [];
+    const at = Math.max(0, ...[e.mc?.caught, e.cx?.won, e.cx?.caught, ...Object.values(e.r?.ats ?? {})].map((t) => t ?? 0));
+    const captured = !!e.mc?.caught || e.got?.[1] === 'capture';
+    return at && parisDate(at) >= tuesday ? [{ zone, at, captured, tier: e.r?.t ?? 0, shiny: e.cx }] : [];
+  });
+  return runs.sort((a, b) => b.at - a.at)[0];
+}
 
 export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now()): WeeklyItem[] {
   const S = save as RawSave & {
@@ -127,15 +146,35 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
   });
 
   // Legendary Mega raid: Tuesdays (Paris) after the Kalos League; its boss comes from the game's server.
+  // Done once its shiny is caught, the last step after its capture and Elite I–V.
   const open = leagueDone(game, save, 'kalos');
   const days = (MEGA_RAID_DAY - parisDay(now) + 7) % 7;
+  const raid = open ? megaRaidRun(game, save, now) : undefined;
+  const raidDone = !!raid && raid.captured && raid.tier >= 5 && !!raid.shiny?.caught;
+  const step = !raid
+    ? ''
+    : raidDone
+      ? '✦ caught'
+      : !raid.captured
+        ? 'to catch'
+        : raid.tier < 5
+          ? `Elite ${['–', 'I', 'II', 'III', 'IV'][raid.tier]}/V`
+          : raid.shiny?.won
+            ? '✦ to catch'
+            : '✦ to beat';
   out.push({
     key: 'megaraid',
     label: 'Legendary Mega Raid',
     icon: '💠',
-    path: '/legends',
-    done: false,
-    progress: !open ? 'Win the Kalos League' : days === 0 ? 'Open today' : `Tuesday, in ${days} day${days > 1 ? 's' : ''}`,
+    path: raid ? `/legends?zone=${raid.zone.id}` : '/legends',
+    done: raidDone,
+    progress: !open
+      ? 'Win the Kalos League'
+      : raid && (raidDone || days === 0)
+        ? `${nameOf(raid.zone.id)?.name ?? raid.zone.name} · ${step}`
+        : days === 0
+          ? 'Open today'
+          : `Tuesday, in ${days} day${days > 1 ? 's' : ''}`,
     ...(open ? {} : { locked: true }),
   });
   return out;
