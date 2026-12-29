@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **Battle Tower power-ups:** a rank-up now goes as high as your gems allow, up to rank V, with the total gems and candies. Tick the box to see rank V for all.
+- `npm run build` builds the extension too.
+
+### Fixed
+
+- **Battle Tower power-ups:** more rank-ups are tried, and copies that stay behind a stronger one of the same species are left out. Good rank-ups were missing.
+
 ## [0.6.32] - 2026-12-29
 
 **Game:** v0.6.35, build `app.443c0fff1a`
