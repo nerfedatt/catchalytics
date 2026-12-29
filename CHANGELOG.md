@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.32] - 2026-12-29
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
 ### Added
 
 - **Dashboard:** "Strength by type", a polygon of how strong your best six Pokémon of each type are, now and with everything at Lv. 100, rank V. Pick a type to see its six and which Pokémon to raise next.
