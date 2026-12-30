@@ -18,6 +18,7 @@ import {
   metaGrade,
   metaMatchups,
   planLegend,
+  planTaste,
   scaleFromMedian,
   scoreIn,
   simTowerRuns,
@@ -36,6 +37,8 @@ import {
   type RunEstimate,
   type Species,
   type StatContext,
+  type StatKey,
+  type TastePlan,
   type TowerStage,
   type TypeKey,
 } from '@pokecatch/core';
@@ -74,6 +77,8 @@ export type HelperJob =
   | { kind: 'metaScales'; opts: MatchupOptions; part: number; parts: number }
   /** Meta grades: listed species in slice `part` of `parts` (when `shinyBonus` is set), and `copies`. */
   | { kind: 'meta'; req: MetaRequest; medians: [string, number][]; part: number; parts: number }
+  /** Best taste of one Pokémon by its Meta grade. `keep`: see `bestTaste`. */
+  | { kind: 'metaTaste'; opts: MatchupOptions; id: number; ctx: StatContext; keep?: StatKey; medians: [string, number][] }
   /** Grade median of one matchup (by `matchupId`) among `matchups(d, opts)`. */
   | { kind: 'median'; opts: MatchupOptions; id: string }
   /** Underground guard check of a team in a theme. */
@@ -96,6 +101,7 @@ export interface HelperJobResult {
   legend: SimResponse;
   metaScales: [string, number][];
   meta: MetaResponse;
+  metaTaste: TastePlan;
   median: number;
   underHint: ReturnType<typeof startFloorHint>;
   underRun: RunEstimate;
@@ -199,7 +205,16 @@ export function jobRunner(d: GameData) {
     } else if (j.kind === 'legend') out = legend(j.req);
     else if (j.kind === 'metaScales')
       out = slice(metaMatchups(d, j.opts), j.part, j.parts).map((m): [string, number] => [matchupId(m), gradeMedian(d, m)]);
-    else if (j.kind === 'median') {
+    else if (j.kind === 'metaTaste') {
+      const sp = byId.get(j.id);
+      if (!sp) throw new Error(`No species ${j.id}`);
+      const med = new Map(j.medians);
+      const list = metaMatchups(d, j.opts);
+      const scales = new Map(list.map((m) => [m, scaleFromMedian(med.get(matchupId(m)) ?? gradeMedian(d, m))]));
+      const grade = (taste: StatContext['taste']) =>
+        metaGrade(list, (m) => scales.get(m)!(scoreIn(d, sp, m, { ...j.ctx, taste }).score)).grade;
+      out = planTaste(d, sp, grade, j.keep);
+    } else if (j.kind === 'median') {
       const mu = matchups(d, j.opts).find((m) => matchupId(m) === j.id);
       if (!mu) throw new Error(`No matchup ${j.id}`);
       out = gradeMedian(d, mu);

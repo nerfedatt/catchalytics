@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   REGIONS,
   STAT_KEYS,
@@ -20,9 +20,10 @@ import {
   type Species,
   type StatContext,
   type StatKey,
+  type TastePlan,
 } from '@pokecatch/core';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { allGrades, GENERIC_SHINY_BONUS, META_KEY, scaleFor } from '../composables/rankings.ts';
+import { allGrades, GENERIC_SHINY_BONUS, META_KEY, metaTaste, scaleFor } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { FLAVORS, gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
 import FamilyTree from './FamilyTree.vue';
@@ -129,7 +130,7 @@ const meta = computed(() => {
 });
 const selected = ref(props.matchupKey);
 const metaOn = computed(() => selected.value === META_KEY && !!meta.value);
-/** The matchup for the per-opponent panel and the taste plan; Overall while Meta (not a single fight) is picked. */
+/** The matchup for the per-opponent panel (and the taste plan, outside Meta); Overall while Meta (not a single fight) is picked. */
 const sel = computed(() => grades.value.find((g) => g.matchup.key === selected.value) ?? grades.value[0]);
 
 const base = computed(() => props.species.stats);
@@ -251,26 +252,54 @@ const myTaste = computed(() => {
     }));
   return { h: t.h, hFrom: plain[t.h], hTo: full[t.h], likes };
 });
-/** Best taste for the selected matchup, by our grade, on your copy (level, rank, shiny) or Lv100 R0: see `bestTaste`. */
+/** Best taste by the Meta grade, from a helper thread: null while it's worked out, or if that failed. */
+const metaPlan = shallowRef<TastePlan | null>(null);
+const metaPlanFailed = ref(false);
+watch(
+  () => (metaOn.value ? ([d.value, props.species.id, mineCtx.value ?? ctx.value, myTaste.value?.h] as const) : null),
+  async (q, _old, onCleanup) => {
+    let stale = false;
+    onCleanup(() => (stale = true));
+    metaPlan.value = null;
+    metaPlanFailed.value = false;
+    if (!q) return;
+    try {
+      const plan = await metaTaste(...q);
+      if (!stale) metaPlan.value = plan;
+    } catch (err) {
+      console.error('Meta taste:', (err as Error).message);
+      if (!stale) metaPlanFailed.value = true;
+    }
+  },
+  { immediate: true },
+);
+/** Best taste for the grade picked in Grades, on your copy (level, rank, shiny) or Lv100 R0: see `bestTaste`. */
 const tastePlan = computed(() => {
+  const mine = !!mineCtx.value;
+  if (metaOn.value) {
+    const plan = metaPlan.value;
+    return plan && { ...plan, label: 'Meta', mine, best: plan.grade, current: myTaste.value ? (meta.value?.mine?.grade ?? null) : null };
+  }
   const mu = sel.value.matchup;
   const scale = scaleFor(d.value, mu);
   const c = mineCtx.value ?? ctx.value;
   const plan = bestTaste(d.value, props.species, mu, c, scale, myTaste.value?.h);
   const current = myTaste.value ? scale(scoreIn(d.value, props.species, mu, c).score) : null;
-  return { ...plan, label: mu.label, mine: !!mineCtx.value, best: plan.grade, current };
+  return { ...plan, label: mu.label, mine, best: plan.grade, current };
 });
 const nextHint =
-  'Runner-up: the best pair that likes a different stat. Within 2 points it is a near tie: pick by use ' +
-  '(the attack stat for raids and fast KOs, the weaker defence to last longer).';
+  'Runner-up: the best pair that likes a different stat. Within 2 points it is a near tie: choose by use ' +
+  '(the attack stat for raids and fast KOs, the weaker defence to last longer). It can grade up to 1 point above the ' +
+  'pick, which prefers the main attack stat on a tie.';
 const planHint = computed(
   () =>
-    `Best taste by our grade for the matchup picked in Grades (${tastePlan.value.label}), on ` +
-    `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: every liked (+20%) and hated (−20%) pair is graded. ` +
-    `No grade counts Speed (it only sets turn order), so hating it is free. ` +
-    `The main attack stat wins when its best pair is within 1 point of the best. ` +
-    `Grade with no taste → with the best one` +
-    (tastePlan.value.current != null ? `; your current taste gives ${Math.round(tastePlan.value.current)}.` : '.'),
+    tastePlan.value &&
+    `Recommended taste by our ${tastePlan.value.label} grade (any row picked in Grades works too), on ` +
+      `${tastePlan.value.mine ? 'your copy' : 'Lv100, rank 0'}: every liked (+20%) and hated (−20%) pair is graded. ` +
+      `No grade counts Speed (it only sets turn order), so hating it is free. ` +
+      `The main attack stat wins when its best pair is within 1 point of the best. ` +
+      `Grade with no taste → with the best one` +
+      (tastePlan.value.current != null ? `; your current taste gives ${Math.round(tastePlan.value.current)}.` : '.'),
 );
 
 const glow = computed(() => {
@@ -330,7 +359,7 @@ const metaHint = computed(
   () =>
     `${meta.value?.mine ? 'Species at Lv100, rank 0, and your copy.' : 'Lv100, rank 0.'} Each boss's grade goes through ` +
     `a bounded curve (one crushed boss can't carry the rest), averaged per content, then the contents weigh the same. ` +
-    `Same as the Rankings' Meta tab; the taste plan uses Overall here.`,
+    `Same as the Rankings' Meta tab.`,
 );
 
 const onKey = (e: KeyboardEvent) => {
@@ -462,7 +491,29 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
               >
             </p>
 
-            <h3>Taste</h3>
+            <h3 class="sthead">
+              Taste
+              <span class="seg mini">
+                <button
+                  class="btn"
+                  :class="{ on: !metaOn && sel === grades[0] }"
+                  title="Grade tastes by Overall"
+                  @click="selected = grades[0].matchup.key"
+                >
+                  Overall
+                </button>
+                <button
+                  class="btn"
+                  :class="{ on: metaOn }"
+                  :disabled="!meta"
+                  title="Grade tastes by Meta: this season's bosses and biomes"
+                  @click="selected = META_KEY"
+                >
+                  Meta
+                </button>
+              </span>
+              <small v-if="!metaOn && sel !== grades[0]" class="muted">by {{ sel.matchup.label }}</small>
+            </h3>
             <p v-if="!myCopy" class="muted tline">You don't own this one{{ shiny ? ' as a shiny' : '' }}.</p>
             <p v-else-if="!myTaste" class="tline">
               Not set yet (<b>???</b> in the game).
@@ -489,14 +540,17 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                 >
               </p>
             </template>
-            <p class="tline">
-              <span class="hint" :title="planHint">Best</span>: <span class="good">likes</span> <FlavorText :stat="tastePlan.like" />,
-              <span class="bad">hates</span> <FlavorText :stat="tastePlan.hate" />
+            <p v-if="!tastePlan" class="tline muted">
+              {{ metaPlanFailed ? "Couldn't grade tastes on the Meta." : 'Grading tastes on the Meta…' }}
+            </p>
+            <p v-else class="tline">
+              <span class="hint" :title="planHint ?? undefined">Pick</span>: <span class="good">likes</span>{{ ' '
+              }}<FlavorText :stat="tastePlan.like" />, <span class="bad">hates</span> <FlavorText :stat="tastePlan.hate" />
               <span class="muted"
                 >· {{ Math.round(tastePlan.g0) }} → <b class="good">{{ Math.round(tastePlan.best) }}</b></span
               >
             </p>
-            <p v-if="tastePlan.next" class="tline muted">
+            <p v-if="tastePlan?.next" class="tline muted">
               <span class="hint" :title="nextHint">Next</span>: likes <FlavorText :stat="tastePlan.next.like" />, hates
               <FlavorText :stat="tastePlan.next.hate" /> · {{ Math.round(tastePlan.next.grade) }}
               <template v-if="Math.round(tastePlan.best) - Math.round(tastePlan.next.grade) <= 2">· near tie</template>
