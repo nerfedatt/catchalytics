@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Pokémon card:** an Overall / Meta switch on Taste. It picks the same row in Grades; any other row there still works.
+
+### Changed
+
+- **Pokémon card:** the recommended taste is labelled "Pick" instead of "Best", since the runner-up can grade up to 1 point higher: on a tie the main attack stat is preferred.
+
+### Fixed
+
+- **Pokémon card:** with Meta picked, the taste advice is graded on the Meta. It used Overall.
+
 ## [0.6.34] - 2026-12-29
 
 **Game:** v0.6.35, build `app.443c0fff1a`
