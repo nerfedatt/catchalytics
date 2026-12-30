@@ -39,8 +39,11 @@ export function bestTaste(
   /** Your copy's hated stat: kept on an exact tie, since a reroll costs a rainbow block for nothing. */
   keep?: StatKey,
 ): TastePlan {
-  const c0: StatContext = { ...ctx, taste: undefined };
-  const g = (taste: StatContext['taste']) => scale(scoreIn(data, sp, mu, { ...c0, taste }).score);
+  return planTaste(data, sp, (taste) => scale(scoreIn(data, sp, mu, { ...ctx, taste }).score), keep);
+}
+
+/** `bestTaste` with any grade, e.g. the Meta one: `g` grades the Pokémon with that taste (none when undefined). */
+export function planTaste(data: GameData, sp: Species, g: (taste: StatContext['taste']) => number, keep?: StatKey): TastePlan {
   const unused: StatKey = data.moves[gameMove(data, sp, 100) ?? '']?.cat === 'spec' ? 'atk' : 'spa';
   const main: StatKey = unused === 'atk' ? 'spa' : 'atk';
   const tie = (k: StatKey) => (k === keep ? -1 : k === unused ? 0.5 : HATE_TIE.indexOf(k));
@@ -50,5 +53,5 @@ export function bestTaste(
   pairs.sort((a, b) => b.grade - a.grade || tie(a.hate) - tie(b.hate));
   const top = pairs.find((p) => p.like === main && p.grade >= pairs[0].grade - 1 - 1e-9) ?? pairs[0];
   const next = pairs.find((p) => p.like !== top.like);
-  return { ...top, g0: g({}), pairs, next };
+  return { ...top, g0: g(undefined), pairs, next };
 }
