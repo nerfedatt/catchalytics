@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.35] - 2026-12-30
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
 ### Added
 
 - **Pokémon card:** an Overall / Meta switch on Taste. It picks the same row in Grades; any other row there still works.
