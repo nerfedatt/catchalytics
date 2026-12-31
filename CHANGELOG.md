@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.39] - 2026-12-31
+
+**Game:** v0.6.40, build `app.279cf4dacc`
+
+### Added
+
+- **Rankings:** Underground floors 300, 350 and 400 for the Meta and Underground grades. Foes reach rank V at 350, then gain 1% strength per floor.
+
 ## [0.6.38] - 2026-12-31
 
 **Game:** v0.6.40, build `app.279cf4dacc`
