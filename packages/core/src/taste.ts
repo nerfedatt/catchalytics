@@ -21,13 +21,16 @@ export interface TastePlan extends TastePair {
   next?: TastePair;
 }
 
-/** Hate preference on an exact tie: Speed (only turn order, no grade counts it), then the unused attack stat. */
+/** Hates this close in grade count as a tie: a lower Attack only softens self-hits in confusion. */
+const HATE_NOISE = 0.5;
+
+/** Hate preference on a tie: Speed (only turn order, no grade counts it), then the unused attack stat. */
 const HATE_TIE: StatKey[] = ['spe', 'atk', 'spa', 'def', 'spd'];
 
 /**
  * Best taste by our grade: every (liked at +20%, hated at −20%) pair is graded on the given context, taste removed.
  * No grade counts Speed, so hating it is free (your rule, 2026-12-16: hate Speed on any Pokémon). The main attack stat
- * wins a near-tie (within 1 grade point). On an exact tie the hate stays your copy's, else goes to Speed, then to the
+ * wins a near-tie (within 1 grade point). On a tie the hate stays your copy's, else goes to Speed, then to the
  * attack stat it doesn't use.
  */
 export function bestTaste(
@@ -36,7 +39,7 @@ export function bestTaste(
   mu: Matchup,
   ctx: StatContext,
   scale: (raw: number) => number,
-  /** Your copy's hated stat: kept on an exact tie, since a reroll costs a rainbow block for nothing. */
+  /** Your copy's hated stat: kept on a tie, since a reroll costs a rainbow block for nothing. */
   keep?: StatKey,
 ): TastePlan {
   return planTaste(data, sp, (taste) => scale(scoreIn(data, sp, mu, { ...ctx, taste }).score), keep);
@@ -51,7 +54,11 @@ export function planTaste(data: GameData, sp: Species, g: (taste: StatContext['t
   for (const like of TASTE_STATS)
     for (const hate of TASTE_STATS) if (hate !== like) pairs.push({ like, hate, grade: g({ [like]: 1.2, [hate]: 0.8 }) });
   pairs.sort((a, b) => b.grade - a.grade || tie(a.hate) - tie(b.hate));
-  const top = pairs.find((p) => p.like === main && p.grade >= pairs[0].grade - 1 - 1e-9) ?? pairs[0];
-  const next = pairs.find((p) => p.like !== top.like);
+  // Same liked stat within HATE_NOISE: the hate is picked by preference, not by the grade.
+  const settle = (p: TastePair) =>
+    pairs.filter((q) => q.like === p.like && q.grade >= p.grade - HATE_NOISE).sort((a, b) => tie(a.hate) - tie(b.hate))[0];
+  const top = settle(pairs.find((p) => p.like === main && p.grade >= pairs[0].grade - 1 - 1e-9) ?? pairs[0]);
+  const other = pairs.find((p) => p.like !== top.like);
+  const next = other && settle(other);
   return { ...top, g0: g(undefined), pairs, next };
 }

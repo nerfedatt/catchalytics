@@ -14,6 +14,7 @@ import {
   type StatContext,
   type StatKey,
   type TastePair,
+  type TastePlan,
 } from '@pokecatch/core';
 import { FLAVORS, roman } from '../ui.ts';
 import { scaleFor } from './rankings.ts';
@@ -139,17 +140,21 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
 
   const levelCost = (x: OwnedMon) => `≈${Math.max(1, Math.round(bigCandies(x.mon.level, x.mon.rank ?? 0)))} Big Candies`;
 
-  /**
-   * What a copy's taste is missing against the best one by `bestTaste`: not rolled, the wrong hated or liked stat (only
-   * when changing it gains at least SWITCH_MIN points), or the liked stat below level 25. Null when there's nothing to do.
-   */
+  /** `tastePlanUp` by the Overall grade. */
   function tasteUpOf(x: OwnedMon): TasteUp | null {
     const d = data.value,
       mu = overall.value;
     if (!d || !mu) return null;
+    return tastePlanUp(x, bestTaste(d, x.sp, mu, x.wire.ctx, scaleFor(d, mu), x.mon.taste?.h));
+  }
+
+  /**
+   * What a copy's taste is missing against the best one in `plan` (Overall or Meta): not rolled, the wrong hated or liked stat (only
+   * when changing it gains at least SWITCH_MIN points), or the liked stat below level 25. Null when there's nothing to do.
+   */
+  function tastePlanUp(x: OwnedMon, plan: TastePlan): TasteUp | null {
     const bagItems = save.value?.items ?? {};
     const t = x.mon.taste?.h ? x.mon.taste : undefined;
-    const plan = bestTaste(d, x.sp, mu, x.wire.ctx, scaleFor(d, mu), t?.h);
     // Keep the current hate, then the current (most fed) liked stat, unless changing it gains SWITCH_MIN points.
     const close = (p?: TastePair) => !!p && plan.grade - p.grade < SWITCH_MIN;
     const keepHate = t && plan.pairs.find((p) => p.hate === t.h);
@@ -218,6 +223,7 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
     rankUpMax,
     levelCost,
     tasteUpOf,
+    tastePlanUp,
     evolutionsOf,
   };
 }

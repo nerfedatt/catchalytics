@@ -23,9 +23,9 @@ import {
   type Species,
   type StatContext,
   type StatKey,
-  type TastePlan,
 } from '@pokecatch/core';
-import { metaGrades } from './meta.ts';
+import type { MetaTaste } from '../workers/jobs.ts';
+import { metaGrades, metaMedians } from './meta.ts';
 import { runJobs } from './pool.ts';
 import { useSave } from './save.ts';
 
@@ -99,16 +99,21 @@ export async function prepareScales(data: GameData, mus: Matchup[], opts: Matchu
   keepMedians();
 }
 
-const metaTastes = new Map<string, Promise<TastePlan>>();
+/** Which grade tastes are judged by, on the detail card and in Power-Ups' Taste boost: one choice, kept in this browser. */
+const TASTE_BY_KEY = 'pctk.tasteBy';
+export const tasteBy = ref<'overall' | 'meta'>(localStorage.getItem(TASTE_BY_KEY) === 'meta' ? 'meta' : 'overall');
+watch(tasteBy, (v) => localStorage.setItem(TASTE_BY_KEY, v));
+
+const metaTastes = new Map<string, Promise<MetaTaste>>();
 /** Best taste by the Meta grade, on a helper thread (~0.4 s: every taste in every Meta matchup). Kept for this visit. */
-export function metaTaste(data: GameData, id: number, ctx: StatContext, keep?: StatKey): Promise<TastePlan> {
-  const opts = underOpts.value;
-  const { taste: _, ...plain } = ctx;
-  const key = JSON.stringify([data.build, opts, id, plain, keep]);
+export function metaTaste(data: GameData, id: number, ctx: StatContext, keep?: StatKey): Promise<MetaTaste> {
+  const opts = { ...underOpts.value };
+  const key = JSON.stringify([data.build, opts, id, ctx, keep]);
   let p = metaTastes.get(key);
   if (!p) {
-    const medians = Object.entries(mediansOf(data));
-    p = runJobs(data, [{ kind: 'metaTaste' as const, opts, id, ctx: plain, keep, medians }]).then(([r]) => r);
+    p = metaMedians(data, opts)
+      .then((medians) => runJobs(data, [{ kind: 'metaTaste' as const, opts, id, ctx, keep, medians }]))
+      .then(([r]) => r);
     metaTastes.set(key, p);
     p.catch(() => metaTastes.delete(key));
   }
