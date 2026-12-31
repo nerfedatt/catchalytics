@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.40, build `app.279cf4dacc`
+
+### Changed
+
+- **Game data:** updated to v0.6.40, with its new base stats (Azumarill, Diggersby, Medicham, Slaking), moves (Geomancy, Crush Grip, Heat Crash), Elite and legend zone numbers, and Underground loot.
+
+### Fixed
+
+- **Extractor:** reads the v0.6.40 bundle again, and applies the game's own base stat and move patches.
+
 ## [0.6.37] - 2026-12-31
 
 **Game:** v0.6.35, build `app.443c0fff1a`

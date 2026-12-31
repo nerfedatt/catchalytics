@@ -29,6 +29,7 @@ import type {
 } from '../../../packages/core/src/types.ts';
 import {
   accuracyOf,
+  applyPatches,
   buildLearnsets,
   evalLiteral,
   evalLoose,
@@ -110,6 +111,7 @@ const SPRITE_BOUNDS: Record<string, [number, number, number, number]> = take('SP
 const TYPES: Record<string, { fr: string; color: string }> = take('TYPES');
 const TYPE_CHART = take('TYPE_CHART');
 const CONFIG: Loose = evalLiteral(literalAfter(src, setter('CONFIG')), NS, { CHANGELOG, POKEDEX, MOVES });
+applyPatches(CONFIG, POKEDEX, MOVES);
 const STATUS = evalTable(src, NS, 'STATUS', { CONFIG, POKEDEX, MOVES });
 // The game's runtime learnsets (pre-evolution moves merged, levels re-spread, patches applied). It mutates what it gets: pass copies.
 // The same pass also edits EVOLUTIONS (e.g. Porygon's line becomes a family, not evolutions): keep its copy, the game uses it at runtime.
