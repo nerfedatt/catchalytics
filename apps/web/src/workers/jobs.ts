@@ -63,6 +63,9 @@ export interface MetaResponse {
   copies: Record<string, number>;
 }
 
+/** A taste plan by the Meta grade, with the grade the taste in the context gives now. */
+export type MetaTaste = TastePlan & { current: number };
+
 export type HelperJob =
   /** Sims `s0`..`s1 - 1` of a Candy Factory stretch: counts per fight floors cleared. */
   | { kind: 'candyStretch'; team: WireCandidate[]; type: string; dexMax: number; from: number; s0: number; s1: number }
@@ -77,7 +80,7 @@ export type HelperJob =
   | { kind: 'metaScales'; opts: MatchupOptions; part: number; parts: number }
   /** Meta grades: listed species in slice `part` of `parts` (when `shinyBonus` is set), and `copies`. */
   | { kind: 'meta'; req: MetaRequest; medians: [string, number][]; part: number; parts: number }
-  /** Best taste of one Pokémon by its Meta grade. `keep`: see `bestTaste`. */
+  /** Best taste of one Pokémon by its Meta grade, and its grade with the taste it has. `keep`: see `bestTaste`. */
   | { kind: 'metaTaste'; opts: MatchupOptions; id: number; ctx: StatContext; keep?: StatKey; medians: [string, number][] }
   /** Grade median of one matchup (by `matchupId`) among `matchups(d, opts)`. */
   | { kind: 'median'; opts: MatchupOptions; id: string }
@@ -101,7 +104,7 @@ export interface HelperJobResult {
   legend: SimResponse;
   metaScales: [string, number][];
   meta: MetaResponse;
-  metaTaste: TastePlan;
+  metaTaste: MetaTaste;
   median: number;
   underHint: ReturnType<typeof startFloorHint>;
   underRun: RunEstimate;
@@ -215,7 +218,7 @@ export function jobRunner(d: GameData) {
       const scales = new Map(list.map((m) => [m, scaleFromMedian(med.get(matchupId(m)) ?? gradeMedian(d, m))]));
       const grade = (taste: StatContext['taste']) =>
         metaGrade(list, (m) => scales.get(m)!(scoreIn(d, sp, m, { ...j.ctx, taste }).score)).grade;
-      out = planTaste(d, sp, grade, j.keep);
+      out = { ...planTaste(d, sp, grade, j.keep), current: grade(j.ctx.taste) };
     } else if (j.kind === 'median') {
       const mu = matchups(d, j.opts).find((m) => matchupId(m) === j.id);
       if (!mu) throw new Error(`No matchup ${j.id}`);

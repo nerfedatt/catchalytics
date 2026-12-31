@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { allSpecies, letter, type Species } from '@pokecatch/core';
 import FlavorText from '../components/FlavorText.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qEnum, qList, useQueryState } from '../composables/queryState.ts';
-import { useShinyBonus } from '../composables/rankings.ts';
+import { META_KEY, metaTaste, tasteBy, useShinyBonus, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
 import { monLabel, useUpgrades, type Evolution, type TasteUp } from '../composables/upgrades.ts';
@@ -15,8 +15,21 @@ import { gradeColor, roman } from '../ui.ts';
 const { data } = useGameData();
 const { save } = useSave();
 const { all } = useCandidates(data, 1);
-const { gems, gemCount, gemRarity, tierName, itemName, overall, gradeOf, bestCopies, rankUpOf, levelCost, tasteUpOf, evolutionsOf } =
-  useUpgrades(data, all);
+const {
+  gems,
+  gemCount,
+  gemRarity,
+  tierName,
+  itemName,
+  overall,
+  gradeOf,
+  bestCopies,
+  rankUpOf,
+  levelCost,
+  tasteUpOf,
+  tastePlanUp,
+  evolutionsOf,
+} = useUpgrades(data, all);
 
 // ---------------------------------------------------------------- Bags
 const bag = ref<'' | 'gems' | 'items' | 'mega'>('');
@@ -112,18 +125,63 @@ const levelUps = computed<Row[]>(() => {
 });
 
 /** Taste boosts: your strongest copies (by grade without taste) whose taste isn't the best one yet. */
-const tasteUps = computed<(TasteUp & { now: number })[]>(() => {
+type TasteRow = TasteUp & { now: number };
+const topTastes = (rows: (TasteRow | null)[]) =>
+  rows
+    .filter((r) => !!r)
+    .sort((a, b) => b.after - a.after)
+    .slice(0, 30);
+const tasteCopies = computed(() => {
   if (!data.value || !overall.value) return [];
   return bestCopies.value
     .map((x) => ({ x, g0: gradeOf(x.sp, { ...x.wire.ctx, taste: undefined }) }))
     .sort((a, b) => b.g0 - a.g0)
     .slice(0, 60)
-    .map(({ x }) => tasteUpOf(x))
-    .filter((r) => !!r)
-    .map((r) => ({ ...r!, now: gradeOf(r!.x.sp, r!.x.wire.ctx) }))
-    .sort((a, b) => b.after - a.after)
-    .slice(0, 30);
+    .map(({ x }) => x);
 });
+const overallTastes = computed(() =>
+  topTastes(
+    tasteCopies.value.map((x) => {
+      const r = tasteUpOf(x);
+      return r && { ...r, now: gradeOf(x.sp, x.wire.ctx) };
+    }),
+  ),
+);
+/** The same by the Meta grade, from the helper threads once the section is open: null until every copy is graded. */
+const metaTastes = shallowRef<TasteRow[] | null>(null);
+const metaDone = ref(0);
+const metaFailed = ref(false);
+const underOpts = useUndergroundOptions();
+watch(
+  () =>
+    tasteBy.value === 'meta' && isOpen('taste') && data.value
+      ? { d: data.value, copies: tasteCopies.value, opts: JSON.stringify(underOpts.value) }
+      : null,
+  async (q, _old, onCleanup) => {
+    let stale = false;
+    onCleanup(() => (stale = true));
+    if (!q) return;
+    metaTastes.value = null;
+    metaDone.value = 0;
+    metaFailed.value = false;
+    try {
+      const rows = await Promise.all(
+        q.copies.map(async (x) => {
+          const plan = await metaTaste(q.d, x.mon.id, x.wire.ctx, x.mon.taste?.h);
+          if (!stale) metaDone.value++;
+          const r = tastePlanUp(x, plan);
+          return r && { ...r, now: plan.current };
+        }),
+      );
+      if (!stale) metaTastes.value = topTastes(rows);
+    } catch (err) {
+      console.error('Meta tastes:', (err as Error).message);
+      if (!stale) metaFailed.value = true;
+    }
+  },
+  { immediate: true },
+);
+const tasteUps = computed(() => (tasteBy.value === 'meta' ? metaTastes.value : overallTastes.value));
 
 /** Evolutions you can do now, or toward a species you don't own. */
 const evolutions = computed<(Evolution & { now: number; after: number })[]>(() => {
@@ -166,8 +224,9 @@ const openedMon = computed(() => {
         </button>
       </div>
       <p class="muted note">
-        Grades are the Ranking page's Overall grades. Event teams (Underground, Pokéblock, Candy Factory) have their own level-up picks on
-        their Team tabs. A rank-up resets the level to 5 and makes each level cost ×1.5 XP; a ranked Pokémon can't evolve.
+        Grades are the Ranking page's Overall grades (Taste boost can use Meta). Event teams (Underground, Pokéblock, Candy Factory) have
+        their own level-up picks on their Team tabs. A rank-up resets the level to 5 and makes each level cost ×1.5 XP; a ranked Pokémon
+        can't evolve.
       </p>
     </div>
   </section>
@@ -323,12 +382,31 @@ const openedMon = computed(() => {
         :aria-expanded="isOpen('taste')"
         @click="toggle('taste')"
       >
-        <i class="caret" />🍡 Taste boost <span class="count">{{ tasteUps.length }}</span>
+        <i class="caret" />🍡 Taste boost <span v-if="tasteUps" class="count">{{ tasteUps.length }}</span>
         <span class="aside">your strongest copies without their best taste yet</span>
       </button>
       <div v-if="isOpen('taste')" class="panel-body">
-        <p v-if="!tasteUps.length" class="muted">Your strongest copies all have their best taste, fully fed.</p>
-        <div v-for="r in tasteUps" :key="r.x.mon.uid" class="urow">
+        <div class="tasteby">
+          <span class="muted">Grade by</span>
+          <span class="seg">
+            <button
+              class="btn"
+              :class="{ on: tasteBy === 'overall' }"
+              title="The Ranking page's Overall grade"
+              @click="tasteBy = 'overall'"
+            >
+              Overall
+            </button>
+            <button class="btn" :class="{ on: tasteBy === 'meta' }" title="This season's bosses and biomes" @click="tasteBy = 'meta'">
+              Meta
+            </button>
+          </span>
+        </div>
+        <p v-if="!tasteUps" class="muted">
+          {{ metaFailed ? "Couldn't grade tastes on the Meta." : `Grading tastes on the Meta… ${metaDone}/${tasteCopies.length}` }}
+        </p>
+        <p v-else-if="!tasteUps.length" class="muted">Your strongest copies all have their best taste, fully fed.</p>
+        <div v-for="r in tasteUps ?? []" :key="r.x.mon.uid" class="urow">
           <img :src="spriteUrl(r.x.mon.id, !!r.x.mon.shiny)" alt="" />
           <span class="who"
             ><button type="button" class="name" title="Show its detail card" @click="openMon(r.x)">
@@ -337,14 +415,14 @@ const openedMon = computed(() => {
               >{{ monLabel(r.x.mon) }} ·
               <template v-if="r.hate"
                 ><template v-if="r.likes.length"
-                  ><span class="like">Likes</span>
-                  <template v-for="(k, i) in r.likes" :key="k">{{ i ? ', ' : '' }}<FlavorText :stat="k" /></template> · </template
+                  ><span class="like">Likes</span>{{ ' '
+                  }}<template v-for="(k, i) in r.likes" :key="k">{{ i ? ', ' : '' }}<FlavorText :stat="k" /></template> · </template
                 ><span class="hate">Hates</span> <FlavorText :stat="r.hate"
               /></template>
               <template v-else>no taste</template>
               <template v-if="r.changed">
-                → <span class="like">Likes</span> <FlavorText :stat="r.to.like" /> · <span class="hate">Hates</span>
-                <FlavorText :stat="r.to.hate" /></template></small
+                → <span class="like">Likes</span> <FlavorText :stat="r.to.like" /> · <span class="hate">Hates</span>{{ ' '
+                }}<FlavorText :stat="r.to.hate" /></template></small
           ></span>
           <span class="gr"
             ><span :style="{ color: g(r.now).color }">{{ g(r.now).text }}</span> →
@@ -414,13 +492,19 @@ const openedMon = computed(() => {
     :shiny="opened!.shiny"
     :mine="openedMon"
     :bonus="bonus"
-    matchup-key="overall"
+    :matchup-key="tasteBy === 'meta' && isOpen('taste') ? META_KEY : 'overall'"
     @open="openSpecies"
     @close="opened = null"
   />
 </template>
 
 <style scoped>
+.tasteby {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
 .bags {
   display: flex;
   gap: 8px;

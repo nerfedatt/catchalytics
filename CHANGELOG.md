@@ -6,6 +6,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.37] - 2026-12-31
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
+### Added
+
+- **Power-Ups:** Taste boost has the same Overall / Meta switch as the Pokémon card. It's one choice, kept in your browser, so the list and the card give the same advice.
+
+### Changed
+
+- **Taste advice:** which stat to hate only counts when it changes the grade by half a point or more; otherwise it stays yours, or goes to Speed.
+
+### Fixed
+
+- **Power-Ups:** missing spaces in Taste boost ("LikesSweet").
+
 ## [0.6.36] - 2026-12-31
 
 **Game:** v0.6.35, build `app.443c0fff1a`
