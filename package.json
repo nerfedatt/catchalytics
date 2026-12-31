@@ -1,6 +1,6 @@
 {
   "name": "catchalytics",
-  "version": "0.6.37",
+  "version": "0.6.38",
   "private": true,
   "type": "module",
   "description": "Unofficial, read-only planner and Pokémon rankings for Poke'Catch, built from the game's own public data.",
@@ -34,7 +34,7 @@
   },
   "license": "MIT",
   "pokecatch": {
-    "gameVersion": "0.6.35",
-    "build": "app.443c0fff1a"
+    "gameVersion": "0.6.40",
+    "build": "app.279cf4dacc"
   }
 }
