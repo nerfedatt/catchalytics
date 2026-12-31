@@ -42,7 +42,7 @@ const generalTabs = [
   { key: META_KEY, label: 'Meta', title: "This season's bosses and biomes" },
 ];
 const underOpts = useUndergroundOptions();
-const FLOORS = [50, 80, 100, 110, 150, 200, 250].map((f) => ({ value: f, label: String(f) }));
+const FLOORS = [50, 80, 100, 110, 150, 200, 250, 300, 350, 400].map((f) => ({ value: f, label: String(f) }));
 /** The wild pool grows with the regions you've finished (the game's `regionDone`). */
 const DEX_BOUNDS = [
   { value: 151, label: 'Kanto' },
