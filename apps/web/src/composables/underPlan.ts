@@ -90,7 +90,7 @@ function assignTeams(d: GameData, available: UnderMon[], bays: Bay[]): { teams: 
     picks.forEach((ps, g) => {
       const kept: UnderMon[] = [];
       for (const c of ps) {
-        if (teamFits(d, kept, cands[c].sp)) kept.push(cands[c]);
+        if (teamFits(d, kept, cands[c])) kept.push(cands[c]);
         else {
           weight[c][g] = -1e6;
           clash = true;
@@ -259,7 +259,7 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     if (!d) return null;
     const mons = available.value.filter((m) => !taken?.has(m.mon.uid));
     const free = bays.value.filter((b) => !b.running && (only == null || b.index === only));
-    const cands = new Map(mons.map((m) => [m.mon.uid, { sp: m.sp, ctx: m.ctx, key: m.mon.uid }]));
+    const cands = new Map(mons.map((m) => [m.mon.uid, { sp: m.sp, ctx: m.ctx, shiny: !!m.mon.shiny, key: m.mon.uid }]));
     const planBays = free.map((b) => {
       const chosen = only != null || b.recommended.length > 0;
       // A bay left out by the grades still gets a team, so the search can prefer it.

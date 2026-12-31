@@ -48,19 +48,29 @@ export function teamApart(d: GameData, a: Species, b: Species): boolean {
   return pairs.some(([x, ys]) => (a.id === x && ys.includes(b.id)) || (b.id === x && ys.includes(a.id)));
 }
 
+/** A Pokémon as the team rules see it: its species and whether it's shiny (its own flag, or its save entry's). */
+export type TeamMon = { sp: Species } & ({ shiny: boolean } | { mon: { shiny?: boolean } });
+
+/** What an event team holds once, as the game keys it: `teamClassOf`, else the species, its shiny and normal apart. */
+function teamSlotOf(d: GameData, m: TeamMon): string {
+  const shiny = 'mon' in m ? !!m.mon.shiny : m.shiny;
+  return teamClassOf(d, m.sp) ?? `${shiny ? 'shiny' : 'mon'}:${m.sp.id}`;
+}
+
 /**
- * True when `sp` can join `others` (the team without the slot it fills), by the game's team rules: one Mega, one per
- * single-form family (one Arceus of any type; one of Kyurem, White and Black Kyurem), no TEAM_APART pair.
+ * True when `m` can join `others` (the team without the slot it fills), by the game's team rules: one per species and
+ * shininess (a shiny and a normal one can team up), one Mega, one per single-form family (one Arceus of any type; one
+ * of Kyurem, White and Black Kyurem), no TEAM_APART pair.
  */
-export function teamFits(d: GameData, others: readonly { sp: Species }[], sp: Species): boolean {
-  const k = teamClassOf(d, sp);
-  return others.every((t) => (k == null || teamClassOf(d, t.sp) !== k) && !teamApart(d, t.sp, sp));
+export function teamFits(d: GameData, others: readonly TeamMon[], m: TeamMon): boolean {
+  const k = teamSlotOf(d, m);
+  return others.every((t) => teamSlotOf(d, t) !== k && !teamApart(d, t.sp, m.sp));
 }
 
 /** The first `size` of `ranked` (best first) that keep the team rules (`teamFits`); the rest, in order. */
-export function fittingTop<T extends { sp: Species }>(d: GameData, ranked: readonly T[], size: number): { team: T[]; bench: T[] } {
+export function fittingTop<T extends TeamMon>(d: GameData, ranked: readonly T[], size: number): { team: T[]; bench: T[] } {
   const team: T[] = [],
     bench: T[] = [];
-  for (const x of ranked) (team.length < size && teamFits(d, team, x.sp) ? team : bench).push(x);
+  for (const x of ranked) (team.length < size && teamFits(d, team, x) ? team : bench).push(x);
   return { team, bench };
 }

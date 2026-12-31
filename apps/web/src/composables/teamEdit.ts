@@ -124,7 +124,7 @@ export function slotOptions(
   return options.map((o) => {
     const x = byUid.get(o.value);
     if (!x || edit.includes(o.value)) return o;
-    const why = !teamFits(d, others, x.sp) ? 'team rule' : (rule?.(x, others) ?? null);
+    const why = !teamFits(d, others, x) ? 'team rule' : (rule?.(x, others) ?? null);
     return why ? { ...o, label: `${o.label} · ${why}`, disabled: true } : o;
   });
 }

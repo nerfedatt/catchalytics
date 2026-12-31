@@ -122,7 +122,7 @@ export async function refineUnderPlan(
       const others = b.pool.filter((c) => !inTeam.has(c.key)).slice(0, tries);
       const swaps = team.flatMap((_, j) => {
         const mates = team.filter((__, k) => k !== j);
-        return others.filter((c) => teamFits(d, mates, c.sp)).map((c) => team.map((m, k) => (k === j ? c : m)));
+        return others.filter((c) => teamFits(d, mates, c)).map((c) => team.map((m, k) => (k === j ? c : m)));
       });
       return [team, ...swaps];
     });

@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.36] - 2026-12-31
+
+**Game:** v0.6.35, build `app.443c0fff1a`
+
+### Fixed
+
+- **Suggested teams:** two copies of the same Pokémon, both shiny or both normal, can no longer share a team in any event (Pokéblock boss, Candy Factory, raids, Underground); the slot pickers grey out the second copy. A shiny and a normal one still can, as in the game.
+
 ## [0.6.35] - 2026-12-30
 
 **Game:** v0.6.35, build `app.443c0fff1a`

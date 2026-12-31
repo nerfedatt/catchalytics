@@ -35,7 +35,7 @@ const ranked = computed(() => {
     })
     .sort((a, b) => b.grade - a.grade);
 });
-/** Your best `MINE` that keep the team rules (one Mega, one per single-form family, no TEAM_APART pair). */
+/** Your best `MINE` that keep the team rules (one per species and shininess, one Mega, one per single-form family, no TEAM_APART pair). */
 const top = computed(() =>
   (data.value ? fittingTop(data.value, ranked.value, data.value.rules.raid?.MINE ?? 2).team : []).map((x) => ({
     mon: x.mon,
