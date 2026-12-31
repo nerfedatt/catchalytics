@@ -56,23 +56,29 @@ const inFlight = new Set<string>();
 /** Grade medians per game data and options: the first step of every species' grade, computed once. */
 const medians = new WeakMap<GameData, Map<string, Promise<[string, number][]>>>();
 
+/** Grade medians of every Meta matchup, by matchup id: worked out once, on the helper threads. */
+export function metaMedians(d: GameData, opts: MatchupOptions): Promise<[string, number][]> {
+  const byOpts = medians.get(d) ?? new Map<string, Promise<[string, number][]>>();
+  medians.set(d, byOpts);
+  const ok = JSON.stringify(opts);
+  let m = byOpts.get(ok);
+  if (!m) {
+    const parts = POOL_SIZE * 2;
+    m = runJobs(
+      d,
+      Array.from({ length: parts }, (_, part) => ({ kind: 'metaScales' as const, opts, part, parts })),
+    ).then((r) => r.flat());
+    byOpts.set(ok, m);
+    m.catch(() => byOpts.delete(ok));
+  }
+  return m;
+}
+
 /** Grades on the helper threads: the matchup medians first, then species and copies in slices. */
 async function ask(d: GameData, req: MetaRequest): Promise<MetaResponse | null> {
   try {
     const parts = POOL_SIZE * 2;
-    const byOpts = medians.get(d) ?? new Map<string, Promise<[string, number][]>>();
-    medians.set(d, byOpts);
-    const ok = JSON.stringify(req.opts);
-    let m = byOpts.get(ok);
-    if (!m) {
-      m = runJobs(
-        d,
-        Array.from({ length: parts }, (_, part) => ({ kind: 'metaScales' as const, opts: req.opts, part, parts })),
-      ).then((r) => r.flat());
-      byOpts.set(ok, m);
-      m.catch(() => byOpts.delete(ok));
-    }
-    const med = await m;
+    const med = await metaMedians(d, req.opts);
     const speciesJobs =
       req.shinyBonus == null
         ? []

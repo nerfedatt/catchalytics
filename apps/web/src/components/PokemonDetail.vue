@@ -23,7 +23,7 @@ import {
   type TastePlan,
 } from '@pokecatch/core';
 import { artUrl, itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { allGrades, GENERIC_SHINY_BONUS, META_KEY, metaTaste, scaleFor } from '../composables/rankings.ts';
+import { allGrades, GENERIC_SHINY_BONUS, META_KEY, metaTaste, scaleFor, tasteBy } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { FLAVORS, gradeColor, roman, STAT_GRADIENTS, STAT_LABELS, TIER_GLOW } from '../ui.ts';
 import FamilyTree from './FamilyTree.vue';
@@ -287,6 +287,11 @@ const tastePlan = computed(() => {
   const current = myTaste.value ? scale(scoreIn(d.value, props.species, mu, c).score) : null;
   return { ...plan, label: mu.label, mine, best: plan.grade, current };
 });
+/** The Taste switch: picks the row in Grades, and is remembered for Power-Ups' Taste boost. */
+const pickTasteBy = (by: 'overall' | 'meta') => {
+  tasteBy.value = by;
+  selected.value = by === 'meta' ? META_KEY : grades.value[0].matchup.key;
+};
 const nextHint =
   'Runner-up: the best pair that likes a different stat. Within 2 points it is a near tie: choose by use ' +
   '(the attack stat for raids and fast KOs, the weaker defence to last longer). It can grade up to 1 point above the ' +
@@ -497,8 +502,8 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                 <button
                   class="btn"
                   :class="{ on: !metaOn && sel === grades[0] }"
-                  title="Grade tastes by Overall"
-                  @click="selected = grades[0].matchup.key"
+                  title="Grade tastes by Overall (Power-Ups' Taste boost follows)"
+                  @click="pickTasteBy('overall')"
                 >
                   Overall
                 </button>
@@ -506,8 +511,8 @@ onDeactivated(() => window.removeEventListener('keydown', onKey));
                   class="btn"
                   :class="{ on: metaOn }"
                   :disabled="!meta"
-                  title="Grade tastes by Meta: this season's bosses and biomes"
-                  @click="selected = META_KEY"
+                  title="Grade tastes by Meta: this season's bosses and biomes (Power-Ups' Taste boost follows)"
+                  @click="pickTasteBy('meta')"
                 >
                   Meta
                 </button>
