@@ -10,7 +10,7 @@ import type {
   TeamReason,
 } from '@pokecatch/core';
 
-/** A candidate sent to the worker: species id, battle context and save uid (`shiny` only matters for legend zones). */
+/** A candidate sent to the worker: species id, battle context and save uid (`shiny` counts in the team rules and legend zones). */
 export interface WireCandidate {
   id: number;
   ctx: StatContext;

@@ -63,9 +63,14 @@ const byId = () => new Map(allSpecies(data!).map((s) => [s.id, s]));
 
 function hydrate(list: WireCandidate[]): Candidate[] {
   const m = byId();
-  return list.filter((c) => m.has(c.id)).map((c) => ({ sp: m.get(c.id)!, ctx: c.ctx as StatContext, key: c.key }));
+  return list.filter((c) => m.has(c.id)).map((c) => ({ sp: m.get(c.id)!, ctx: c.ctx as StatContext, shiny: !!c.shiny, key: c.key }));
 }
-const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
+const wire = (c: Candidate): WireCandidate => ({
+  id: c.sp.id,
+  ctx: c.ctx,
+  key: c.key,
+  ...(c.shiny ? { shiny: true } : {}),
+});
 
 async function run(req: SimRequest): Promise<SimResponse> {
   const d = data!;

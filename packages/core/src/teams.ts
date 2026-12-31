@@ -12,6 +12,8 @@ import { foeFighter, mulberry32 } from './underground.ts';
 export interface Candidate {
   sp: Species;
   ctx: StatContext;
+  /** A team takes one shiny and one normal Pokémon of a species. */
+  shiny: boolean;
   key: string;
 }
 
@@ -223,7 +225,7 @@ export function candyBench(d: GameData, pool: Candidate[], type: TypeKey, dexMax
  * Best Candy Factory team: the top scorers against the pool around floor 75, then swaps that raise the expected floor.
  * Each round tries every bench Pokémon in place of the two lowest-scoring members with the quick estimate, checks the
  * best few with the steady one, and keeps the best that still gains `minGain` floors; rounds go on until none does.
- * Team rules kept (`teamFits`: one Mega, one Arceus, one Kyurem…).
+ * Team rules kept (`teamFits`: one per species and shininess, one Mega, one Arceus…).
  */
 export async function suggestCandyTeam(
   d: GameData,
@@ -259,7 +261,7 @@ export async function suggestCandyTeam(
           teamFits(
             d,
             team.filter((_, i) => i !== j),
-            b.sp,
+            b,
           ),
         )
         .map((j) => ({ b, t: team.map((c, i) => (i === j ? b : c)) })),
@@ -319,7 +321,7 @@ export async function candyMargins(
   const inTeam = new Set(team.map((c) => c.key));
   const slotAlts = team.map((_, i) => {
     const rest = team.filter((__, j) => j !== i);
-    return alts.filter((a) => !inTeam.has(a.key) && teamFits(d, rest, a.sp)).slice(0, tries);
+    return alts.filter((a) => !inTeam.has(a.key) && teamFits(d, rest, a)).slice(0, tries);
   });
   const [base, ...vals] = await Promise.all([
     value(team),
@@ -478,7 +480,7 @@ export async function levelUpPicks(
                 teamFits(
                   d,
                   team.filter((_, i) => i !== j),
-                  c.sp,
+                  c,
                 ),
               )
               .map((j) => ({ j, replaces: team[j].key as string | null }));

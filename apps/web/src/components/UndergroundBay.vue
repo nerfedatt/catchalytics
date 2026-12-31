@@ -57,7 +57,7 @@ const options = computed<PixelOption<string>[]>(() =>
     }),
 );
 const PLACE: Partial<Record<UnderMon['where'], string>> = { daycare: ' · Day Care', underground: ' · Underground' };
-/** Slot `i`'s choices: Pokémon already picked, here or in another bay, and what the team rules bar (a 2nd Mega…) are greyed out. */
+/** Slot `i`'s choices: Pokémon already picked, here or in another bay, and what the team rules bar (a 2nd Mega, a 2nd copy…) are greyed out. */
 const optionsFor = (i: number): PixelOption<string>[] => {
   const d = data.value;
   const others = members.value.filter((_, j) => j !== i);
@@ -69,7 +69,7 @@ const optionsFor = (i: number): PixelOption<string>[] => {
       ? 'other bay'
       : here.has(o.value)
         ? 'in this team'
-        : m && !teamFits(d, others, m.sp)
+        : m && !teamFits(d, others, m)
           ? 'team rule'
           : '';
     return why ? { ...o, label: `${o.label} · ${why}`, disabled: true } : o;

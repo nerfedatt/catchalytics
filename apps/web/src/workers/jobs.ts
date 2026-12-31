@@ -113,7 +113,12 @@ export interface HelperJobResult {
 export const slice = <T>(list: T[], part: number, parts: number): T[] =>
   list.slice(Math.floor((part * list.length) / parts), Math.floor(((part + 1) * list.length) / parts));
 
-const wire = (c: Candidate): WireCandidate => ({ id: c.sp.id, ctx: c.ctx, key: c.key });
+const wire = (c: Candidate): WireCandidate => ({
+  id: c.sp.id,
+  ctx: c.ctx,
+  key: c.key,
+  ...(c.shiny ? { shiny: true } : {}),
+});
 
 function legendSetup(d: GameData, s: WireLegendSetup): LegendSetup {
   const zone = d.rules.legend?.zones.find((z) => z.id === s.zone);
@@ -126,7 +131,7 @@ export function jobRunner(d: GameData) {
   const byId = new Map(allSpecies(d).map((s) => [s.id, s]));
   const fighters = new Map<string, Fighter>();
   const hydrate = (list: WireCandidate[]): Candidate[] =>
-    list.filter((c) => byId.has(c.id)).map((c) => ({ sp: byId.get(c.id)!, ctx: c.ctx, key: c.key }));
+    list.filter((c) => byId.has(c.id)).map((c) => ({ sp: byId.get(c.id)!, ctx: c.ctx, shiny: !!c.shiny, key: c.key }));
   const fighterOf = (c: WireCandidate) => {
     const k = `${c.id}|${JSON.stringify(c.ctx)}`;
     let f = fighters.get(k);
@@ -136,10 +141,7 @@ export function jobRunner(d: GameData) {
 
   function legend(req: LegendRequest): SimResponse {
     const setup = legendSetup(d, req.setup);
-    const members = (list: WireCandidate[]): LegendMember[] => {
-      const shiny = new Set(list.filter((c) => c.shiny).map((c) => c.key));
-      return hydrate(list).map((c) => ({ ...c, shiny: shiny.has(c.key) }));
-    };
+    const members = (list: WireCandidate[]): LegendMember[] => hydrate(list);
     // A hand-edited team: the same runs and seed as the planner's final estimates.
     if (req.kind === 'legendCheck') {
       const team = members(req.team);
@@ -148,7 +150,7 @@ export function jobRunner(d: GameData) {
     }
     const cur = members(req.current);
     const plan = planLegend(d, setup, members(req.pool), cur);
-    const back = (t: LegendMember[]): WireCandidate[] => t.map((m) => ({ ...wire(m), ...(m.shiny ? { shiny: true } : {}) }));
+    const back = (t: LegendMember[]): WireCandidate[] => t.map(wire);
     return {
       kind: 'legend',
       team: back(plan.team),

@@ -186,7 +186,7 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     const ranked = free.value
       .map((x) => {
         const det = scoreIn(d, x.sp, mu, x.wire.ctx);
-        return { x, sp: x.sp, grade: scale(det.score), kill: det.perFoe[0]?.kill ?? 1000 };
+        return { x, sp: x.sp, mon: x.mon, grade: scale(det.score), kill: det.perFoe[0]?.kill ?? 1000 };
       })
       .sort((a, b) => b.grade - a.grade);
     const pair = fittingTop(d, ranked, d.rules.raid?.MINE ?? 2).team;
