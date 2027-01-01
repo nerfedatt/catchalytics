@@ -410,7 +410,7 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
         <h3>Candy XP</h3>
         <p class="muted small">
           Battle XP isn't the only way. Big Exp. Candies from the Poké Mart cost ₽96,000 for {{ num(xpf?.bigXp ?? 0) }} XP here, the
-          cheapest XP for money (sell S candies, buy Big). The Day Care's boarders give their family 1 candy every 5 min (×10 if shiny),
+          cheapest XP for money (sell S candies, buy Big). The Day Care's boarders give their family 1 candy every 5 min (×5 if shiny),
           split among the family members below Lv100. Rare Candies are worth most on the top levels: one level whatever it costs.
         </p>
       </template>
@@ -456,10 +456,10 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 
         <h3>Day Care family candy (always on, offline too)</h3>
         <p class="muted small">
-          Each boarder but Ditto gives its family 1 candy every 5 min, ×10 if shiny (120 an hour). They're split evenly between the family
-          members below Lv100 you own (team, PC and Day Care), and a candy is worth more to a higher-level member (3 × its level's base XP),
-          so a shiny boarder takes a whole family from Lv50 to 100 in a day or less. Once they're all Lv100 the candies are wasted: swap in
-          a shiny of a family you're levelling.
+          Each boarder gives its family 1 candy every 5 min, ×5 if shiny (60 an hour). Ditto and supports give none, and an EXP support's
+          bonus isn't counted here. They're split evenly between the family members below Lv100 you own (team, PC and Day Care), and a candy
+          is worth more to a higher-level member (3 × its level's base XP), so a shiny boarder takes a whole family from Lv50 to 100 in a
+          day or less. Once they're all Lv100 the candies are wasted: swap in a shiny of a family you're levelling.
         </p>
         <div class="rows">
           <div v-for="f in dayCare?.families ?? []" :key="f.ids[0]" class="row dc" :class="{ dim: !f.members.length }">

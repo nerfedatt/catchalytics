@@ -141,7 +141,8 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
     <p class="muted note">
       Catch Arceus in the World Boss, then give it a plate from its summary screen: only a Normal Arceus takes one, the plate is used up and
       the change is permanent, so each form needs its own Arceus. Plates only come from the Underground (a plate matching the bay's theme
-      type is ×4 more likely). You have <b>{{ normalArceus }}</b> Normal Arceus.
+      type is ×4 more likely). In battle, Arceus takes whichever type you own suits each opponent best; each form at rank V gives all your
+      Arceus +1% stats, and +20% with all 18. You have <b>{{ normalArceus }}</b> Normal Arceus.
     </p>
     <p v-if="nextForm" class="tip">
       Next: <b>{{ nextForm.form.name }}</b> (Overall grade {{ nextForm.grade?.toFixed(0) ?? '?' }}), the best form whose plate you hold.

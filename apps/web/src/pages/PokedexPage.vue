@@ -377,8 +377,8 @@ const variantCount = computed(() => ({
         </template>
         <template v-else>
           <p v-if="shiny" class="muted small">
-            Every non-legendary shiny can also come from a shiny trade of the same rarity. Legends are shiny only in Elite ✦, and Arceus
-            never is. Odds are shown, never predicted.
+            Every non-legendary shiny can also come from a shiny trade of the same rarity. Legends are shiny only in Elite ✦, and Arceus in
+            tier V of its own Elite. Odds are shown, never predicted.
           </p>
           <p v-if="!targets.length" class="muted">Nothing missing: your {{ shiny ? 'shiny dex' : 'dex' }} is complete.</p>
           <section v-for="g in grouped" :key="g.key" class="group">
