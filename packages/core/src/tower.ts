@@ -7,7 +7,7 @@
 // - The two types change every 10 floors. The 9 pairs of a week use each type once; past floor 90 they are drawn again.
 // The week's types come from the game's own screen (the extension). Where they aren't known (past floor 90, or without
 // the extension), any pair is as likely as another: nothing here works out the game's draws.
-import { cleanStatus, duel, simFight, type Fighter, type Member } from './battle.ts';
+import { cleanStatus, duel, fightKit, simTrainer, trainerSlots, type Fighter, type Member } from './battle.ts';
 import { teamClassOf } from './forms.ts';
 import { STAT_KEYS } from './stats.ts';
 import type { GameData, Species, Stats, TowerRules, TypeKey } from './types.ts';
@@ -130,7 +130,7 @@ function foeCache(d: GameData) {
 
 /**
  * Whole runs from floor 1, fight by fight, with our own random numbers: the last floor cleared in runs `r0`..`r1 - 1`.
- * Every fight is 1v1 (the game makes some of them 2v2). Run `r` always meets the same foes.
+ * Each floor is one battle, some of them two against two. Run `r` always meets the same foes.
  */
 export function simTowerRuns(d: GameData, box: Fighter[], stages: readonly TowerStage[], r0: number, r1: number): number[] {
   const rules = towerRules(d);
@@ -145,16 +145,19 @@ export function simTowerRuns(d: GameData, box: Fighter[], stages: readonly Tower
     if (!pools.has(k)) pools.set(k, towerPool(d, types, boss));
     return pools.get(k)!;
   };
-  const tns = new Map<Fighter, Map<Fighter, number>>();
+  // One kit for every run (it remembers matchups), each run with its own fight stream.
+  let fightRand = mulberry32(0);
+  const rand = () => fightRand();
+  const kit = fightKit(d, trainerDamage(d), rand);
   const allTypes = Object.keys(d.types);
   const ends: number[] = [];
   for (let run = r0; run < r1; run++) {
     const foeRand = mulberry32(6163 + run * 104729);
-    const fightRand = mulberry32(7907 + run * 130363);
+    fightRand = mulberry32(7907 + run * 130363);
     const members: Member[] = climbers.map(({ f }) => ({ f, hp: f.hp, st: cleanStatus() }));
     let pairs: TypeKey[] = [];
     let floor = 1;
-    climb: for (; floor <= MAX_FLOOR; floor++) {
+    for (; floor <= MAX_FLOOR; floor++) {
       const at = Math.floor((floor - 1) / rules.THEME_FLOORS) % (allTypes.length / 2);
       if ((floor - 1) % rules.THEME_FLOORS === 0 && (at === 0 || !pairs.length)) pairs = drawWithout(allTypes, allTypes.length, foeRand);
       const boss = towerBoss(d, floor);
@@ -164,18 +167,8 @@ export function simTowerRuns(d: GameData, box: Fighter[], stages: readonly Tower
       const shiny = towerShinyMults(d, floor);
       const line = lineUp(d, members, floor);
       const foes = drawWithout(pool, rules.SIZE, foeRand);
-      for (let i = 0; i < foes.length; i++) {
-        const foe = foeOf(foes[i], level, ranks[i], statMult * shiny[i]);
-        let known = tns.get(foe);
-        if (!known) tns.set(foe, (known = new Map()));
-        const tn = (f: Fighter) => {
-          let v = known.get(f);
-          if (v == null) known.set(f, (v = duel(d, f, foe).tn));
-          return v;
-        };
-        // A stall lost on HP ends the run too.
-        if (!simFight(d, line, foe, trainerDamage(d), fightRand, { slots: teamSize(d), tn }).won) break climb;
-      }
+      const fighters = foes.map((sp, i) => foeOf(sp, level, ranks[i], statMult * shiny[i]));
+      if (!simTrainer(d, kit, line, fighters, trainerSlots(d, foes.length, foeRand), rand, teamSize(d))) break;
     }
     ends.push(floor - 1);
   }

@@ -5,8 +5,9 @@
 // - Floors divisible by 5 are candy stops: no fight, and a camp (full heal, statuses cleared).
 // - Pool: fully evolved, non-legendary, non-baby species of the type up to the regions you've finished (at least
 //   Kanto); the whole type when fewer than 6 qualify.
-// Fights reuse the Underground model (battle.ts `simFight`, 1v1 with auto-switch), with our own random numbers.
-import { cleanStatus, simFight, type Fighter, type Member } from './battle.ts';
+// - A floor is one battle against the 6 foes, 30% of them two against two. A stall lost on HP ends the run.
+// Fights use the trainer model (battle.ts `simTrainer`), with our own random numbers.
+import { cleanStatus, fightKit, simTrainer, trainerSlots, type Fighter, type Member } from './battle.ts';
 import { foeFighter, mulberry32, type FoeSpec } from './underground.ts';
 import type { CandyRules, GameData, Species, TypeKey } from './types.ts';
 
@@ -78,6 +79,7 @@ export function estimateCandyRun(d: GameData, team: Fighter[], type: TypeKey, de
   const c = candyRules(d);
   const pool = candyPool(d, type, dexMax);
   const rand = mulberry32(9157 + team.reduce((s, f) => s + f.sp.id * 31 + f.stats.atk, 0));
+  const kit = fightKit(d, trainerDamage(d), rand);
   const cache = new Map<string, Fighter>();
   const foeAt = (sp: Species, floor: number) => {
     const level = candyLevel(d, floor),
@@ -102,9 +104,8 @@ export function estimateCandyRun(d: GameData, team: Fighter[], type: TypeKey, de
           }
         continue;
       }
-      for (let i = 0; i < c.SIZE && alive; i++) {
-        alive = simFight(d, members, foeAt(pool[Math.floor(rand() * pool.length)], floor), trainerDamage(d), rand).survived;
-      }
+      const foes = Array.from({ length: c.SIZE }, () => foeAt(pool[Math.floor(rand() * pool.length)], floor));
+      alive = simTrainer(d, kit, members, foes, trainerSlots(d, c.SIZE, rand), rand);
     }
     // `floor` is one past the floor where the team fell; the last cleared floor is two below.
     ends.push(alive ? maxFloor : floor - 2);
