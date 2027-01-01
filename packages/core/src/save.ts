@@ -32,7 +32,8 @@ export interface RawSave {
   /** Team: Pokémon uids. */
   team?: string[];
   buddy?: { uid?: string; ko?: number };
-  pension?: { mons?: { mon: SaveMon }[] };
+  /** `sup`: a support (v0.6.40), `lay`: Ditto's own spot (v0.6.41). Neither is a boarder. */
+  pension?: { mons?: { mon: SaveMon; sup?: unknown; lay?: unknown }[] };
   tradeOut?: { mon?: SaveMon };
   items?: Record<string, number>;
   dex?: Record<string, { caught?: number; shiny?: number }>;

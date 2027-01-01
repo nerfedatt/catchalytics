@@ -33,7 +33,7 @@ export const FLAVORS: Record<string, { key: string; name: string; color: string;
   spe: { key: 'sweet', name: 'Sweet', color: '#ff8ad1', stat: 'Speed' },
 };
 
-/** Rarity tiers shown in filters (the game's colours): Common … Legendary, Unique (event Pokémon), Supreme (legendary Megas). */
+/** Rarity tiers shown in filters (the game's colours): Common … Legendary, Unique (event Pokémon), Supreme (legendary Megas, Arceus). */
 export const tiersOf = (d: GameData) => d.tiers.map((t, i) => ({ ...t, index: i }));
 
 /** Rarity icons, after the game's filter panel. */

@@ -558,6 +558,12 @@ const megaNote = computed(() => {
         {{ data?.rules.worldBoss?.captureH ?? 24 }} h at {{ Math.round((data?.rules.worldBoss?.catch ?? 0.01) * 100) }}% per Ball. Its other
         forms need a plate from the Underground, given to a Normal Arceus.
       </p>
+      <p class="muted note how">
+        <b>After the first catch</b>, a second shield appears: 3 bars of different types, 3 attacks a day with different Pokémon, ×1.5
+        damage for a type that is super effective on the current bar. You need to have caught Arceus, and Arceus can't attack it. If it
+        falls in time, the raid lasts 24 h more and the <b>Arceus Elite</b> opens: five tiers, a Supreme Gem from each of the first four,
+        then the shiny Arceus at 1% per Ball after tier V.
+      </p>
       <WorldBossPanel @open="openUid" />
     </template>
     <template v-else>

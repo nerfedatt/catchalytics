@@ -58,7 +58,7 @@ const artStyle = computed(() => {
 const owned = computed(() => (props.isOwned ? props.isOwned(props.node.id) : null));
 /** More than two branches wrap into two rows, so wide families (Eevee, Tyrogue) stay short. */
 const cols = computed(() => (props.node.kids.length > 2 ? Math.ceil(props.node.kids.length / 2) : 1));
-/** Many leaf forms of one kind (Arceus' 16 plates): one shared arrow and a packed grid of small nodes. */
+/** Many leaf forms of one kind (Arceus' 17 plates): one shared arrow and a packed grid of small nodes. */
 const pack = computed(() => {
   const k = props.node.kids;
   return k.length > 6 && k.every((x) => !x.kids.length && x.form && x.form === k[0].form);
