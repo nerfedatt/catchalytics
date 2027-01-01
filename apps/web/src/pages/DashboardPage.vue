@@ -21,13 +21,14 @@ import NotificationBell from '../components/NotificationBell.vue';
 import SaveLoader from '../components/SaveLoader.vue';
 import TypeRadar from '../components/TypeRadar.vue';
 import { speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { gameDay, useSave } from '../composables/save.ts';
+import { useSave } from '../composables/save.ts';
+import { useToday } from '../composables/today.ts';
 import { gradeColor, roman } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 const fmt = (n?: number) => (n ?? 0).toLocaleString('en-US');
-const today = gameDay();
+const today = useToday();
 
 const dex = computed(() => (save.value && data.value ? dexProgress(save.value, data.value) : []));
 const bonus = computed(() => (save.value && data.value ? shinyBonusByRegion(save.value, data.value) : null));
@@ -48,7 +49,7 @@ const resources = computed(() => {
 const checklist = computed(() => {
   const s = save.value;
   if (!s) return [];
-  return dailyChecklist(s, today, data.value ?? undefined).map((x) => ({ ...x, to: x.path }));
+  return dailyChecklist(s, today.value, data.value ?? undefined).map((x) => ({ ...x, to: x.path }));
 });
 
 const weekly = computed(() => (save.value && data.value ? weeklyChecklist(data.value, save.value) : []));

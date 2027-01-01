@@ -14,11 +14,11 @@ import {
   type Matchup,
 } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
-import { liveBloc } from '../composables/extension.ts';
-import { gameDay, useSave } from '../composables/save.ts';
+import { useSave } from '../composables/save.ts';
 import { speciesGrades } from '../composables/rankings.ts';
 import { simulate, useCandidates, usePoolOptions, type OwnedMon } from '../composables/sim.ts';
 import { poolOptions, slotOptions, useTeamEdit } from '../composables/teamEdit.ts';
+import { useToday, useTodayBloc } from '../composables/today.ts';
 import { roman, type PixelOption } from '../ui.ts';
 import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
 import PixelSelect from './PixelSelect.vue';
@@ -31,15 +31,21 @@ const { free, byUid, freeByUid } = useCandidates(data, 50);
 const pool = usePoolOptions();
 
 const last = computed(() => save.value?.bloc?.last ?? null);
-/** Today's boss and taste as the game shows them, read by the extension. */
-const fromGame = computed(() => liveBloc(data.value, gameDay()));
-const boss = ref<number>(fromGame.value?.id ?? last.value?.boss ?? data.value?.rules.blocBosses[0]?.id ?? 143);
-const taste = ref<string>(fromGame.value?.taste ?? last.value?.taste ?? 'atk');
-watch(fromGame, (g) => {
-  if (!g) return;
-  boss.value = g.id;
-  if (g.taste) taste.value = g.taste;
-});
+const today = useToday();
+/** Today's boss and taste: as the game shows them (read by the extension), or from a fight in the save dated today. */
+const todays = useTodayBloc(data);
+const boss = ref<number>(todays.value?.id ?? last.value?.boss ?? data.value?.rules.blocBosses[0]?.id ?? 143);
+const taste = ref<string>(todays.value?.taste ?? last.value?.taste ?? 'atk');
+// Only when the day, its boss or its taste changes, so reloading the save keeps a boss picked by hand.
+watch(
+  () => (todays.value ? `${today.value}|${todays.value.id}|${todays.value.taste}` : ''),
+  () => {
+    const t = todays.value;
+    if (!t) return;
+    boss.value = t.id;
+    if (t.taste) taste.value = t.taste;
+  },
+);
 /**
  * Where you are in the adventure: the game computes the fight's stats there (levels up to a zone's cap, ranks above an
  * Elite or League tier ×ELITE.OVER). Only worth a warning when it caps something.
@@ -227,8 +233,7 @@ const lastIsCurrent = computed(() => {
   return !!l && l.team.length === cur.length && l.team.every((u) => cur.includes(u));
 });
 const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? '?') : '');
-const today = gameDay();
-const runsToday = computed(() => (save.value ? eventRunsToday(save.value, 'bloc', today) : 0));
+const runsToday = computed(() => (save.value ? eventRunsToday(save.value, 'bloc', today.value) : 0));
 const extra = computed(() => (save.value && data.value ? eventExtraRegions(data.value, save.value, 'bloc') : []));
 const perDay = computed(() => 1 + extra.value.length);
 </script>
@@ -236,7 +241,7 @@ const perDay = computed(() => 1 + extra.value.length);
 <template>
   <div class="opts">
     <span class="opt"
-      >Boss<small v-if="fromGame?.id === boss" class="muted"> · today's, from the game</small>
+      >Boss<small v-if="todays?.id === boss" class="muted"> · today's, from {{ todays.from === 'game' ? 'the game' : 'your fight' }}</small>
       <PixelSelect v-model="boss" :options="bossOptions" searchable big
     /></span>
     <PoolOptions />
@@ -247,6 +252,10 @@ const perDay = computed(() => 1 + extra.value.length);
       </span>
     </span>
   </div>
+  <p v-if="!todays" class="warn-box">
+    ⚠ Today's boss isn't known yet, so this may be an earlier day's. Open the game's Event tab with the extension on, then load your save
+    again, or pick the boss and taste here.
+  </p>
   <p class="muted note">
     The game's own fight, ported (BlocBoss.plan): 10 Pokémon hit on their own clocks for 150 s, the boss strikes back every 5 s. Simulated
     with our own random numbers. Pokémon in the Underground, Day Care or a trade can't join (tick Include busy to plan with them anyway).
@@ -442,13 +451,5 @@ h4 {
 }
 .bad {
   color: #ff7a7a;
-}
-.warn-box {
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  border: 2px solid var(--orange);
-  border-radius: var(--r-md);
-  background: var(--panel-2);
-  line-height: 1.5;
 }
 </style>

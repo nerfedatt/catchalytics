@@ -9,8 +9,8 @@ import TypeChip from '../components/TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { qBool, qEnum, qList, qNum, qNumList, qStr, useQueryState } from '../composables/queryState.ts';
 import { META_KEY, useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
-import { live, liveBloc } from '../composables/extension.ts';
-import { gameDay, useSave } from '../composables/save.ts';
+import { useSave } from '../composables/save.ts';
+import { useTodayBloc, useTodayCandy } from '../composables/today.ts';
 import { useCandidates } from '../composables/sim.ts';
 import { useUpgrades } from '../composables/upgrades.ts';
 import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
@@ -58,10 +58,16 @@ const guards = computed(() => [...new Set((matchup.value?.foeMons ?? []).filter(
 
 // ---- Matchups of this scope ----
 const inGroup = computed(() => matchups.value.filter((m) => m.group === props.scope));
+const todayCandy = useTodayCandy();
+const todayBloc = useTodayBloc(data);
 const firstKey = computed(() => {
-  // Candy Factory: today's type when the extension has read it from the game.
-  const lb = props.scope === 'bloc' ? liveBloc(data.value, gameDay()) : null;
-  const t = props.scope === 'candy' && live.value.candy?.day === gameDay() ? `candy:${live.value.candy.type}` : lb ? `bloc:${lb.id}` : null;
+  // Today's type or boss, when the extension or the save tells.
+  const t =
+    props.scope === 'candy' && todayCandy.value
+      ? `candy:${todayCandy.value.type}`
+      : props.scope === 'bloc' && todayBloc.value
+        ? `bloc:${todayBloc.value.id}`
+        : null;
   return (t && inGroup.value.some((m) => m.key === t) ? t : null) ?? inGroup.value[0]?.key ?? 'overall';
 });
 // An empty or foreign key falls back to the scope's first matchup.
