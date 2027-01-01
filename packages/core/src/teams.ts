@@ -1,7 +1,7 @@
 // Team suggestions for the daily events, from your own Pokémon, using the event engines (bloc.ts, candy.ts) and
 // our matchup scores (scoring.ts). Everything runs on our own random numbers.
 import { fittingTop, teamFits } from './forms.ts';
-import { battleEff, cleanStatus, fighter, simFight, type Fighter, type Member } from './battle.ts';
+import { battleEff, cleanStatus, fighter, fightKit, simTrainer, trainerSlots, type Fighter, type Member } from './battle.ts';
 import { candyLevel, candyMult, candyPool, candyRank, candyRules, candyFoes } from './candy.ts';
 import { scoreIn, type Matchup } from './scoring.ts';
 import type { StatContext } from './stats.ts';
@@ -53,7 +53,7 @@ export function estimateCandyFloor(
 
 /**
  * Sims `s0`..`s1 - 1` of the stretch starting at floor `from`, from full HP: how many cleared 0..STEP-1 fight floors.
- * Sim `s` always draws the same foes and fight stream, so a stretch's sims can be split over threads and summed.
+ * Sim `s` always draws the same foes, double battles and fight stream, so a stretch's sims can be split over threads and summed.
  */
 export function candyStretchCounts(
   d: GameData,
@@ -75,18 +75,24 @@ export function candyStretchCounts(
       cache.set(key, (f = foeFighter(d, sp, { level: candyLevel(d, floor), rank: candyRank(d, floor), statMult: candyMult(d, floor) })));
     return f;
   };
+  // One kit for every sim (it remembers matchups), each sim with its own fight stream.
+  let fightRand = mulberry32(0);
+  const rand = () => fightRand();
+  const kit = fightKit(d, trainer, rand);
   const n = c.STEP - 1;
   const counts = new Array<number>(n + 1).fill(0);
   for (let s = s0; s < s1; s++) {
     const foeRand = mulberry32(4241 + from * 7919 + s * 104729);
-    const fightRand = mulberry32(9173 + from * 6007 + s * 130363);
+    fightRand = mulberry32(9173 + from * 6007 + s * 130363);
     const foes = Array.from({ length: n * c.SIZE }, () => pool[Math.floor(foeRand() * pool.length)]);
+    const slots = Array.from({ length: n }, () => trainerSlots(d, c.SIZE, foeRand));
     const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
     let cleared = 0,
       alive = true;
     for (let fl = from; fl < from + n && alive; fl++) {
-      for (let i = 0; i < c.SIZE && alive; i++)
-        alive = simFight(d, members, foeAt(foes[(fl - from) * c.SIZE + i], fl), trainer, fightRand).survived;
+      const at = fl - from;
+      const floorFoes = foes.slice(at * c.SIZE, (at + 1) * c.SIZE).map((sp) => foeAt(sp, fl));
+      alive = simTrainer(d, kit, members, floorFoes, slots[at], rand);
       if (alive) cleared++;
     }
     counts[cleared]++;

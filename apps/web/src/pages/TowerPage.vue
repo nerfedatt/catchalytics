@@ -327,7 +327,7 @@ const openedMon = computed(() => {
         </div>
         <p class="muted note">
           The game sends your strongest copy of each species, 6 at a time, with no heal between floors. Pokémon on an Underground expedition
-          climb too; the ones in the Day Care don't. Our runs are all 1v1 (the game makes some fights 2v2), so take the floor as a guide.
+          climb too; the ones in the Day Care don't. Like the game, our runs fight 3 floors in 10 two against two.
         </p>
       </template>
     </div>

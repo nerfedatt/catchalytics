@@ -300,70 +300,36 @@ const cutsOf = (data: GameData, att: StatusState, def: StatusState, attHp: numbe
 };
 
 /**
- * One fight against one foe, as the game runs Underground fights, turn by turn with its random rolls (`rand` is our
- * own generator, never the game's): 1v1, the auto-switch sends the living member with the best `Tn`, the next best
- * takes over when it faints. Each round both act, faster first (paralysis ×0.25, random ties): status checks, then the
- * most accurate move that KOs even on the lowest roll (`zn`); without one, a status move 30% of the time when one can
- * land, else the best move. Attacks roll accuracy (never two misses in a row), crits and 0.85–1; then burn or poison
- * damage. Foe damage × `foeMult` (CONFIG.ENEMY_DAMAGE). After 8 rounds without damage (or 200 rounds) the
- * fight ends without a KO and the run goes on. Mutates the members' HP and statuses.
- * `survived`: the team still stands (the run goes on); `won`: the foe was KO'd or out-lasted. `actions`: moves taken by
- * both sides (the adventure spends one step on each).
- * `opts.slots`: only the first so many standing members of `team` are on the team, the next one joining when one faints
- * (Battle Tower). `opts.tn`: matchup values worked out elsewhere, to share them between fights.
+ * One fighter's turn, shared by every kind of fight: status checks, then the most accurate move that KOs even on the
+ * lowest roll (`zn`); without one, a status move 30% of the time when one can land, else the best move. Attacks roll
+ * accuracy (never two misses in a row), crits and 0.85–1; then burn or poison damage. Foe damage × `foeMult`
+ * (CONFIG.ENEMY_DAMAGE). `rand` is our own generator, never the game's. Move choices and matchups are remembered per
+ * `Fighter`, so keep one kit for fights between the same ones; `newBattle` forgets what lasts one battle.
  */
-export function simFight(
-  data: GameData,
-  team: Member[],
-  foe: Fighter,
-  foeMult: number,
-  rand: () => number,
-  opts: { slots?: number; tn?: (f: Fighter) => number } = {},
-): { won: boolean; survived: boolean; foeLeft: number; actions: number } {
+export function fightKit(data: GameData, foeMult: number, rand: () => number) {
   const r = statusRules(data);
-  for (const m of team) {
-    m.st ??= cleanStatus();
-    m.st.confused = 0;
-  }
-  const fs: StatusState = cleanStatus();
-  const foeMiss: { missed?: boolean } = {};
-  let foeHp = foe.hp;
-  const landed = new Map<object, Record<string, number>>(); // resist counters per target, this battle
-  const tnCache = new Map<Fighter, number>();
-  const tnOf = (f: Fighter) => {
-    if (opts.tn) return opts.tn(f);
-    let v = tnCache.get(f);
-    if (v == null) tnCache.set(f, (v = duel(data, f, foe).tn));
+  let landed = new Map<object, Record<string, number>>(); // resist counters per target, this battle
+  const ids = new Map<Fighter, number>();
+  const idOf = (f: Fighter) => {
+    let v = ids.get(f);
+    if (v == null) ids.set(f, (v = ids.size));
     return v;
   };
-  const { slots } = opts;
-  /** Who is on the team: everyone, or with `slots` the first ones standing. */
-  const line = () => {
-    if (!slots) return team;
-    const out: Member[] = [];
-    for (const m of team) if (m.hp > 0 && out.push(m) === slots) break;
-    return out;
-  };
-  const pick = () =>
-    line()
-      .filter((m) => m.hp > 0)
-      .sort((x, y) => tnOf(y.f) - tnOf(x.f))[0];
-  let cur = pick();
-  if (!cur) return { won: false, survived: false, foeLeft: 1, actions: 0 };
+  const pairKey = (a: Fighter, d: Fighter, cuts: StatusCuts) => `${idOf(a)}|${idOf(d)}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
   const moveCache = new Map<string, string | null>();
   const chooseMove = (a: Fighter, d: Fighter, cuts: StatusCuts) => {
     if (hasShiftingPower(data, a.sp)) return battleMove(data, a, d, cuts);
-    const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
+    const k = pairKey(a, d, cuts);
     if (!moveCache.has(k)) moveCache.set(k, battleMove(data, a, d, cuts));
     return moveCache.get(k)!;
   };
   // Moves by accuracy then power, with their lowest damage roll: the first that covers the target's HP is the KO move (`zn`).
   const finishers = new Map<string, { key: string; min: number; shifts: boolean }[]>();
-  const finisher = (a: Fighter, d: Fighter, cuts: StatusCuts, hp: number) => {
-    const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
+  const finisher = (a: Fighter, d: Fighter, cuts: StatusCuts, hp: number, isFoe: boolean) => {
+    const k = pairKey(a, d, cuts);
     const low = (key: string) => {
       const n = hitDamage(data, a, d, key, 0.85, cuts);
-      return a === foe && n > 0 ? Math.max(1, Math.round(n * foeMult)) : n;
+      return isFoe && n > 0 ? Math.max(1, Math.round(n * foeMult)) : n;
     };
     let list = finishers.get(k);
     if (!list) {
@@ -375,7 +341,8 @@ export function simFight(
     }
     return list.find((x) => (x.shifts ? low(x.key) : x.min) >= hp)?.key ?? null;
   };
-  const inflict = (target: object, st: StatusState, status: string) => {
+  const inflict = (target: Fightable, status: string) => {
+    const st = target.st;
     if (status === 'confusion') {
       st.confused = 2 + Math.floor(rand() * 4);
       return;
@@ -392,22 +359,12 @@ export function simFight(
   const canGet = (types: string[], st: StatusState, status: string) =>
     status === 'confusion' ? !st.confused : !st.status && !immuneTo(r, types, status);
   const resist = (target: object, status: string) => resistAfter(r, status, landed.get(target)?.[status] ?? 0);
+  const cutsFor = (a: Fightable, d: Fightable) => cutsOf(data, a.st, d.st, a.hp / a.f.hp, d.hp / d.f.hp);
 
-  // One action. Returns damage dealt to anyone (for the stall counter).
-  const act = (
-    a: Fighter,
-    ast: StatusState,
-    aHp: () => number,
-    hurtA: (n: number) => void,
-    d: Fighter,
-    dst: StatusState,
-    hurtD: (n: number) => void,
-    dHp: () => number,
-    isFoe: boolean,
-    miss: { missed?: boolean },
-  ) => {
-    const dAlive = () => dHp() > 0;
-    const cuts = () => cutsOf(data, ast, dst, aHp() / a.hp, dHp() / d.hp);
+  /** One action of `a` on `d`. Returns damage dealt to anyone (for the stall counter). */
+  const act = (a: Fightable, d: Fightable, isFoe: boolean): number => {
+    const ast = a.st,
+      dst = d.st;
     let dealt = 0;
     // Before acting (`Gn`).
     let skip = false;
@@ -425,30 +382,30 @@ export function simFight(
     }
     if (!skip && ast.confused) {
       if (--ast.confused > 0 && rand() < r.confSelfHit) {
-        const n = selfHitDamage(a);
-        hurtA(n);
+        const n = selfHitDamage(a.f);
+        a.hp -= n;
         dealt += n;
         skip = true;
       }
     }
-    if (!skip && aHp() > 0 && dAlive()) {
-      const ko = finisher(a, d, cuts(), dHp());
-      const sm = ko ? null : statusMoveFor(data, statusMovesAt(a.sp, a.level), d.sp.types, !!dst.status, !!dst.confused);
+    if (!skip && a.hp > 0 && d.hp > 0) {
+      const ko = finisher(a.f, d.f, cutsFor(a, d), d.hp, isFoe);
+      const sm = ko ? null : statusMoveFor(data, statusMovesAt(a.f.sp, a.f.level), d.f.sp.types, !!dst.status, !!dst.confused);
       if (sm && rand() < r.moveChance) {
-        if (rand() * 100 < sm.chance * resist(dst, sm.status) && canGet(d.sp.types, dst, sm.status)) inflict(dst, dst, sm.status);
+        if (rand() * 100 < sm.chance * resist(d, sm.status) && canGet(d.f.sp.types, dst, sm.status)) inflict(d, sm.status);
       } else {
-        const key = ko ?? chooseMove(a, d, cuts());
+        const key = ko ?? chooseMove(a.f, d.f, cutsFor(a, d));
         const m = key ? data.moves[key] : undefined;
-        const hit = !!m && (miss.missed || rand() * 100 <= m.acc);
-        if (m) miss.missed = !hit;
+        const hit = !!m && (a.missed || rand() * 100 <= m.acc);
+        if (m) a.missed = !hit;
         if (m && hit) {
           const crit = rand() < r.critChance;
-          let n = hitDamage(data, a, d, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1), cuts());
+          let n = hitDamage(data, a.f, d.f, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1), cutsFor(a, d));
           if (n > 0 && isFoe) n = Math.max(1, Math.round(n * foeMult));
           if (n > 0) {
-            hurtD(n);
+            d.hp -= n;
             dealt += n;
-            if (dAlive()) {
+            if (d.hp > 0) {
               if (curesOn(data, key!, dst.status)) {
                 dst.status = null;
                 dst.bit = 0;
@@ -457,7 +414,7 @@ export function simFight(
               if (dst.status === 'freeze' && m.type === 'fire') dst.status = null;
               if (m.fx) {
                 const s = m.fx[0] === 'tri' ? TRI[Math.floor(rand() * 3)] : m.fx[0];
-                if (rand() * 100 < m.fx[1] * resist(dst, s) && canGet(d.sp.types, dst, s)) inflict(dst, dst, s);
+                if (rand() * 100 < m.fx[1] * resist(d, s) && canGet(d.f.sp.types, dst, s)) inflict(d, s);
               }
             }
           }
@@ -465,16 +422,15 @@ export function simFight(
       }
     }
     // After acting (`eo`): paralysis wears off, burn and poison hurt.
-    if (aHp() > 0) {
+    if (a.hp > 0) {
       if (ast.status === 'paralysis' && ast.bit >= r.paraTurns) {
         ast.status = null;
         ast.bit = 0;
       } else if (ast.status === 'burn' || ast.status === 'poison') {
-        const maxHp = a === foe ? foe.hp : a.hp;
-        const n = Math.max(1, Math.floor(maxHp / r.dotDiv));
-        hurtA(n);
+        const n = Math.max(1, Math.floor(a.f.hp / r.dotDiv));
+        a.hp -= n;
         dealt += n;
-        if (++ast.bit >= r.dotTurns && aHp() > 0) {
+        if (++ast.bit >= r.dotTurns && a.hp > 0) {
           ast.status = null;
           ast.bit = 0;
         }
@@ -483,61 +439,227 @@ export function simFight(
     return dealt;
   };
 
+  /** Who `a` attacks among the foes out (`yr`): the most power × type per HP left, give or take 5%. */
+  const target = (a: Fightable, foes: Fightable[]): Fightable => {
+    if (foes.length === 1) return foes[0];
+    let best = foes[0],
+      bv = -1;
+    for (const d of foes) {
+      const cuts = cutsFor(a, d);
+      const key = chooseMove(a.f, d.f, cuts);
+      const m = key ? data.moves[key] : undefined;
+      const power = m ? m.power * powerMult(data, key!, cuts.own, cuts.foe) * battleEff(data, m.type, d.f.sp.types) : 0;
+      const v = (power / Math.max(1, d.hp)) * (0.95 + rand() * 0.1);
+      if (v > bv) {
+        bv = v;
+        best = d;
+      }
+    }
+    return best;
+  };
+
+  const speed = (u: Fightable) => u.f.stats.spe * (u.st.status === 'paralysis' ? 0.25 : 1);
+  const views = new Map<Fighter, Map<Fighter, FoeView>>();
+  /** What the auto-switch knows of a matchup (`Dt`): mean roll, full HP, no statuses. */
+  const view = (me: Fighter, foe: Fighter): FoeView => {
+    let of = views.get(me);
+    if (!of) views.set(me, (of = new Map()));
+    let v = of.get(foe);
+    if (!v) {
+      const mine = expectedHit(data, me, foe),
+        theirs = expectedHit(data, foe, me);
+      const type = theirs.move ? data.moves[theirs.move]?.type : undefined;
+      v = {
+        kill: mine.dmg > 0 ? Math.max(1, foe.hp / mine.dmg) : 1000,
+        die: theirs.dmg > 0 ? Math.max(1, me.hp / theirs.dmg) : 1000,
+        weak: type ? battleEff(data, type, me.sp.types) : 0,
+      };
+      of.set(foe, v);
+    }
+    return v;
+  };
+  return { act, target, speed, view, newBattle: () => void (landed = new Map()) };
+}
+export type FightKit = ReturnType<typeof fightKit>;
+
+/** A fighter in a battle, with its statuses. */
+interface Fightable {
+  f: Fighter;
+  hp: number;
+  st: StatusState;
+  missed?: boolean;
+}
+interface FoeView {
+  /** Hits I need to KO it, hits it needs to KO me, and how effective its move is on me. */
+  kill: number;
+  die: number;
+  weak: number;
+}
+
+/** Readies members for a battle: statuses stay, confusion doesn't. */
+function enter(team: Member[]): asserts team is Fightable[] {
+  for (const m of team) {
+    m.st ??= cleanStatus();
+    m.st.confused = 0;
+  }
+}
+
+/** The members on the team: everyone, or with `size` the first ones standing. */
+function onTeam<T extends Member>(team: T[], size?: number): T[] {
+  if (!size) return team;
+  const out: T[] = [];
+  for (const m of team) if (m.hp > 0 && out.push(m) === size) break;
+  return out;
+}
+
+const hpShare = (list: Member[]) => list.reduce((x, m) => x + Math.max(0, m.hp), 0) / list.reduce((x, m) => x + m.f.hp, 0);
+
+/**
+ * One fight against one foe, as the game runs Underground fights, turn by turn (see `fightKit`): 1v1, the auto-switch
+ * sends the living member with the best `Tn`, the next best takes over when it faints. Each round both act, faster
+ * first (paralysis ×0.25, random ties). After 8 rounds without damage (or 200 rounds) the fight ends without a KO and
+ * the run goes on. Mutates the members' HP and statuses.
+ * `survived`: the team still stands (the run goes on); `won`: the foe was KO'd or out-lasted. `actions`: moves taken by
+ * both sides (the adventure spends one step on each).
+ * `opts.slots`: only the first so many standing members of `team` are on the team, the next one joining when one faints
+ * (Battle Tower). `opts.tn`: matchup values worked out elsewhere, to share them between fights.
+ */
+export function simFight(
+  data: GameData,
+  team: Member[],
+  foe: Fighter,
+  foeMult: number,
+  rand: () => number,
+  opts: { slots?: number; tn?: (f: Fighter) => number } = {},
+): { won: boolean; survived: boolean; foeLeft: number; actions: number } {
+  const r = statusRules(data);
+  const kit = fightKit(data, foeMult, rand);
+  enter(team);
+  const foeUnit: Fightable = { f: foe, hp: foe.hp, st: cleanStatus() };
+  const tnCache = new Map<Fighter, number>();
+  const tnOf = (f: Fighter) => {
+    if (opts.tn) return opts.tn(f);
+    let v = tnCache.get(f);
+    if (v == null) tnCache.set(f, (v = duel(data, f, foe).tn));
+    return v;
+  };
+  const pick = () =>
+    onTeam(team, opts.slots)
+      .filter((m) => m.hp > 0)
+      .sort((x, y) => tnOf(y.f) - tnOf(x.f))[0];
+  let cur = pick();
+  if (!cur) return { won: false, survived: false, foeLeft: 1, actions: 0 };
   let calm = 0,
     actions = 0;
   for (let round = 1; ; round++) {
-    const me = cur!;
-    const mst = me.st!;
-    const speed = (f: Fighter, st: StatusState) => f.stats.spe * (st.status === 'paralysis' ? 0.25 : 1);
-    const sm = speed(me.f, mst),
-      sf = speed(foe, fs);
+    const me: Fightable = cur;
+    const sm = kit.speed(me),
+      sf = kit.speed(foeUnit);
     const meFirst = sm > sf || (sm === sf && rand() < 0.5);
     let dealt = 0;
-    const mine = () =>
-      act(
-        me.f,
-        mst,
-        () => me.hp,
-        (n) => (me.hp -= n),
-        foe,
-        fs,
-        (n) => (foeHp -= n),
-        () => foeHp,
-        false,
-        me,
-      );
-    const theirs = () =>
-      act(
-        foe,
-        fs,
-        () => foeHp,
-        (n) => (foeHp -= n),
-        me.f,
-        mst,
-        (n) => (me.hp -= n),
-        () => me.hp,
-        true,
-        foeMiss,
-      );
-    for (const step of meFirst ? [mine, theirs] : [theirs, mine]) {
-      if (foeHp <= 0 || me.hp <= 0) break;
+    for (const mine of [meFirst, !meFirst]) {
+      if (foeUnit.hp <= 0 || me.hp <= 0) break;
       actions++;
-      dealt += step();
+      dealt += mine ? kit.act(me, foeUnit, false) : kit.act(foeUnit, me, true);
     }
-    if (foeHp <= 0) return { won: true, survived: true, foeLeft: 0, actions };
+    if (foeUnit.hp <= 0) return { won: true, survived: true, foeLeft: 0, actions };
+    const foeLeft = foeUnit.hp / foe.hp;
     if (me.hp <= 0) {
       me.hp = 0;
       cur = pick();
-      if (!cur) return { won: false, survived: false, foeLeft: foeHp / foe.hp, actions };
-      cur.st!.confused = 0;
+      if (!cur) return { won: false, survived: false, foeLeft, actions };
+      cur.st.confused = 0;
     }
     calm = dealt > 0 ? 0 : calm + 1;
     if (calm > r.stallRounds || round > r.maxRounds) {
       // Stall (`STALL_ROUNDS`): the side with more HP left (share, fainted members at 0 since v0.6.292) wins; otherwise the
       // trainer leaves. The run goes on either way.
-      const on = line();
-      const share = on.reduce((x, m) => x + Math.max(0, m.hp), 0) / on.reduce((x, m) => x + m.f.hp, 0);
-      return { won: share > foeHp / foe.hp, survived: true, foeLeft: foeHp / foe.hp, actions };
+      return { won: hpShare(onTeam(team, opts.slots)) > foeLeft, survived: true, foeLeft, actions };
     }
   }
+}
+
+/** Foes out at a time against a trainer: 2 in a double battle (`DOUBLE_CHANCE` of those with 2 foes or more), else 1. */
+export const trainerSlots = (data: GameData, foes: number, rand: () => number): 1 | 2 =>
+  foes >= 2 && rand() < (data.rules.battle.doubleChance ?? 0) ? 2 : 1;
+
+/** Cut to the auto-switch value in a double battle for a member weak to a foe's move (`aa`). */
+const DOUBLE_WEAK = { x4: 1.5, x2: 0.5 };
+/** Edge the auto-switch gives to the members already out. */
+const STAY = 0.1;
+
+/**
+ * A whole Candy Factory or Battle Tower floor as the game plays it: one battle against all of a trainer's foes, `slots`
+ * out at a time on each side. Like `simFight`, plus what several foes change: after each KO the auto-switch sends the
+ * best members against the foes out (`Ca`), my side picks its target (`yr`), a foe hits any member out, whoever comes
+ * in waits for the next round, and a stall lost on HP ends the run.
+ * True when the floor is cleared. `size`: as `slots` in `simFight`.
+ */
+export function simTrainer(
+  data: GameData,
+  kit: FightKit,
+  team: Member[],
+  foes: Fighter[],
+  slots: number,
+  rand: () => number,
+  size?: number,
+): boolean {
+  const r = statusRules(data);
+  enter(team);
+  kit.newBattle();
+  const enemies: Fightable[] = foes.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
+  let allies: Fightable[] = [],
+    out: Fightable[] = [];
+  const value = (m: Fightable) => {
+    const stay = allies.includes(m) ? STAY : 0;
+    if (out.length === 1) {
+      const v = kit.view(m.f, out[0].f);
+      return Math.log2(v.die / v.kill) + stay;
+    }
+    let hurt = 0,
+      best = 0,
+      weak = 0;
+    for (const e of out) {
+      const v = kit.view(m.f, e.f);
+      hurt += 1 / v.die;
+      best = Math.max(best, 1 / v.kill);
+      weak = Math.max(weak, v.weak);
+    }
+    return Math.log2(best / hurt) - (weak >= 4 ? DOUBLE_WEAK.x4 : weak >= 2 ? DOUBLE_WEAK.x2 : 0) + stay;
+  };
+  /** Fills the places after a KO. */
+  const arrange = () => {
+    out = enemies.filter((e) => e.hp > 0).slice(0, slots);
+    if (!out.length) return;
+    const next = onTeam(team, size)
+      .filter((m) => m.hp > 0)
+      .map((m) => ({ m, v: value(m) }))
+      .sort((x, y) => y.v - x.v)
+      .slice(0, slots)
+      .map((x) => x.m);
+    for (const m of allies) if (!next.includes(m)) m.st.confused = 0;
+    allies = next;
+  };
+  arrange();
+  let calm = 0;
+  for (let round = 1; allies.length; round++) {
+    const queue = [...allies.map((u) => ({ u, foe: false })), ...out.map((u) => ({ u, foe: true }))]
+      .map((x) => ({ ...x, spe: kit.speed(x.u), tie: rand() }))
+      .sort((x, y) => y.spe - x.spe || x.tie - y.tie);
+    let dealt = 0;
+    for (const { u, foe } of queue) {
+      if (u.hp <= 0 || !(foe ? out : allies).includes(u)) continue;
+      const d = foe ? allies[allies.length > 1 ? Math.floor(rand() * allies.length) : 0] : kit.target(u, out);
+      dealt += kit.act(u, d, foe);
+      if (u.hp > 0 && d.hp > 0) continue;
+      u.hp = Math.max(0, u.hp);
+      d.hp = Math.max(0, d.hp);
+      arrange();
+      if (!out.length) return true;
+      if (!allies.length) return false;
+    }
+    calm = dealt > 0 ? 0 : calm + 1;
+    if (calm > r.stallRounds || round > r.maxRounds) return hpShare(onTeam(team, size)) > hpShare(enemies);
+  }
+  return false;
 }

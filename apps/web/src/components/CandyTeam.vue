@@ -237,8 +237,9 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
   <div class="opts"><PoolOptions /></div>
   <p class="muted note">
     The game's rules (CandyRun): 6 foes of the type per floor, Lv80 on floor 1 to Lv100 on floor 56, ranks from floor 60, +4% per floor from
-    80, a full heal every 5 floors. Fights use our Underground battle model with our own random numbers. Regions finished: set on the
-    Ranking tab.
+    80, a full heal every 5 floors, 3 floors in 10 fought two against two. Fights use our battle model with our own random numbers. Regions
+    finished: set on the Ranking tab. The foes of each floor are set for the day, so a second run meets the same ones: after a loss to a bad
+    floor, expect much the same again unless you change the team.
     <template v-if="perDay > 1"
       >{{ perDay }} runs a day (one more for the {{ extra.join(', ') }} League), each paying its rewards in full.</template
     >
