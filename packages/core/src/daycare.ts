@@ -202,6 +202,21 @@ export function dayCareStatus(game: GameData, save: RawSave): DayCareStatus | nu
   };
 }
 
+/** Whether a boarder can lay: not Ditto, not a legend (Manaphy and Phione aside), a quest Pokémon once you own one. */
+export function eggLayer(game: GameData, save: RawSave): (m: { id: number }) => boolean {
+  const R = game.rules.dayCare;
+  const sp = typesOf(game);
+  const noEgg = new Set(R?.noEgg),
+    quest = new Set(R?.questEgg),
+    layers = new Set(R?.lays);
+  return (m) => {
+    const s = sp(m.id);
+    const base = s?.base ?? baseSpeciesId(m.id);
+    if (base === DITTO || (noEgg.has(base) && !(quest.has(base) && save.dex?.[base]?.caught))) return false;
+    return layers.has(base) || !(s?.legendary || s?.mythical);
+  };
+}
+
 export interface DayCareOptions {
   /** Laying berries you give a day, by key. */
   fed?: Record<string, number>;
@@ -234,15 +249,7 @@ export function dayCarePlanner(
   const fam = familyIndex(game);
   const owned = allMons(save).filter((x) => x.where === 'pc' || x.where === 'daycare');
   const levelling = new Set(owned.filter((x) => x.mon.level < 100).map((x) => fam(x.mon.id)[0]));
-  const noEgg = new Set(R.noEgg),
-    quest = new Set(R.questEgg),
-    layers = new Set(R.lays);
-  const lays = (m: SaveMon) => {
-    const s = sp(m.id);
-    const base = s?.base ?? baseSpeciesId(m.id);
-    if (base === DITTO || (noEgg.has(base) && !(quest.has(base) && save.dex?.[base]?.caught))) return false;
-    return layers.has(base) || !(s?.legendary || s?.mythical);
-  };
+  const lays = eggLayer(game, save);
   const geo = geodeValues(game);
   const X = game.rules.xp;
   const bigXp = (X?.candies['exp-candy-big'] ?? 1e6) * (X?.candyMult ?? 1);

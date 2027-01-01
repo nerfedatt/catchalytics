@@ -3,6 +3,7 @@
 // so one shiny of a line's lowest missing stage opens the whole line, and can then be traded away. Shiny trades give a
 // shiny of the same rarity as the one you give, within a daily quota per rarity read from the save. Market offers are
 // save-seeded rolls and are never computed.
+import { eggLayer } from './daycare.ts';
 import { familyIndex } from './forms.ts';
 import { itemStatus } from './hunt.ts';
 import { REGIONS } from './regions.ts';
@@ -13,6 +14,12 @@ import type { Evolution, GameData, RegionKey, Species } from './types.ts';
 const TRADE_CAPS = [2, 2, 1];
 const COMMON_BADGES = ['Maître Johto', 'Maître Sinnoh', 'Maître Kalos'];
 export const TRADE_TIERS = ['Common', 'Uncommon', 'Rare'] as const;
+
+/** Rarity of the shiny trade that gives a species (0–2); null when it isn't traded as a shiny. */
+export function shinyTradeTier(game: GameData, s: Species): number | null {
+  const t = game.rules.trade;
+  return s.legendary || s.mythical || s.unique || t?.quest?.includes(s.id) || t?.noShiny?.includes(s.id) ? null : Math.min(2, s.tier);
+}
 
 export interface ShinyRegion {
   region: RegionKey;
@@ -48,6 +55,8 @@ export interface ShinyPick {
   reaches: RegionKey[];
   /** On your shiny wish list. */
   wished: boolean;
+  /** A shiny of the family you own that can lay its base form (1 egg in 16 is shiny). */
+  parent?: SaveMon;
 }
 
 export interface ShinyEvolve {
@@ -89,7 +98,6 @@ export function shinyPlan(game: GameData, save: RawSave, now: number): ShinyPlan
   const S = save as PlanSave;
   const dex = save.dex ?? {};
   const quest = new Set(game.rules.trade?.quest ?? []);
-  const noShiny = new Set(game.rules.trade?.noShiny ?? []);
   const byId = new Map(game.species.map((s) => [s.id, s]));
   const forms = game.forms ?? [];
   // The game's shinyGot: the species, or any of its forms, registered shiny.
@@ -173,8 +181,9 @@ export function shinyPlan(game: GameData, save: RawSave, now: number): ShinyPlan
   }
   evolve.sort((a, b) => b.opens.length - a.opens.length || b.mon.level - a.mon.level);
 
-  const tierOf = (s: Species) =>
-    s.legendary || s.mythical || s.unique || quest.has(s.id) || noShiny.has(s.id) ? null : Math.min(2, s.tier);
+  const tierOf = (s: Species) => shinyTradeTier(game, s);
+  const lays = eggLayer(game, save);
+  const layers = mons.filter((x) => x.mon.shiny && lays(x.mon)).map((x) => x.mon);
   const wishes = (S.tradeWish ?? []).filter((w) => w.shiny).map((w) => baseOf(w.id));
   const fam = familyIndex(game);
   const picks: ShinyPick[] = [];
@@ -202,7 +211,9 @@ export function shinyPlan(game: GameData, save: RawSave, now: number): ShinyPlan
       const r = byId.get(id)!.region;
       count.set(r, (count.get(r) ?? 0) + 1);
     }
+    const parent = layers.find((m) => fam(m.id)[0] === root);
     picks.push({
+      ...(parent ? { parent } : {}),
       starts: starts.map((o) => o.s),
       opens: first.p.ids,
       steps: first.p.steps,
