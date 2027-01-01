@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.45] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
+### Changed
+
+- **Day Care:** the hint for Ditto's own spot asks for a normal Ditto, since a shiny one only gives its bonus from a support place. The egg plans say that egg supports only count when an egg is laid.
+
 ## [0.6.44] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`

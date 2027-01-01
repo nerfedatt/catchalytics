@@ -305,8 +305,8 @@ const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a seco
       </div>
 
       <p v-if="status.hasDitto && !status.ditto" class="hint small">
-        Ditto's own spot is empty. Put a Ditto there and your boarders keep laying without using a support place: the plans below count on
-        it.
+        Ditto's own spot is empty. Put a normal Ditto there and your boarders keep laying without using a support place: the plans below
+        count on it. A shiny Ditto only gives its bonus from a support place.
       </p>
 
       <div class="strip">
@@ -326,7 +326,9 @@ const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a seco
         </div>
         <p class="muted small">
           One egg every 4 h however many boarders you have; berries save 5, 15 or 30 min. A support's berries are counted as if you give
-          them all, and eggs as if you open each one when it's ready. An egg is shiny 1 in 512, or 1 in 16 from a shiny parent.
+          them all, and eggs as if you open each one when it's ready. An egg is shiny 1 in 512, or 1 in 16 from a shiny parent. Egg supports
+          (shiny odds, hatching time, hatch level) only count at the moment an egg is laid: put one in just before you give your berries,
+          then swap it out once its 4 h are up.
           <span v-if="!status.hasDitto" class="warn-text">You need a Ditto to get eggs.</span>
           <span v-else-if="!planner.none.eggs" class="warn-text">None of your boarders can lay.</span>
         </p>
