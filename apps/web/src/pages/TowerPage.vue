@@ -6,6 +6,7 @@ import {
   towerClimbers,
   towerLevel,
   towerRanks,
+  towerShinyMults,
   towerStrength,
   towerWeek,
   type Species,
@@ -82,6 +83,7 @@ const rows = computed(() => {
       level: towerLevel(d, to),
       ranks: ranks.some(Boolean) ? ranks.map((r) => (r ? roman(r) : '–')).join(' ') : '',
       mult: statMult > 1 ? `×${statMult.toFixed(1)} stats` : '',
+      shiny: towerShinyMults(d, to).filter((m) => m > 1).length,
       clear: cleared(to),
     };
   });
@@ -323,7 +325,10 @@ const openedMon = computed(() => {
             </span>
             <small class="foes" title="The boss's three foes: level, ranks, extra strength"
               >Boss Lv{{ r.level }}<template v-if="r.ranks"> · {{ r.ranks }}</template
-              ><template v-if="r.mult"> · {{ r.mult }}</template></small
+              ><template v-if="r.mult"> · {{ r.mult }}</template
+              ><template v-if="r.shiny">
+                · <span class="gold" title="Shiny foes: +15% stats">✦{{ r.shiny }}</span></template
+              ></small
             >
             <span class="bar" :title="r.clear == null ? '' : `Cleared in ${Math.round(r.clear * 100)}% of the simulated runs`"
               ><i :style="{ width: `${(r.clear ?? 0) * 100}%` }"
@@ -333,7 +338,8 @@ const openedMon = computed(() => {
         </div>
         <p class="muted note">
           Foes never stop growing: Lv100 from floor 35, all three at rank V around floor 150–160, then +10% stats about every 8 floors with
-          no cap. The bar shows how many simulated runs clear the stage.
+          no cap. From floor 201 the first foe is shiny (✦), from 211 the first two and from 221 all three, each with +15% stats. The bar
+          shows how many simulated runs clear the stage.
         </p>
       </div>
     </section>

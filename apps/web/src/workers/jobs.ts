@@ -12,6 +12,7 @@ import {
   fighter,
   gradeMedian,
   legendRoles,
+  legendZone,
   listedSpecies,
   matchupId,
   matchups,
@@ -124,9 +125,9 @@ const wire = (c: Candidate): WireCandidate => ({
 });
 
 function legendSetup(d: GameData, s: WireLegendSetup): LegendSetup {
-  const zone = d.rules.legend?.zones.find((z) => z.id === s.zone);
+  const zone = legendZone(d, s.zone);
   if (!zone) throw new Error(`Unknown legend zone ${s.zone}`);
-  return { zone, foe: s.foe, tier: s.tier, weather: s.weather, night: s.night };
+  return { ...s, zone };
 }
 
 /** Job runner for one thread: keeps the species map and fighters between jobs. */

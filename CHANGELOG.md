@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Legendary Bosses, Arceus:** attack teams for the second shield (×1.5 for a type that is super effective on its bar), and a planner for Arceus Elite and the catch fight against the raid's three types in any order. You pick the types, or the extension reads them. The HP and damage are an estimate, since the game can change them each week.
+- **Arceus forms:** ranks, shinies, plates and Supreme gems per form, and the stat bonus your rank V forms give, now counted in every grade and simulation.
+- **Mega raid:** the week's choice of bosses, and the one you picked. Catch odds for Mega raids and legendaries show the +0.1% per Ball from the 250th.
+- **Battle Tower:** shiny foes from floor 201, in the climb table and the simulated runs.
+- **Extension:** reads Arceus' second shield from the raid page.
+
 ## [0.6.45] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`

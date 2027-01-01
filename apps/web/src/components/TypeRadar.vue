@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue';
-import { matchups, scoreIn, typeStrengths, TYPE_TEAM, type RegionKey, type SaveMon, type Species } from '@pokecatch/core';
+import { matchups, scoreIn, typeStrengths, TYPE_TEAM, type SaveMon, type Species, type StatBonus } from '@pokecatch/core';
 import TypeChip from './TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { scaleFor } from '../composables/rankings.ts';
@@ -8,7 +8,7 @@ import { useSave } from '../composables/save.ts';
 import { drawRadar } from '../radar.ts';
 import { roman } from '../ui.ts';
 
-const props = defineProps<{ bonus: Record<RegionKey, number> }>();
+const props = defineProps<{ bonus: StatBonus }>();
 const emit = defineEmits<{ open: [species: Species, mon: SaveMon] }>();
 const { data } = useGameData();
 const { save } = useSave();

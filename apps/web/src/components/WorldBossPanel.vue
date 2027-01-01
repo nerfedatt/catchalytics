@@ -1,27 +1,59 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { allMons, allSpecies, matchups, worldBossState, wbPlan, type Species } from '@pokecatch/core';
+import { computed, ref } from 'vue';
+import { allSpecies, wbPlan, type Species, type TypeKey } from '@pokecatch/core';
+import PixelSelect from './PixelSelect.vue';
 import TeamGrid from './TeamGrid.vue';
 import TypeChip from './TypeChip.vue';
 import { artUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
-import { speciesGrades, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
+import { useWorldBoss } from '../composables/worldBoss.ts';
+import type { PixelOption } from '../ui.ts';
 
 const emit = defineEmits<{ open: [uid: string] }>();
 const { data } = useGameData();
 const { save } = useSave();
-const opts = useUndergroundOptions();
-
-const now = ref(Date.now());
-let timer = 0;
-onMounted(() => (timer = window.setInterval(() => (now.value = Date.now()), 30_000)));
-onBeforeUnmount(() => clearInterval(timer));
+const { now, state, types } = useWorldBoss();
 
 const R = computed(() => data.value?.rules.worldBoss ?? null);
 const byId = computed(() => new Map<number, Species>(data.value ? allSpecies(data.value).map((s) => [s.id, s]) : []));
-const state = computed(() => (data.value && save.value ? worldBossState(data.value, save.value, live.value.wb, now.value) : null));
-const runs = computed(() => (data.value && save.value && state.value ? wbPlan(data.value, save.value, state.value) : []));
+const arceus = computed(() => byId.value.get(493));
+
+// ---- Attacks: on the first shield, or on the second one's current bar ----
+const second = computed(() => state.value?.second ?? null);
+const shieldPick = ref<1 | 2 | null>(null);
+const shield = computed<1 | 2>(() => shieldPick.value ?? (second.value ? 2 : 1));
+const shieldOptions: PixelOption<1 | 2>[] = [
+  { value: 1, label: 'First shield' },
+  { value: 2, label: 'Second shield' },
+];
+/** The bar's type: the game's own when its tile shows it, else yours ('' : no bonus counted). */
+const barPick = ref<TypeKey | null>(null);
+const bar = computed<TypeKey>(() => barPick.value ?? second.value?.type ?? types.value[0] ?? '');
+const barOptions = computed<PixelOption<TypeKey>[]>(() => [
+  { value: '', label: 'Not known yet' },
+  ...Object.entries(data.value?.types ?? {}).map(([value, t]) => ({ value, label: t.name })),
+]);
+const open2 = computed(() => second.value?.phase === 'shield');
+/** The teams shown are for now (else for the next time that shield is up). */
+const live1 = computed(() => (shield.value === 2 ? open2.value : state.value?.phase === 'shield'));
+const runs = computed(() => {
+  const d = data.value,
+    s = state.value;
+  if (!d || !save.value || !s) return [];
+  if (shield.value === 2)
+    return wbPlan(d, save.value, s, {
+      type: bar.value || null,
+      used: open2.value ? second.value!.used : new Set(),
+      attacksLeft: open2.value ? second.value!.attacksLeft : d.rules.worldBoss!.perDay,
+    });
+  return wbPlan(d, save.value, live1.value ? s : { ...s, used: new Set(), attacksLeft: d.rules.worldBoss!.perDay, boost: 1 });
+});
+/** The raid's end is the countdown shown (else, once caught, the next edition). */
+const untilRaidEnd = computed(() => {
+  const s = state.value;
+  return !!s?.raidEnd && !!s.until && Math.abs(s.raidEnd - s.until) < 300_000;
+});
 
 const when = (t: number) => new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const left = (t: number) => {
@@ -43,28 +75,6 @@ const PHASE = {
   caught: { label: 'Caught this week', cls: 'ok' },
   gone: { label: 'Over: next week', cls: 'muted' },
 } as const;
-
-// ---- Plates and Arceus forms ----
-const arceus = computed(() => byId.value.get(493));
-const plateForms = computed(() => (data.value?.forms ?? []).filter((f) => f.base === 493 && f.rule?.plate));
-const mons = computed(() => (save.value ? allMons(save.value).map((x) => x.mon) : []));
-const normalArceus = computed(() => mons.value.filter((m) => m.id === 493).length);
-const plates = computed(() => (save.value as { under?: { plates?: Record<string, number> } } | null)?.under?.plates ?? {});
-const overall = computed(() => (data.value ? matchups(data.value, opts.value).find((m) => m.key === 'overall') : undefined));
-const grades = computed(() => (data.value && overall.value ? speciesGrades(data.value, overall.value, 0) : null));
-const plateRows = computed(() =>
-  plateForms.value
-    .map((f) => ({
-      form: f,
-      type: f.rule!.plate!,
-      owned: mons.value.some((m) => m.id === f.id) || !!save.value?.dex?.[f.id]?.caught,
-      plate: (plates.value[f.rule!.plate!] ?? 0) > 0,
-      grade: grades.value?.get(f.id)?.grade ?? null,
-    }))
-    .sort((a, b) => (b.grade ?? 0) - (a.grade ?? 0)),
-);
-/** Best form you can make now: plate in the bag, form not owned, by Overall grade. */
-const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned) ?? null);
 </script>
 
 <template>
@@ -82,10 +92,17 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
           >Win the {{ R.unlock[0].toUpperCase() + R.unlock.slice(1) }} League to take part.</small
         >
         <small v-else-if="state.until" class="muted"
-          >{{ state.phase === 'shield' ? 'Shield holds until' : state.phase === 'capture' ? 'Catch window ends' : 'Next edition' }}
+          >{{ state.phase === 'shield' ? 'Shield holds until' : state.phase === 'capture' || untilRaidEnd ? 'Raid ends' : 'Next edition' }}
           {{ when(state.until) }} · in {{ left(state.until) }}</small
         >
         <small v-if="state.pct != null && state.phase === 'shield'" class="muted">Shield HP left: {{ Math.round(state.pct) }}%</small>
+        <small v-if="second" :class="second.phase === 'locked' ? 'muted' : 'gold'">{{
+          second.phase === 'fallen'
+            ? 'Second shield down: Arceus Elite is open'
+            : second.phase === 'locked'
+              ? 'Second shield: catch Arceus to take part'
+              : `Second shield up${second.pct != null ? `: ${Math.round(second.pct)}% left` : ''}`
+        }}</small>
         <small v-if="state.boost > 1" class="gold">⚡ Damage ×{{ state.boost }} today (catch-up boost)</small>
         <small class="muted">
           {{
@@ -101,6 +118,9 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
         <span v-if="state.phase === 'shield'"
           >Attacks left today: <b>{{ state.attacksLeft }} / {{ R.perDay }}</b> (resets {{ when(state.dayEnd) }})</span
         >
+        <span v-else-if="open2"
+          >Second shield attacks left today: <b>{{ second!.attacksLeft }} / {{ R.perDay }}</b> (resets {{ when(second!.dayEnd) }})</span
+        >
         <span v-if="state.dealt"
           >Your damage this week: <b>{{ num(state.dealt) }}</b></span
         >
@@ -108,16 +128,41 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
       </div>
     </div>
 
-    <h4>Today's attacks</h4>
+    <div class="attacks">
+      <h4>{{ live1 ? "Today's attacks" : 'Attack teams' }}</h4>
+      <template v-if="R.typeBonus">
+        <PixelSelect
+          :model-value="shield"
+          :options="shieldOptions"
+          aria-label="Shield"
+          @update:model-value="(v: 1 | 2) => (shieldPick = v)"
+        />
+        <PixelSelect
+          v-if="shield === 2"
+          :model-value="bar"
+          :options="barOptions"
+          prefix="Bar type"
+          searchable
+          aria-label="Type of the current bar"
+          @update:model-value="(v: TypeKey) => (barPick = v)"
+        />
+      </template>
+    </div>
     <p class="muted note">
       Damage is a formula, not a fight: each Pokémon deals its best attacking stat (Atk or Sp. Atk, at its level, ×{{
         1 + R.shinyStat
       }}
       shiny, ×{{ data?.rules.rankStat }} per rank) every second, ±{{ Math.round(R.spread * 100) }}%. A run lasts {{ R.runS }} s × (team
       power / {{ R.ref }})^{{ R.runExp }}, {{ R.minS }}–{{ R.maxS }} s, so stronger teams also hit longer: put your strongest together. Each
-      Pokémon attacks once a day; types don't matter. Same picks as the game's auto team.
+      Pokémon attacks once a day and Arceus can't.
+      <template v-if="shield === 1">Types don't matter here. Same picks as the game's auto team.</template>
+      <template v-else
+        >A Pokémon with a type super effective on the current bar deals ×{{ R.typeBonus }} (💥). The bars' types show one at a time in the
+        game: check the bar just before you attack, and pick its type above.</template
+      >
     </p>
-    <p v-if="state.phase !== 'shield'" class="muted">No attacks now: these are the teams for the next shield.</p>
+    <p v-if="shield === 2 && second?.phase === 'fallen'" class="muted">The second shield is down: these are teams for the next one.</p>
+    <p v-else-if="!live1" class="muted">No attacks now: these are the teams for the next time this shield is up.</p>
     <p v-if="!runs.length" class="muted">Nothing left to send today.</p>
     <div v-for="(r, i) in runs" :key="i" class="run">
       <div class="run-head">
@@ -129,34 +174,12 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
           r.mons.map((x) => ({
             mon: x.mon,
             sp: byId.get(x.mon.id)!,
-            line: `power ${num(x.power)} · ≈ ${num(x.dmg)}`,
+            line: `${x.strong ? '💥 ' : ''}power ${num(x.power)} · ≈ ${num(x.dmg)}`,
           }))
         "
         clickable
         @open="(uid: string) => emit('open', uid)"
       />
-    </div>
-
-    <h4>Plates and Arceus forms</h4>
-    <p class="muted note">
-      Catch Arceus in the World Boss, then give it a plate from its summary screen: only a Normal Arceus takes one, the plate is used up and
-      the change is permanent, so each form needs its own Arceus. Plates only come from the Underground (a plate matching the bay's theme
-      type is ×4 more likely). In battle, Arceus takes whichever type you own suits each opponent best; each form at rank V gives all your
-      Arceus +1% stats, and +20% with all 18. You have <b>{{ normalArceus }}</b> Normal Arceus.
-    </p>
-    <p v-if="nextForm" class="tip">
-      Next: <b>{{ nextForm.form.name }}</b> (Overall grade {{ nextForm.grade?.toFixed(0) ?? '?' }}), the best form whose plate you hold.
-      {{ normalArceus ? '' : 'Catch a Normal Arceus first.' }}
-    </p>
-    <div class="plates">
-      <div v-for="p in plateRows" :key="p.form.id" class="plate" :class="{ dim: !p.owned && !p.plate }">
-        <img :src="spriteUrl(p.form.id)" alt="" loading="lazy" />
-        <TypeChip :type="p.type" />
-        <small class="muted">grade {{ p.grade?.toFixed(0) ?? '–' }}</small>
-        <small :class="p.owned ? 'ok' : p.plate ? 'gold' : 'muted'">{{
-          p.owned ? '✔ form owned' : p.plate ? 'plate in bag' : 'plate: Underground'
-        }}</small>
-      </div>
     </div>
   </template>
 </template>
@@ -205,6 +228,12 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
 .note {
   font-size: var(--fs-caption);
 }
+.attacks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .run {
   margin: 10px 0;
 }
@@ -213,32 +242,5 @@ const nextForm = computed(() => plateRows.value.find((r) => r.plate && !r.owned)
   gap: 10px;
   align-items: baseline;
   margin-bottom: 4px;
-}
-.tip {
-  padding: 6px 10px;
-  border: 2px solid var(--green);
-  border-radius: 8px;
-}
-.plates {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 8px;
-}
-.plate {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 6px;
-  border: 2px solid var(--line);
-  border-radius: 8px;
-}
-.plate img {
-  width: 48px;
-  height: 48px;
-  image-rendering: pixelated;
-}
-.plate.dim {
-  opacity: 0.6;
 }
 </style>

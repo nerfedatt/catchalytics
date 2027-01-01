@@ -2,6 +2,9 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
   allSpecies,
+  arceusForm,
+  arceusTips,
+  baseSpeciesId,
   CHROMA_TIER,
   chromaRun,
   eliteForm,
@@ -11,6 +14,8 @@ import {
   legendKnobs,
   legendMatchup,
   legendSpecies,
+  MEGA_RAID_GROUPS,
+  megaRaidPick,
   REGIONS,
   teamApart,
   teamKey,
@@ -22,6 +27,7 @@ import {
   type SaveMon,
   type Species,
 } from '@pokecatch/core';
+import ArceusForms from '../components/ArceusForms.vue';
 import CheckBox from '../components/CheckBox.vue';
 import PageTabs from '../components/PageTabs.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
@@ -36,6 +42,7 @@ import { speciesGrades, useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { simulate, useCandidates, usePoolOptions, type OwnedMon } from '../composables/sim.ts';
 import { poolOptions, slotOptions, useTeamEdit } from '../composables/teamEdit.ts';
+import { useWorldBoss } from '../composables/worldBoss.ts';
 import { badgeBg, roman, type PixelOption } from '../ui.ts';
 import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
 
@@ -72,13 +79,32 @@ useQueryState({
   legend: qBool(picksLegend, true),
 });
 
+// ---- Arceus: the weekly catch fight, then (once the second shield falls) its Elite with the raid's three types ----
+const ARCEUS = 493;
+const { state: wb, elite: arceusElite, known: knownTypes, types: trioTypes, setType, typeOptions } = useWorldBoss();
+const onArceus = computed(() => tab.value === 'arceus');
+/** The three forms of Arceus Elite, once all three types are set. */
+const trio = computed(() => {
+  const d = data.value;
+  return d && onArceus.value && simTier.value && trioTypes.value.every(Boolean) ? trioTypes.value.map((t) => arceusForm(d, t)) : undefined;
+});
+const hpx = computed(() => (onArceus.value ? wb.value?.second?.hpx : undefined));
+/** Arceus Elite can't be worked out before its types are known. */
+const needsTypes = computed(() => onArceus.value && !!simTier.value && !trio.value);
+function changeTab(t: (typeof TABS)[number]) {
+  tab.value = t;
+  tierPick.value = -1;
+  formPick.value = 0;
+}
+
 // ---- Your progress per zone ----
 const ownedIds = computed(() => new Set([...byUid.value.values()].map((x) => x.mon.id)));
 const elite = computed(() => save.value?.elite ?? {});
 const caught = (id: number) => !!save.value?.dex?.[id]?.caught;
 /** Best Elite tier beaten since the v0.6 rework (older wins don't count). */
-const best = (id: number) => elite.value[id]?.r?.t ?? 0;
+const best = (id: number) => (id === ARCEUS ? arceusElite.value : elite.value[id])?.r?.t ?? 0;
 const chromaStage = (z: LegendZone, form: number) => {
+  if (z.id === ARCEUS && !arceusElite.value) return null;
   const run = chromaRun(save.value, z, form);
   return run?.caught ? 'caught' : run?.won ? 'won' : null;
 };
@@ -90,9 +116,11 @@ const megaCaught = (id: number) => {
   const e = elite.value[id];
   return !!e?.mc?.caught || e?.got?.[1] === 'capture';
 };
-const zoneCaught = (z: LegendZone) => (z.mega ? megaCaught(z.id) : caught(z.id));
+const zoneCaught = (z: LegendZone) => (z.id === ARCEUS ? wb.value?.phase === 'caught' : z.mega ? megaCaught(z.id) : caught(z.id));
 /** The next step: 0 is the Base fight (a Mega raid's capture), 1–5 Elite, 6 ✦. */
 const nextTier = (z: LegendZone): LegendTier => {
+  // Arceus: its Elite once the second shield is down, the catch while it's open, else a look at Elite I.
+  if (z.id === ARCEUS && wb.value?.second?.phase !== 'fallen') return wb.value?.phase === 'capture' ? 0 : 1;
   if (!zoneCaught(z) && !z.roam) return 0;
   if (z.noElite) return 0;
   const b = best(z.id);
@@ -105,10 +133,16 @@ const zoneLabel = (z: LegendZone) => nameOf(z.id);
 const OLD_WB = -493;
 /** The boss list of a tab: legend zones on Legend bosses, the Legendary Mega Raid's bosses on Mega Raid. */
 const inTab = (z: LegendZone, t = tab.value) => (t === 'mega') === !!z.mega;
+/** Mega raid bosses offered together on a Tuesday: you choose one of them in the game. */
+const raidGroup = (z: LegendZone) => MEGA_RAID_GROUPS.findIndex((g) => g.includes(z.base ?? 0));
+const raidName = (z: LegendZone) => (MEGA_RAID_GROUPS[raidGroup(z)] ?? [z.base ?? z.id]).map(nameOf).join(' / ') + ' week';
+const raidPick = computed(() => megaRaidPick(save.value));
 const zoneOptions = computed<PixelOption<number>[]>(() =>
   (L.value?.zones ?? [])
     .filter((z) => inTab(z))
-    .sort((a, b) => REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region))
+    .sort((a, b) =>
+      a.mega ? raidGroup(a) - raidGroup(b) : REGIONS.findIndex((r) => r.key === a.region) - REGIONS.findIndex((r) => r.key === b.region),
+    )
     .map((z) => {
       const t = nextTier(z);
       const state = z.noElite
@@ -120,13 +154,13 @@ const zoneOptions = computed<PixelOption<number>[]>(() =>
             : ` · Elite ${roman(best(z.id)) || '–'}/V`;
       return {
         value: z.id,
-        label: `${zoneLabel(z)}${state}`,
-        group: z.mega ? undefined : REGIONS.find((r) => r.key === z.region)?.name,
+        label: `${zoneLabel(z)}${state}${z.id === raidPick.value ? ' · your pick' : ''}`,
+        group: z.mega ? raidName(z) : REGIONS.find((r) => r.key === z.region)?.name,
         img: spriteUrl(z.id),
       };
     }),
 );
-const zone = computed(() => L.value?.zones.find((z) => z.id === zoneId.value) ?? null);
+const zone = computed(() => (onArceus.value ? L.value?.arceus?.zone : L.value?.zones.find((z) => z.id === zoneId.value)) ?? null);
 // A link to a Mega raid boss opens its tab.
 let linked = false;
 // Default: the tab's first boss with a step left (for the Mega raid, one whose base species you own), else its first.
@@ -142,9 +176,10 @@ watch(
     }
     if (tab.value === 'arceus' || (cur && inTab(cur))) return;
     const mine = zs.filter((z) => inTab(z));
+    const chosen = tab.value === 'mega' ? mine.find((z) => z.id === raidPick.value) : undefined;
     const left = (z: LegendZone) =>
       z.mega ? !!z.base && ownedIds.value.has(z.base) && nextTier(z) !== CHROMA_TIER : !z.noElite && caught(z.id) && best(z.id) < 5;
-    zoneId.value = (mine.find(left) ?? mine[0])?.id ?? 0;
+    zoneId.value = (chosen ?? mine.find(left) ?? mine[0])?.id ?? 0;
     tierPick.value = -1;
     formPick.value = 0;
   },
@@ -185,7 +220,14 @@ const tiers = computed(() => {
         t: t as LegendTier,
         label: `Elite ${roman(t)}`,
         state: t <= b ? 'done' : t === b + 1 && got ? 'next' : 'later',
-        title: t <= b ? 'Beaten since the v0.6 rework' : t === b + 1 ? 'Your next tier' : 'Beat the tiers before it first',
+        title:
+          t <= b
+            ? z.id === ARCEUS
+              ? 'Beaten this raid'
+              : 'Beaten since the v0.6 rework'
+            : t === b + 1
+              ? 'Your next tier'
+              : 'Beat the tiers before it first',
       });
     const cx = chromaStage(z, foe.value);
     out.push({
@@ -229,7 +271,7 @@ const formOptions = computed<PixelOption<number>[]>(() => {
   ];
 });
 const bossSp = computed(() => (data.value ? legendSpecies(data.value, foe.value) : undefined));
-const knobs = computed(() => (data.value && zone.value ? legendKnobs(data.value, zone.value, foe.value, simTier.value) : null));
+const knobs = computed(() => (data.value && zone.value ? legendKnobs(data.value, zone.value, foe.value, simTier.value, hpx.value) : null));
 const fixed = computed(() => (zone.value ? fixedWeather(zone.value) : null));
 const weather = computed(() => (fixed.value !== undefined ? fixed.value : weatherPick.value || null));
 const weatherOptions = computed<PixelOption<string>[]>(() => [
@@ -256,7 +298,15 @@ const reward = computed(() => {
     sp = bossSp.value,
     t = tier.value;
   if (!z || !sp || !L.value) return null;
-  const ball = `${Math.round(L.value.ELITE.CHROMA_CATCH * 100)}% per Ball`;
+  const ball =
+    pity.value && z.mega && (!t || t === CHROMA_TIER)
+      ? `${pct1(pity.value.odds)} per Ball`
+      : `${Math.round(L.value.ELITE.CHROMA_CATCH * 100)}% per Ball`;
+  if (z.id === ARCEUS) {
+    if (!t) return { text: `Catch Arceus: ${ball}`, icon: '' };
+    if (t === CHROMA_TIER) return { text: `Catch the shiny: ${ball}, one per raid`, icon: '' };
+    return { text: t < 5 ? 'One Supreme gem: you choose among the three types' : 'Opens the shiny Arceus', icon: '' };
+  }
   if (!t) return z.mega ? { text: `Catch ${sp.name}: ${ball}, one Ball per win`, icon: '' } : null;
   if (t === CHROMA_TIER)
     return {
@@ -272,10 +322,30 @@ const reward = computed(() => {
   return { text: `${cap(kind)}${paid ? ' (already paid)' : ''}`, icon: '' };
 });
 
+/**
+ * The catch odds after many Balls (`LEGEND_PITY`, `MEGA_RAID.PITY`): from the 250th, +0.1% per Ball. For a legendary's own
+ * catch and both catches of a Mega raid; no Elite ✦ of a legend zone, no Arceus.
+ */
+const pity = computed(() => {
+  const z = zone.value,
+    l = L.value,
+    t = tier.value;
+  const rule = z?.mega ? l?.MEGA_RAID?.PITY : l?.LEGEND_PITY;
+  if (!z || !l || !rule || z.id === ARCEUS || (t && !(z.mega && t === CHROMA_TIER))) return null;
+  const e = elite.value[z.id];
+  const tries = (z.mega ? (t ? e?.cx?.tries : e?.mc?.tries) : save.value?.legTries?.[foe.value]) ?? 0;
+  const bonus = Math.max(0, tries - rule.FROM + 1) * rule.STEP;
+  const done = z.mega ? (t ? chromaStage(z, z.id) === 'caught' : megaCaught(z.id)) : caught(foe.value);
+  return { tries, bonus, from: rule.FROM, step: rule.STEP, done, odds: Math.min(1, l.ELITE.CHROMA_CATCH + bonus) };
+});
+const pct1 = (x: number) => `${+(x * 100).toFixed(1)}%`;
+
 // ---- Teams ----
+/** Who can join: everyone free, but never Arceus against itself. */
+const joinable = computed(() => (onArceus.value ? free.value.filter((x) => baseSpeciesId(x.mon.id) !== ARCEUS) : free.value));
 /** Your zone team as the game fields it: in Elite, one per species, the team rules (`teamKey`, `teamApart`), one legendary. */
 const currentRaw = computed(() =>
-  (save.value?.eventTeams?.[`zone:${zoneId.value}`] ?? []).map((u) => byUid.value.get(u)).filter((x): x is OwnedMon => !!x),
+  (save.value?.eventTeams?.[`zone:${zone.value?.id}`] ?? []).map((u) => byUid.value.get(u)).filter((x): x is OwnedMon => !!x),
 );
 const current = computed(() => {
   const d = data.value;
@@ -297,7 +367,15 @@ const current = computed(() => {
   return { team, dropped };
 });
 
-const setupNow = (zone: number) => ({ zone, foe: foe.value, tier: simTier.value, weather: weather.value, night: night.value });
+const setupNow = (zone: number) => ({
+  zone,
+  foe: foe.value,
+  tier: simTier.value,
+  weather: weather.value,
+  night: night.value,
+  trio: trio.value,
+  hpx: hpx.value,
+});
 const res = shallowRef<Extract<SimResponse, { kind: 'legend' }> | null>(null);
 // ---- Hand edits: swap suggested members and re-check the win rate, like the Underground bays ----
 // A saved Pokémon now busy still shows (from byUid), as it is.
@@ -320,11 +398,12 @@ const {
   async (uids) => {
     const d = data.value,
       z = zone.value;
-    if (!d || !z) return null;
+    if (!d || !z || needsTypes.value) return null;
     const r = await simulate(d, { kind: 'legendCheck', team: wiresOf(uids), setup: setupNow(z.id) });
     return r.kind === 'legendCheck' ? r : null;
   },
-  () => (zone.value ? `legend:${zone.value.id}:${foe.value}:${simTier.value}` : null),
+  () =>
+    zone.value ? `legend:${zone.value.id}:${foe.value}:${simTier.value}${trio.value ? `:${[...trio.value].sort().join('+')}` : ''}` : null,
 );
 const editWires = computed(() => wiresOf(edit.value));
 /** What the team shown scores: the check (an edit or a saved team) once it's back, else the suggestion's own estimate. */
@@ -344,6 +423,11 @@ async function run() {
     z = zone.value;
   if (!d || !z || !free.value.length || !d.rules.legend) return;
   const id = ++runId;
+  if (needsTypes.value) {
+    res.value = null;
+    busy.value = false;
+    return;
+  }
   if (saved.value) {
     res.value = null;
     busy.value = false;
@@ -355,7 +439,7 @@ async function run() {
   try {
     const r = await simulate(d, {
       kind: 'legend',
-      pool: free.value.map((x) => x.wire),
+      pool: joinable.value.map((x) => x.wire),
       current: current.value.team.map((x) => x.wire),
       setup: setupNow(z.id),
     });
@@ -368,7 +452,9 @@ async function run() {
 }
 watch(
   [
-    zoneId,
+    () => zone.value?.id,
+    () => trio.value?.join(),
+    () => hpx.value?.join(),
     simTier,
     foe,
     weather,
@@ -416,11 +502,14 @@ const cards = (team: WireCandidate[], est: LegendEstimate | null, roles: LegendR
 const swapOptions = computed<PixelOption<string>[]>(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value }) : null;
+  const mu =
+    d && z
+      ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value, trio: trio.value, hpx: hpx.value })
+      : null;
   if (!d || !mu) return [];
   const grades = speciesGrades(d, mu, 0);
   const g = (x: OwnedMon) => grades.get(x.sp.id)?.grade ?? 0;
-  return poolOptions(free.value, g, (x) => (g(x) ? `${letter(g(x))} ${Math.round(g(x))}` : ''));
+  return poolOptions(joinable.value, g, (x) => (g(x) ? `${letter(g(x))} ${Math.round(g(x))}` : ''));
 });
 /** Slot i's choices: also greys legendaries past the Elite cap. */
 const optionsFor = (i: number) =>
@@ -477,7 +566,7 @@ const sameAsGame = computed(
 const tips = computed(() => {
   const l = L.value;
   if (!l || !zone.value) return [];
-  const ids = l.eliteTips[foe.value] ?? l.eliteTips[zone.value.id] ?? [];
+  const ids = trio.value && data.value ? arceusTips(data.value, trio.value) : (l.eliteTips[foe.value] ?? l.eliteTips[zone.value.id] ?? []);
   return ids.map((id) => ({ id, name: nameOf(id), owned: ownedIds.value.has(id) }));
 });
 /** Our own picks: every species' ranking grade (Lv100, rank 0) in this fight (tier, weather, night). */
@@ -486,12 +575,16 @@ const picksOwned = ref(false);
 const picks = computed(() => {
   const d = data.value,
     z = zone.value;
-  const mu = d && z ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value }) : null;
+  const mu =
+    d && z
+      ? legendMatchup(d, z, foe.value, simTier.value, { weather: weather.value, night: night.value, trio: trio.value, hpx: hpx.value })
+      : null;
   if (!d || !mu) return [];
   const dex = new Map(allSpecies(d).map((s) => [s.id, s]));
   return [...speciesGrades(d, mu, 0)]
     .filter(([id]) => {
       const sp = dex.get(id);
+      if (onArceus.value && baseSpeciesId(id) === ARCEUS) return false;
       if (picksOwned.value && !ownedIds.value.has(id)) return false;
       return (picksMega.value || !sp?.mega) && (picksLegend.value || !sp || !isLegend(sp));
     })
@@ -527,21 +620,24 @@ function openSpecies(id: number, shiny?: boolean) {
 }
 const tierName = (t: LegendTier) =>
   t === 0 ? (zone.value?.mega ? 'Capture' : 'Base') : t === CHROMA_TIER ? 'Elite ✦' : `Elite ${roman(t)}`;
-/** A Mega raid boss: Tuesdays only, one a week picked by the game's server, and you need its base species. */
+/** A Mega raid boss: Tuesdays only, your choice among the week's, and you need its base species. */
 const megaNote = computed(() => {
   const z = zone.value;
   if (!z?.mega) return '';
   const base = z.base ? nameOf(z.base) : '';
   const own = z.base ? ownedIds.value.has(z.base) : true;
-  return `Legendary Mega Raid: Tuesdays only (Paris time), after the Kalos League. The game's server picks one of ${
-    L.value?.zones.filter((x) => x.mega).length ?? 8
-  } bosses a week (the banner on its home screen shows which).${base ? ` Needs ${base} in your box${save.value ? (own ? ' ✔' : ' ✘') : ''}.` : ''} Steps: catch it (win an Elite I fight, then 1% per Ball), Elite I–V, then its shiny.`;
+  const mates = (L.value?.zones ?? []).filter((x) => x.mega && raidGroup(x) === raidGroup(z));
+  const choice =
+    mates.length > 1
+      ? ` On its week you choose between ${mates.map((x) => nameOf(x.id)).join(', ')}: all are open all day, each with its own progress.`
+      : ' It has its week alone.';
+  return `Legendary Mega Raid: Tuesdays only (Paris time), after the Kalos League.${choice}${base ? ` Needs ${base} in your box${save.value ? (own ? ' ✔' : ' ✘') : ''}.` : ''} Steps: catch it (win an Elite I fight, then 1% per Ball), Elite I–V, then its shiny.`;
 });
 </script>
 
 <template>
   <PageTabs
-    v-model="tab"
+    :model-value="tab"
     title="Legendary Bosses"
     icon="🐉"
     aside="legend zones, Elite, the Legendary Mega Raid and the World Boss: the best team from your box"
@@ -550,6 +646,7 @@ const megaNote = computed(() => {
       { key: 'mega', label: 'Mega Raid' },
       { key: 'arceus', label: 'Arceus' },
     ]"
+    @update:model-value="changeTab"
   >
     <template v-if="tab === 'arceus'">
       <p class="muted note how">
@@ -565,9 +662,44 @@ const megaNote = computed(() => {
         then the shiny Arceus at 1% per Ball after tier V.
       </p>
       <WorldBossPanel @open="openUid" />
+      <template v-if="zone">
+        <h4>Arceus fights</h4>
+        <div class="opts">
+          <PixelSelect
+            class="tier-pick"
+            :model-value="tier"
+            :options="tierOptions"
+            big
+            aria-label="Fight"
+            @update:model-value="(t: number) => (tierPick = t)"
+          />
+          <template v-if="simTier">
+            <PixelSelect
+              v-for="(t, i) in trioTypes"
+              :key="i"
+              :model-value="t"
+              :options="typeOptions(i)"
+              :disabled="i < knownTypes.length"
+              searchable
+              big
+              :aria-label="`Type ${i + 1} of this raid`"
+              @update:model-value="(v: string) => setType(i, v)"
+            />
+          </template>
+        </div>
+        <p class="muted note">
+          <template v-if="simTier"
+            >Arceus takes the raid's three types one after the other, in a random order, so the team has to hold against all three. The
+            types are the second shield's: {{ knownTypes.length === 3 ? 'read from your game' : 'pick them as they show in the game' }}. An
+            estimate: the game can change this fight's HP and damage each week.</template
+          >
+          <template v-else>The weekly catch fight, open while the raid runs: win, then throw your Ball.</template>
+        </p>
+        <p v-if="needsTypes" class="muted">Pick this raid's three types to get a team.</p>
+      </template>
     </template>
-    <template v-else>
-      <div class="opts pickers" :class="{ three: formOptions.length }">
+    <template v-if="tab !== 'arceus' || (zone && !needsTypes)">
+      <div v-if="tab !== 'arceus'" class="opts pickers" :class="{ three: formOptions.length }">
         <PixelSelect
           class="boss-pick"
           :model-value="zoneId"
@@ -601,7 +733,7 @@ const megaNote = computed(() => {
         <div class="info">
           <small class="muted">{{ zone.name }} · {{ tierName(tier) }}</small>
           <b class="nm"><span v-if="tier === CHROMA_TIER" class="gold">✦</span>{{ bossSp.name }}</b>
-          <span class="chips"><TypeChip v-for="t in bossSp.types" :key="t" :type="t" /></span>
+          <span class="chips"><TypeChip v-for="t in trio ? trioTypes : bossSp.types" :key="t" :type="t" /></span>
           <small class="muted"
             >Lv{{ simTier ? 100 : zone.level }}{{ simTier ? ` · rank ${Math.min(simTier, 5)}` : '' }} · HP ×{{ knobs?.hp.toFixed(2) }} ·
             damage ×{{ knobs?.power.toFixed(2) }}<template v-if="!simTier"> (× your team's aura)</template></small
@@ -629,6 +761,14 @@ const megaNote = computed(() => {
             </button></span
           >
           <span v-if="reward" class="reward"><img v-if="reward.icon" :src="reward.icon" alt="" />{{ reward.text }}</span>
+          <small v-if="pity && save && !pity.done" :class="pity.bonus ? 'good' : 'muted'"
+            >Balls thrown: {{ pity.tries }} ·
+            {{
+              pity.bonus
+                ? `+${pct1(pity.bonus)} catch odds now, +${pct1(pity.step)} per Ball`
+                : `+${pct1(pity.step)} per Ball from the ${pity.from}th`
+            }}</small
+          >
         </div>
       </div>
 
@@ -774,6 +914,7 @@ const megaNote = computed(() => {
         </div>
       </div>
     </template>
+    <ArceusForms v-if="tab === 'arceus'" />
   </PageTabs>
   <PokemonDetail
     v-if="opened && data"
