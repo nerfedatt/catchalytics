@@ -1424,6 +1424,7 @@ const slim: GameData = {
       levelGap: CONFIG.LEVEL_GAP,
       rollMean: 0.925, // the game's own matchup estimate (`Tn`) uses the mean roll 0.925
       enemyDamage: CONFIG.ENEMY_DAMAGE,
+      doubleChance: CONFIG.DOUBLE_CHANCE ?? 0,
       hpLevelMax: CONFIG.HP_LEVEL_MAX,
       hpLevelScale: CONFIG.HP_LEVEL_SCALE,
       hpBoost: CONFIG.HP_BOOST,

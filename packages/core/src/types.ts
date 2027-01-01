@@ -144,6 +144,8 @@ export interface BattleRules {
   rollMean: number;
   /** Foes' damage multiplier by fight kind (Underground fights are "trainer"). */
   enemyDamage: Record<string, number>;
+  /** Share of trainers with 2 foes or more fought two against two (CONFIG.DOUBLE_CHANCE). */
+  doubleChance?: number;
   /** Battle max HP = stat HP × min(hpLevelMax, 1 + hpLevelScale·L/100) × hpBoost. */
   hpLevelMax: number;
   hpLevelScale: number;
