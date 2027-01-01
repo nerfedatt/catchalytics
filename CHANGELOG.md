@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.49] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
 ### Fixed
 
 - **Candy Factory and Pokéblock teams:** the suggestion can no longer score below your current team when your options allow all its members. The search now also starts from your team, and keeps it when nothing beats it.
