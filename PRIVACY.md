@@ -6,6 +6,7 @@ Catchalytics (the website at https://nerfedatt.github.io/catchalytics/ and the "
 
 - Your Poke'Catch save, from the game site's localStorage (`gachamon-save-v1`).
 - Today's event info shown on the game's home screen: the Candy Factory type, the Pokéblock boss and taste, and your Shiny Raid boss once the game has revealed it.
+- What the game shows on screen for the World Boss, the Battle Tower's climb, the Underground's running expeditions, and the Pokémon your friends lend (species, shiny, level, rank, and the friend's name as the game shows it).
 
 It never reads your login token, your password, other sites, or anything the game keeps hidden.
 
