@@ -6,6 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.48] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
+### Changed
+
+- **Full upgrade, Megas:** back to keeping your most advanced copy as the base form when that base form is good on its own; the next copy becomes the Mega. Each row still names the copy you keep.
+
 ## [0.6.47] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`
