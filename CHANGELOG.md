@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.47] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
 ### Changed
 
 - **Full upgrade, Megas:** when a base form is worth keeping, your most advanced copy now becomes the Mega and the next one is the base form you keep, unless a copy is already rank V. Each row names the other copy.
