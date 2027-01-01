@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.51] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
 ### Fixed
 
 - **Candy Factory, run estimate:** it was too hopeful near the end of a run. The game fights 30% of the floors two against two and ends the run on a stall lost on HP; our runs were all one against one. Teams are now compared on the same kind of floors. Example: a team put at floor 102 (53% to clear floors 96–99) is now at 98 (35%).
