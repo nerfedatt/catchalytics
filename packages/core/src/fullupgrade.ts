@@ -15,11 +15,13 @@ export interface FullPath<T> {
   stone?: 'ready' | 'find';
   /** The base form is worth keeping, and this is your only copy: get another one before it Mega Evolves. */
   alone?: boolean;
+  /** A Mega to be, when its base form is worth keeping: the other copy, which becomes or stays that base form. */
+  keep?: T;
 }
 
 /**
- * One path per Pokémon you can end up with. A base form good on its own (`keeps`) keeps your best copy, and its Mega
- * takes the next one. Shiny copies come first. `gradeOf` grades a copy fully raised as the given species.
+ * One path per Pokémon you can end up with. A base form good on its own (`keeps`) keeps one copy next to its Mega: the
+ * one at the top rank already, else the Mega takes your most advanced copy and the next one is kept. Shiny copies come first. `gradeOf` grades a copy fully raised as the given species.
  */
 export function fullPaths<T extends { mon: SaveMon; sp: Species }>(
   d: GameData,
@@ -81,7 +83,26 @@ export function fullPaths<T extends { mon: SaveMon; sp: Species }>(
     const free = (list: Entry[]) => list.find((e) => !used.has(e.x));
     // A Mega you already have stays what it is, unless only a shiny spare could replace a normal one.
     for (const { list } of all) if (list[0].sp.mega) take(list.find((e) => !e.stone && !!e.x.mon.shiny === !!list[0].x.mon.shiny));
-    for (const { list } of all) if (!list[0].sp.mega && keeps(list[0].sp)) take(free(list));
+    const kept = new Map<number, T>();
+    for (const { list, grade } of all) {
+      const sp = list[0].sp;
+      const first = free(list);
+      if (sp.mega || !first || !keeps(sp)) continue;
+      const same = (e: Entry) => !!e.x.mon.shiny === !!first.x.mon.shiny;
+      const copies = list.filter((e) => !used.has(e.x) && same(e));
+      // The Megas you have the stone for go first, unless your best copy is at the top rank: nothing left to raise there.
+      const due = all.filter(
+        (m) =>
+          m.list[0].sp.mega &&
+          m.list[0].base === sp.id &&
+          !picks.has(m.list[0].sp.id) &&
+          m.grade > grade &&
+          m.list.some((e) => e.stone === 'ready' && same(e)),
+      ).length;
+      const pick = (first.x.mon.rank ?? 0) >= d.rules.rankMax ? first : copies[Math.min(due, copies.length - 1)];
+      take(pick);
+      kept.set(sp.id, pick.x);
+    }
     for (const { list } of all) {
       const sp = list[0].sp;
       if (!sp.mega || picks.has(sp.id)) continue;
@@ -101,8 +122,10 @@ export function fullPaths<T extends { mon: SaveMon; sp: Species }>(
       take({ ...only, alone: true });
     }
     for (const { list } of all) if (!picks.has(list[0].sp.id) && !list[0].sp.mega) take(free(list));
-    for (const { x, sp, evolve, stone, alone } of picks.values())
-      out.push({ x, sp, evolve, ...(stone ? { stone } : {}), ...(alone ? { alone } : {}) });
+    for (const { x, sp, evolve, stone, alone, base } of picks.values()) {
+      const keep = stone && !alone ? kept.get(base) : undefined;
+      out.push({ x, sp, evolve, ...(stone ? { stone } : {}), ...(alone ? { alone } : {}), ...(keep ? { keep } : {}) });
+    }
   }
   return out;
 }
