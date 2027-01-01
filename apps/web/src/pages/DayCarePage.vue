@@ -3,33 +3,58 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   baseSpeciesId,
   dayCarePlanner,
+  hatchPlan,
+  letter,
   supportEffect,
   supportValue,
+  TRADE_TIERS,
   type DayCareGoal,
   type DayCareOutput,
+  type HatchGoal,
+  type MonPlace,
   type SaveMon,
   type SupportEffect,
 } from '@pokecatch/core';
-import CheckBox from '../components/CheckBox.vue';
 import MonPic from '../components/MonPic.vue';
 import PageTabs from '../components/PageTabs.vue';
+import PixelSelect from '../components/PixelSelect.vue';
 import { itemUrl, speciesById, useGameData } from '../composables/gameData.ts';
-import { qBool, qEnum, qNum, useQueryState } from '../composables/queryState.ts';
+import { qEnum, qNum, useQueryState } from '../composables/queryState.ts';
+import { META_KEY, useRankings } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
-import { roman } from '../ui.ts';
+import { roman, type PixelOption } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 
-const TABS = ['xp', 'eggs', 'money', 'geodes', 'candies', 'all'] as const;
-const tab = ref<(typeof TABS)[number]>('xp');
-const shinyEggs = ref(false);
+const TABS = ['supports', 'hatch'] as const;
+const tab = ref<(typeof TABS)[number]>('supports');
+const GOALS: PixelOption<DayCareGoal>[] = [
+  { value: 'xp', label: 'Family EXP' },
+  { value: 'eggs', label: 'Eggs' },
+  { value: 'shiny', label: 'Shiny eggs' },
+  { value: 'money', label: 'Money' },
+  { value: 'geodes', label: 'Geodes' },
+  { value: 'candies', label: 'Candies' },
+];
+const goal = ref<DayCareGoal>('xp');
 const oran = ref(0);
 const pecha = ref(0);
 const sitrus = ref(0);
+/** What to hatch: graded by the Ranking page's Overall or Meta. */
+const by = ref<string>('overall');
+const BY: PixelOption<string>[] = [
+  { value: 'overall', label: 'Overall' },
+  { value: META_KEY, label: 'Meta' },
+];
 useQueryState({
-  tab: qEnum(tab, 'xp', TABS),
-  shiny: qBool(shinyEggs),
+  tab: qEnum(tab, 'supports', TABS),
+  goal: qEnum(
+    goal,
+    'xp',
+    GOALS.map((g) => g.value),
+  ),
+  by: qEnum(by, 'overall', ['overall', META_KEY]),
   oran: qNum(oran, 0),
   pecha: qNum(pecha, 0),
   sitrus: qNum(sitrus, 0),
@@ -59,8 +84,7 @@ const planner = computed(() =>
     : null,
 );
 const status = computed(() => planner.value?.status ?? null);
-const goal = computed<DayCareGoal>(() => (tab.value === 'eggs' && shinyEggs.value ? 'shiny' : tab.value === 'all' ? 'xp' : tab.value));
-const plans = computed(() => (tab.value === 'all' ? [] : (planner.value?.plans(goal.value) ?? [])));
+const plans = computed(() => planner.value?.plans(goal.value) ?? []);
 const nowValue = computed(() => (planner.value ? planner.value.valueOf(goal.value, planner.value.now) : 0));
 /** The best plan is no better than what's in place. */
 const alreadyBest = computed(() => !!plans.value.length && plans.value[0].value <= nowValue.value * 1.001);
@@ -200,6 +224,32 @@ const effectOf = (m: SaveMon) => {
   return e ? `${kind(e)}: ${effectText(e, Math.min(5, m.rank ?? 0))}` : '';
 };
 
+// ---- What to hatch ----
+const { rows: ranking, metaLoading } = useRankings(data, by, ref(true));
+const hatch = computed(() => {
+  if (tab.value !== 'hatch' || !data.value || !save.value || !ranking.value.length) return null;
+  const grades = new Map(ranking.value.map((r) => [r.species.id, r.grade]));
+  return hatchPlan(data.value, save.value, now.value, (id) => grades.get(id));
+});
+const eggsADay = computed(() => planner.value?.now.eggs || planner.value?.none.eggs || 1440 / (data.value?.rules.dayCare?.eggMin ?? 240));
+const daysPerShiny = computed(() => 1 / (eggsADay.value * (data.value?.rules.dayCare?.parentRate ?? 1 / 16)));
+const WHERE: Record<MonPlace, string> = {
+  pc: 'in your PC',
+  daycare: 'boarding now',
+  trade: 'up for trade',
+  underground: 'on an expedition',
+};
+const STONES = { ready: 'You have its shiny stone.', used: 'Its shiny stone is in use.', find: 'You still need its shiny stone.' };
+/** Why one more shiny is worth it. */
+const why = (g: HatchGoal) =>
+  g.stone
+    ? `${g.keep ? `Keep your ${label(g.keep)} and Mega Evolve the new one` : 'Mega Evolve it'}. ${STONES[g.stone]}`
+    : `You have no shiny ${g.sp.name} to use.`;
+const names = (ids: number[]) => ids.map(nameOf).join(', ');
+const TOP = 8;
+const allFinds = ref(false);
+const allDex = ref(false);
+
 const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a second support place' };
 </script>
 
@@ -210,17 +260,13 @@ const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a seco
     icon="🥚"
     color="green"
     :tabs="[
-      { key: 'xp', label: 'EXP' },
-      { key: 'eggs', label: 'Eggs' },
-      { key: 'money', label: 'Money' },
-      { key: 'geodes', label: 'Geodes' },
-      { key: 'candies', label: 'Candies' },
-      { key: 'all', label: 'All supports' },
+      { key: 'supports', label: 'Supports' },
+      { key: 'hatch', label: 'What to hatch' },
     ]"
   >
     <p v-if="!save" class="muted">Load your save on the <RouterLink class="link" to="/">Dashboard</RouterLink> to see your Day Care.</p>
     <p v-else-if="!planner || !status" class="muted">This game data has no Day Care supports. Reload the page to get the latest.</p>
-    <template v-else>
+    <template v-else-if="tab === 'supports'">
       <div class="facts">
         <div class="fact">
           <small class="muted">Level</small>
@@ -263,81 +309,81 @@ const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a seco
         it.
       </p>
 
-      <template v-if="tab !== 'all'">
-        <p v-if="tab === 'xp'" class="muted small">
-          Each boarder gives its family a candy every 5 min, ×5 if shiny. "Useful" counts only families with a member below Lv100. See
-          <RouterLink class="link" to="/afk?tab=xp">AFK Farming</RouterLink> for who gets them and which shiny to board next.
-        </p>
-        <template v-else-if="tab === 'eggs'">
-          <div class="strip">
-            <span class="muted small">Berries you give a day:</span>
-            <label v-for="f in FED" :key="f.key" class="fed"
-              ><img class="item" :src="berryUrl(f.key)" alt="" />{{ f.name }}
-              <input class="input" type="number" min="0" max="999" inputmode="numeric" :value="f.ref.value" @change="setFed(f, $event)" />
-            </label>
-            <CheckBox v-model="shinyEggs" class="chip">Rank by shiny eggs</CheckBox>
-          </div>
-          <p class="muted small">
-            One egg every 4 h however many boarders you have; berries save 5, 15 or 30 min. A support's berries are counted as if you give
-            them all, and eggs as if you open each one when it's ready. An egg is shiny 1 in 512, or 1 in 16 from a shiny parent.
-            <span v-if="!status.hasDitto" class="warn-text">You need a Ditto to get eggs.</span>
-            <span v-else-if="!planner.none.eggs" class="warn-text">None of your boarders can lay.</span>
-          </p>
-        </template>
-        <p v-else-if="tab === 'money'" class="muted small">
-          A candy support earns more than a money one of the same rank if you would buy the candies at the Poké Mart: see Candies.
-        </p>
-        <p v-else-if="tab === 'geodes'" class="muted small">
-          Ranked by the gems' price in shards. Supreme geodes need Mega Evolution, and a geode support is a slow way to get them: deep
-          <RouterLink class="link" to="/underground">Underground</RouterLink> runs and the Tuesday Mega raid give far more.
-        </p>
-        <p v-else class="muted small">
-          Counted in Big candies (₽{{ num(bigPrice) }} at the Poké Mart), with a Rare Candy worth a level at Lv99, rank 0. Saves that money
-          if you'd buy them anyway.
-        </p>
-
-        <div class="rows">
-          <div class="row now">
-            <div class="who">
-              <b>In place now</b>
-              <span v-for="s in status.supports" :key="s.mon.uid" class="small">{{ label(s.mon) }}</span>
-              <span v-if="!status.supports.length" class="muted small">no support</span>
-            </div>
-            <div class="where small">
-              <span v-for="d in nowValue ? details(planner.now) : []" :key="d">{{ d }}</span>
-            </div>
-            <div class="score">
-              {{ headline(planner.now).value }}<small class="muted">{{ headline(planner.now).unit }}</small>
-            </div>
-          </div>
-          <p v-if="!plans.length" class="muted">None of the supports you own helps with this.</p>
-          <p v-else-if="alreadyBest" class="pct">You already have the best supports you own for this.</p>
-          <div v-for="(p, i) in plans" :key="p.mons.map((m) => m.uid).join()" class="row">
-            <div class="who">
-              <small class="muted">#{{ i + 1 }}</small>
-              <span v-for="m in p.mons" :key="m.uid"
-                ><MonPic :id="m.id" class="pic" :shiny="m.shiny" :size="28" />{{ label(m)
-                }}<small v-if="boarding.has(m.uid)" class="warn-text"> · boarding now</small></span
-              >
-            </div>
-            <div class="where small">
-              <span v-for="m in p.mons" :key="m.uid" class="muted">{{ effectOf(m) }}</span>
-              <span v-for="d in details(p.out)" :key="d">{{ d }}</span>
-              <span v-if="p.mons.length < status.places.support" class="muted">The second place stays free for anything else.</span>
-            </div>
-            <div class="score">
-              {{ headline(p.out).value }}<small class="muted">{{ headline(p.out).unit }}</small>
-              <small v-if="p.ratio" class="pct">×{{ p.ratio.toFixed(2) }} vs none</small>
-            </div>
-          </div>
+      <div class="strip">
+        <label class="muted small">Prioritize <PixelSelect v-model="goal" :options="GOALS" /></label>
+      </div>
+      <p v-if="goal === 'xp'" class="muted small">
+        Each boarder gives its family a candy every 5 min, ×5 if shiny. "Useful" counts only families with a member below Lv100. See
+        <RouterLink class="link" to="/afk?tab=xp">AFK Farming</RouterLink> for who gets them and which shiny to board next.
+      </p>
+      <template v-else-if="goal === 'eggs' || goal === 'shiny'">
+        <div class="strip">
+          <span class="muted small">Berries you give a day:</span>
+          <label v-for="f in FED" :key="f.key" class="fed"
+            ><img class="item" :src="berryUrl(f.key)" alt="" />{{ f.name }}
+            <input class="input" type="number" min="0" max="999" inputmode="numeric" :value="f.ref.value" @change="setFed(f, $event)" />
+          </label>
         </div>
         <p class="muted small">
-          Averages over a full day, from supports in your PC and Day Care (not on an expedition). While you're away, only the first 8 h
-          count.
+          One egg every 4 h however many boarders you have; berries save 5, 15 or 30 min. A support's berries are counted as if you give
+          them all, and eggs as if you open each one when it's ready. An egg is shiny 1 in 512, or 1 in 16 from a shiny parent.
+          <span v-if="!status.hasDitto" class="warn-text">You need a Ditto to get eggs.</span>
+          <span v-else-if="!planner.none.eggs" class="warn-text">None of your boarders can lay.</span>
         </p>
       </template>
+      <p v-else-if="goal === 'money'" class="muted small">
+        A candy support earns more than a money one of the same rank if you would buy the candies at the Poké Mart: see Candies.
+      </p>
+      <p v-else-if="goal === 'geodes'" class="muted small">
+        Ranked by the gems' price in shards. Supreme geodes need Mega Evolution, and a geode support is a slow way to get them: deep
+        <RouterLink class="link" to="/underground">Underground</RouterLink> runs and the Tuesday Mega raid give far more.
+      </p>
+      <p v-else class="muted small">
+        Counted in Big candies (₽{{ num(bigPrice) }} at the Poké Mart), with a Rare Candy worth a level at Lv99, rank 0. Saves that money if
+        you'd buy them anyway.
+      </p>
 
-      <template v-else>
+      <div class="rows">
+        <div class="row now">
+          <div class="who">
+            <b>In place now</b>
+            <span v-for="s in status.supports" :key="s.mon.uid" class="small">{{ label(s.mon) }}</span>
+            <span v-if="!status.supports.length" class="muted small">no support</span>
+          </div>
+          <div class="where small">
+            <span v-for="d in nowValue ? details(planner.now) : []" :key="d">{{ d }}</span>
+          </div>
+          <div class="score">
+            {{ headline(planner.now).value }}<small class="muted">{{ headline(planner.now).unit }}</small>
+          </div>
+        </div>
+        <p v-if="!plans.length" class="muted">None of the supports you own helps with this.</p>
+        <p v-else-if="alreadyBest" class="pct">You already have the best supports you own for this.</p>
+        <div v-for="(p, i) in plans" :key="p.mons.map((m) => m.uid).join()" class="row">
+          <div class="who">
+            <small class="muted">#{{ i + 1 }}</small>
+            <span v-for="m in p.mons" :key="m.uid"
+              ><MonPic :id="m.id" class="pic" :shiny="m.shiny" :size="28" />{{ label(m)
+              }}<small v-if="boarding.has(m.uid)" class="warn-text"> · boarding now</small></span
+            >
+          </div>
+          <div class="where small">
+            <span v-for="m in p.mons" :key="m.uid" class="muted">{{ effectOf(m) }}</span>
+            <span v-for="d in details(p.out)" :key="d">{{ d }}</span>
+            <span v-if="p.mons.length < status.places.support" class="muted">The second place stays free for anything else.</span>
+          </div>
+          <div class="score">
+            {{ headline(p.out).value }}<small class="muted">{{ headline(p.out).unit }}</small>
+            <small v-if="p.ratio" class="pct">×{{ p.ratio.toFixed(2) }} vs none</small>
+          </div>
+        </div>
+      </div>
+      <p class="muted small">
+        Averages over a full day, from supports in your PC and Day Care (not on an expedition). While you're away, only the first 8 h count.
+      </p>
+
+      <details class="every">
+        <summary>Every support and its effect</summary>
         <p class="muted small">
           A support's rank sets its strength. Only the exact species counts: an evolved one loses the effect, and Megas can't be supports.
           EXP, money, candy, geode and berry supports can be used twice. Those for eggs, Victini and Diancie must stay 4 h.
@@ -366,6 +412,112 @@ const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a seco
             </div>
           </div>
         </div>
+      </details>
+    </template>
+
+    <template v-else>
+      <div class="strip">
+        <label class="muted small">Strength by <PixelSelect v-model="by" :options="BY" /></label>
+      </div>
+      <p v-if="!hatch" class="muted">{{ metaLoading ? 'Working out the Meta grades…' : 'Loading…' }}</p>
+      <template v-else>
+        <h3>Hatch for your teams</h3>
+        <p class="muted small">
+          You own a shiny that lays these: 1 of its eggs in 16 is shiny. At {{ few(eggsADay) }} eggs a day, that's a shiny about every
+          {{ few(daysPerShiny) }} days if all your boarders are shiny. The boarder that lays is random, so boarding four families makes each
+          one four times slower. Graded A or better, as a shiny at Lv100.
+        </p>
+        <p v-if="!hatch.breed.length" class="muted">Nothing to hatch: you own every strong form of the families you can breed.</p>
+        <div class="rows">
+          <div v-for="p in hatch.breed" :key="p.root" class="row">
+            <div class="who">
+              <span v-for="g in p.goals" :key="g.sp.id"
+                ><MonPic :id="g.sp.id" class="pic" shiny :size="32" /><b>{{ g.sp.name }}</b></span
+              >
+            </div>
+            <div class="where small">
+              <span v-for="g in p.goals" :key="g.sp.id">{{ why(g) }}</span>
+              <span class="pct">Board {{ label(p.parent!.mon) }} ({{ WHERE[p.parent!.where] }}) for {{ nameOf(p.root) }} eggs</span>
+              <span v-if="p.trade" class="muted">Or trade for a shiny {{ names(p.trade.ids) }} ({{ TRADE_TIERS[p.trade.tier] }})</span>
+              <span v-if="p.opens.length" class="muted">Also opens in the shiny dex: {{ names(p.opens) }}</span>
+            </div>
+            <div class="score">
+              {{ Math.round(p.goals[0].grade) }}<small class="muted">{{ letter(p.goals[0].grade) }}</small>
+            </div>
+          </div>
+        </div>
+
+        <template v-if="hatch.dex.length">
+          <h3>Hatch for the shiny dex</h3>
+          <p class="muted small">Entries you can only open from an egg, a trade or the wild: your own shiny is already past that stage.</p>
+          <div class="rows">
+            <div v-for="p in allDex ? hatch.dex : hatch.dex.slice(0, TOP)" :key="p.root" class="row">
+              <div class="who">
+                <span v-for="id in p.opens" :key="id"
+                  ><MonPic :id="id" class="pic" shiny :size="32" /><b>{{ nameOf(id) }}</b></span
+                >
+              </div>
+              <div class="where small">
+                <span class="pct">Board {{ label(p.parent!.mon) }} ({{ WHERE[p.parent!.where] }})</span>
+                <span v-if="p.trade" class="muted">Or trade for a shiny {{ names(p.trade.ids) }} ({{ TRADE_TIERS[p.trade.tier] }})</span>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <button v-if="hatch.dex.length > TOP && !allDex" class="btn more" @click="allDex = true">Show all {{ hatch.dex.length }}</button>
+
+        <template v-if="hatch.ready.length">
+          <h3>You already have the copy</h3>
+          <p class="muted small">No egg needed: raise or evolve these.</p>
+          <div class="rows">
+            <div v-for="x in hatch.ready" :key="x.mon.uid" class="row">
+              <div class="who">
+                <span
+                  ><MonPic :id="x.goal.sp.id" class="pic" shiny :size="32" /><b>{{ x.goal.sp.name }}</b></span
+                >
+              </div>
+              <div class="where small">
+                <span
+                  >From your {{ label(x.mon) }}<template v-if="x.goal.keep">, keeping {{ label(x.goal.keep) }}</template></span
+                >
+                <span v-if="x.goal.stone" :class="x.goal.stone === 'ready' ? 'pct' : 'muted'">{{ STONES[x.goal.stone] }}</span>
+              </div>
+              <div class="score">
+                {{ Math.round(x.goal.grade) }}<small class="muted">{{ letter(x.goal.grade) }}</small>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <template v-if="hatch.find.length">
+          <h3>Get a first shiny by trade</h3>
+          <p class="muted small">
+            Strong families you have no shiny of. Don't hatch these: a normal parent gives 1 shiny egg in 512. Trade for one (see the
+            <RouterLink class="link" to="/pokedex?shiny=1">shiny dex</RouterLink> for today's trades), then it can lay more.
+          </p>
+          <div class="rows">
+            <div v-for="p in allFinds ? hatch.find : hatch.find.slice(0, TOP)" :key="p.root" class="row">
+              <div class="who">
+                <span v-for="g in p.goals" :key="g.sp.id"
+                  ><MonPic :id="g.sp.id" class="pic" shiny :size="32" /><b>{{ g.sp.name }}</b></span
+                >
+              </div>
+              <div class="where small">
+                <span v-if="p.trade">{{ TRADE_TIERS[p.trade.tier] }} shiny trade: {{ names(p.trade.ids) }}</span>
+                <span v-else class="muted">Shiny trades only once its quest is done</span>
+                <span v-if="p.goals[0].stone" class="muted">{{ STONES[p.goals[0].stone] }}</span>
+                <span v-if="p.opens.length" class="muted">Opens in the shiny dex: {{ names(p.opens) }}</span>
+              </div>
+              <div class="score">
+                {{ Math.round(p.goals[0].grade) }}<small class="muted">{{ letter(p.goals[0].grade) }}</small>
+              </div>
+            </div>
+          </div>
+          <button v-if="hatch.find.length > TOP && !allFinds" class="btn more" @click="allFinds = true">
+            Show all {{ hatch.find.length }}
+          </button>
+        </template>
       </template>
     </template>
   </PageTabs>
@@ -460,6 +612,18 @@ const OPENS = { slots: 'a boarder place', eggs: 'an incubator', support: 'a seco
 }
 .score small {
   font-weight: normal;
+}
+.every {
+  margin-top: 16px;
+}
+.every summary {
+  cursor: pointer;
+}
+h3 {
+  margin: 20px 0 4px;
+}
+.more {
+  margin-top: 8px;
 }
 .hint {
   margin-top: 12px;

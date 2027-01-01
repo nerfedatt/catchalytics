@@ -6,6 +6,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Day Care, What to hatch.** The shinies worth getting next, and which of yours to board for them: strong Pokémon you have no shiny of, a second copy when the Mega is strong but your base form is worth keeping, and lower stages missing from your shiny dex. Copies you already have for a Mega are listed apart, and strong families you have no shiny of are left to trades. Graded by the Ranking page's Overall or Meta.
+
+### Changed
+
+- **Day Care:** one Supports tab with a Prioritize menu instead of a tab per goal. The list of every support is at the bottom.
+
+### Fixed
+
+- **Pokédex, shiny hunt:** a Day Care egg is only suggested when you own a shiny of the family that can lay it (1 egg in 16), and the page says which one. It no longer suggests hatching from a normal parent or from a family you don't own.
+
 ## [0.6.43] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`

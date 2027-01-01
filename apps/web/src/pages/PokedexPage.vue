@@ -74,7 +74,7 @@ const GROUPS: { key: Group; title: string; hint: string }[] = [
   },
 ];
 const SHINY_HINTS: Partial<Record<Group, string>> = {
-  now: 'A shiny pre-evolution to evolve, a Day Care egg to breed, or a wild spot whose conditions hold right now.',
+  now: 'A shiny pre-evolution to evolve, an egg from a shiny of the family you own, or a wild spot whose conditions hold right now.',
   later: 'Locked (chapter, Elite V, a shiny pre-evolution or an item missing), or nothing opens within 24 h.',
   none: 'No egg, wild spot or Elite ✦ gives it: an event, the Shiny Raid or a trade, if any.',
 };
@@ -334,7 +334,8 @@ const variantCount = computed(() => ({
                       >Reaches the next {{ REGIONS.find((g) => g.key === r)?.name }} step ·
                     </span>
                     <template v-if="x.family > 1">{{ x.family - 1 }} more shiny for its other branches · </template>
-                    <template v-if="otherWay.get(x.starts[0].id) && !otherWay.get(x.starts[0].id)!.locked"
+                    <template v-if="x.parent">{{ KIND.egg }} Your shiny {{ nameOf(x.parent.id) }} lays it: 1 egg in 16 is shiny</template>
+                    <template v-else-if="otherWay.get(x.starts[0].id) && !otherWay.get(x.starts[0].id)!.locked"
                       >{{ KIND[otherWay.get(x.starts[0].id)!.kind] }} {{ otherWay.get(x.starts[0].id)!.place }}
                       <template v-if="otherWay.get(x.starts[0].id)!.chapterName"
                         >({{ otherWay.get(x.starts[0].id)!.chapterName }})</template
@@ -365,7 +366,7 @@ const variantCount = computed(() => ({
             <h3>
               Not tradeable <span class="muted">({{ untradeable.length }})</span>
             </h3>
-            <p class="muted small">No shiny trade gives these: wild or eggs only.</p>
+            <p class="muted small">No shiny trade gives these: the wild, or an egg from a shiny of the family.</p>
             <div class="chips">
               <span v-for="x in untradeable" :key="x.starts[0].id" class="mini"
                 ><img :src="spriteUrl(x.starts[0].id, true)" alt="" loading="lazy" />{{ x.starts[0].name }}
