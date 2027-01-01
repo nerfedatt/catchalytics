@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.41, build `app.b24eef4629`
+
+### Changed
+
+- **Move power that changes during a fight (v0.6.40).** Fights and rankings now follow the game's new rules:
+  - Eruption and Water Spout weaken as the user loses HP, Crush Grip as the target does. Flail and Reversal get stronger as the user loses HP.
+  - Brine doubles on a target at half HP or less, Hex on a target with a status, Venoshock on a poisoned one, and Facade when its user is burned, poisoned or paralysed.
+  - Wake-Up Slap and Smelling Salts double on a sleeping or paralysed target, and wake or cure it.
+- This covers legend, Elite and Mega raid bosses, the Underground, EXP Candy raids, raids and the Battle Tower. Regigigas, Typhlosion, Torkoal and Jellicent drop a little in the rankings; Manaphy, Milotic, Gorebyss and Gastrodon rise.
+- Searching a team against a boss that has one of these moves, such as Groudon, takes about twice as long.
+
 ## [0.6.40] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`

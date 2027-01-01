@@ -3,7 +3,7 @@
 // - Underground: real foes (wild pool and guards at their floor's level, rank and ×2), scored with the game's own
 //   matchup value (`Tn`): log2(hits the foe needs to KO it / hits it needs to KO the foe).
 // - Overall and Pokéblock bosses: by type, with a reference attack for the foe (no foe stats).
-import { battleEff, duel, fighter, gameMove, type Fighter } from './battle.ts';
+import { battleEff, duel, fighter, gameMove, meanPower, type Fighter } from './battle.ts';
 import { battleStats, DEFAULT_CONTEXT, type StatContext } from './stats.ts';
 import { candyFoes } from './candy.ts';
 import { blocScore } from './bloc.ts';
@@ -136,11 +136,15 @@ const FOE_ATTACK = 90; // reference power of a foe's own-type attack
 
 /** Expected hit on one foe with the move the game would pick, using the Pokémon's battle stats. */
 function bestHit(data: GameData, sp: Species, st: Stats, level: number, foe: TypeKey[]): { value: number; move: string | null } {
-  const move = gameMove(data, sp, level, foe);
+  const move = gameMove(data, sp, level, foe, true);
   const m = move ? data.moves[move] : null;
   if (!m) return { value: 0, move: null };
   const value =
-    m.power * (m.acc / 100) * (sp.types.includes(m.type) ? 1.5 : 1) * battleEff(data, m.type, foe) * (m.cat === 'phys' ? st.atk : st.spa);
+    meanPower(data, move!) *
+    (m.acc / 100) *
+    (sp.types.includes(m.type) ? 1.5 : 1) *
+    battleEff(data, m.type, foe) *
+    (m.cat === 'phys' ? st.atk : st.spa);
   return { value, move };
 }
 
@@ -148,9 +152,9 @@ function bestHit(data: GameData, sp: Species, st: Stats, level: number, foe: Typ
 function bulkAgainst(data: GameData, sp: Species, st: Stats, foe: TypeKey[], foeMoves?: string[]): number {
   const attacks = foeMoves?.length
     ? foeMoves
-        .map((k) => data.moves[k])
-        .filter((m) => m && m.power > 0)
-        .map((m) => ({ type: m.type, power: m.power * (m.acc / 100) * (foe.includes(m.type) ? 1.5 : 1), cat: m.cat }))
+        .filter((k) => data.moves[k]?.power > 0)
+        .map((k) => ({ m: data.moves[k], power: meanPower(data, k) }))
+        .map(({ m, power }) => ({ type: m.type, power: power * (m.acc / 100) * (foe.includes(m.type) ? 1.5 : 1), cat: m.cat }))
     : foe.flatMap((t) => [
         { type: t, power: FOE_ATTACK * 1.5, cat: 'phys' as const },
         { type: t, power: FOE_ATTACK * 1.5, cat: 'spec' as const },
