@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.50] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
 ### Added
 
 - **Underground, borrowed Pokémon:** suggestions and your own picks can use the Pokémon friends lend: one per team, three a day from each friend. The extension reads them from the game's list (the friends' tab of a team picker); without it, only those already in one of your event teams are known. "Include borrowed" turns them off.
