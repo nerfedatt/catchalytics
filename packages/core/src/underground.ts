@@ -161,8 +161,8 @@ export function geodeValues(d: GameData): number[] {
 /**
  * Expected gem value (shards plus geodes priced by `geodeValues`) of clearing one floor, after the game's loot code:
  * `wallRolls` rolls on the floor's band, each doubled with chance (bonus − 1), and on guard floors `guardShards`·bonus
- * shards plus `guardRolls` rolls among guard items. bonus = START_BONUS of the start floor × LOOT_MULT. Floors below the
- * start give nothing. Supreme geodes need Mega Evolution unlocked (`mega`).
+ * shards plus `guardRolls` rolls among guard items (weights `g`, if any). bonus = START_BONUS of the start floor ×
+ * LOOT_MULT. Floors below the start give nothing. Supreme geodes need Mega Evolution unlocked (`mega`).
  */
 export function floorGemValue(d: GameData, floor: number, start: number, mega = true): number {
   const u = ug(d),
@@ -178,7 +178,7 @@ export function floorGemValue(d: GameData, floor: number, start: number, mega = 
     let w = 0,
       v = 0;
     for (const it of L.items) {
-      const wi = it.w[band] ?? 0;
+      const wi = ((guard && it.g) || it.w)[band] ?? 0;
       if (wi <= 0 || (guard && !it.guard) || (it.tier === 4 && !mega)) continue;
       w += wi;
       if (it.kind === 'shards') v += wi * L.shards[band];

@@ -133,8 +133,8 @@ export interface UndergroundLoot {
   guardShards: number[];
   wallRolls: number;
   guardRolls: number;
-  /** Weighted roll table, weights by band. Guard rolls only draw `guard` items. */
-  items: { id: string; kind: string; tier?: number; guard?: boolean; w: number[] }[];
+  /** Weighted roll table, weights by band. Guard rolls only draw `guard` items, by `g` when there is one (v0.6.40). */
+  items: { id: string; kind: string; tier?: number; guard?: boolean; w: number[]; g?: number[] }[];
 }
 
 /** Battle constants (CONFIG). */

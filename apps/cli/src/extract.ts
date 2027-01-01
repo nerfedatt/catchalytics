@@ -1359,6 +1359,7 @@ const slim: GameData = {
           ...(i.tier != null ? { tier: i.tier } : {}),
           ...(i.guard ? { guard: true } : {}),
           w: i.w,
+          ...(i.g ? { g: i.g } : {}), // v0.6.40: its own weights on guard rolls
         })),
       },
     },
