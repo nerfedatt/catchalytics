@@ -1,4 +1,4 @@
-import { computed, shallowRef, watch, type Ref } from 'vue';
+import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import {
   allMons,
   assignToGroups,
@@ -18,11 +18,12 @@ import {
   type Species,
   type StatContext,
 } from '@pokecatch/core';
+import { live } from './extension.ts';
 import { speciesById } from './gameData.ts';
 import { prepareScales, scaleFor, useShinyBonus, useUndergroundOptions } from './rankings.ts';
 import { runJobs } from './pool.ts';
-import { gameDay } from './save.ts';
 import { suggestionPool, usePoolOptions, weighedCtx } from './sim.ts';
+import { useToday } from './today.ts';
 
 export interface UnderMon {
   mon: SaveMon;
@@ -36,7 +37,26 @@ export interface UnderMon {
   potential?: boolean;
   /** Weighed at rank V ("Include rank-ups"), and `ctx` with it. */
   rankUp?: boolean;
+  /** As it is now, whatever the pool options weigh. */
+  now: StatContext;
+  /** Borrowed from a friend ("Lent by …"). */
+  lentBy?: string;
+  /** Borrowed: its taste is unknown until it's in a team in the game, so it's weighed without one. */
+  tasteUnknown?: boolean;
+  /** Borrowed and only for picking by hand: borrowing is off, or that friend's loans left today go to better ones. */
+  manual?: boolean;
 }
+
+/** Loans a day from one friend (`FriendLend`'s MAX). */
+const LOANS_PER_FRIEND = 3;
+/** The friend of a loan's uid, `f:<friend>:<Pokémon>`. */
+const friendOf = (uid: string) => uid.slice(0, uid.lastIndexOf(':'));
+
+const LENT_KEY = 'pctk.underLent';
+const useLent = ref(localStorage.getItem(LENT_KEY) !== '0');
+watch(useLent, (on) => localStorage.setItem(LENT_KEY, on ? '1' : '0'));
+/** Whether suggestions may use Pokémon borrowed from friends (kept in this browser). */
+export const useLentOption = () => useLent;
 
 /** An expedition under way in a bay. Only its team, theme, start floor and whether it's over are read, never its result. */
 export interface RunningBay {
@@ -81,7 +101,7 @@ function combinations<T>(list: T[], k: number): T[][] {
  * its best Mega, Arceus, Kyurem…, the others are barred from that bay and the bays are assigned again.
  */
 function assignTeams(d: GameData, available: UnderMon[], bays: Bay[]): { teams: string[][]; total: number } {
-  const cands = available.filter((m) => bays.some((b) => (m.grade[b.theme] ?? 0) > 0));
+  const cands = available.filter((m) => !m.manual && bays.some((b) => (m.grade[b.theme] ?? 0) > 0));
   const weight = cands.map((m) => bays.map((b) => m.grade[b.theme] ?? 0));
   const sizes = bays.map(() => 3);
   let picks = assignToGroups(weight, sizes);
@@ -127,9 +147,9 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
   const opts = useUndergroundOptions();
   const pool = usePoolOptions();
   const bonus = useShinyBonus(data);
-  const today = gameDay();
+  const today = useToday();
 
-  const isToday = computed(() => save.value?.under?.day === today);
+  const isToday = computed(() => save.value?.under?.day === today.value);
   const left = computed(() => UNDER_PER_DAY - (isToday.value ? (save.value?.under?.sent ?? 0) : 0));
   const themes = computed(() => {
     const next = save.value?.under?.next ?? {};
@@ -161,7 +181,31 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
     { immediate: true },
   );
 
-  /** Your Pokémon that can go today: in the PC, Lv50+, not sent yet today (the pool options widen this). Best Overall first. */
+  /** Friends' Pokémon you can still borrow today: read from the game's list by the extension, or already in a team. */
+  const lent = computed(() => {
+    const fl = save.value?.fl;
+    const used = Object.keys((fl?.day === today.value && fl.used) || {});
+    const now = live.value.lend;
+    const out = new Map<string, { mon: SaveMon; by: string; left: number; seen: boolean }>();
+    const add = (mon: SaveMon, by: string, seen: boolean) => {
+      const left = LOANS_PER_FRIEND - used.filter((u) => friendOf(u) === friendOf(mon.uid)).length;
+      if (left > 0 && !used.includes(mon.uid) && mon.level >= 50) out.set(mon.uid, { mon, by, left, seen });
+    };
+    if (now?.day === today.value)
+      for (const m of now.mons)
+        if (!m.locked)
+          add(
+            { uid: m.uid, id: m.id, level: m.level, rank: m.rank, shiny: m.shiny, lent: { from: friendOf(m.uid) } },
+            m.by || 'Borrowed',
+            false,
+          );
+    // A copy already in one of your event teams also has its taste and the lender's shiny bonus.
+    for (const mon of Object.values(fl?.copies ?? {}))
+      if (mon?.lent) add(mon, mon.lent.name ? `Lent by ${mon.lent.name.split('#')[0]}` : 'Borrowed', true);
+    return [...out.values()];
+  });
+
+  /** Your Pokémon that can go today: in the PC, Lv50+, not sent yet today (the pool options widen this), plus the ones friends lend. Best Overall first. */
   const available = computed<UnderMon[]>(() => {
     const d = data.value,
       s = save.value,
@@ -176,22 +220,46 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
       .filter(({ mon }) => !used.has(mon.uid))
       .map(({ mon, where }) => ({ mon, where, sp: speciesOf(byId, mon.id)! }))
       .filter((x) => !!x.sp);
-    const list = suggestionPool(mine, 50, po)
-      .map(({ mon, where, sp }) => {
-        const { ctx, potential, rankUp } = weighedCtx(mon, statContextOf(mon, b), po);
-        return { mon, where, sp, ctx, potential, rankUp, overall: scoreIn(d, sp, overall, ctx).score };
-      })
+    const own = suggestionPool(mine, 50, po).map(({ mon, where, sp }) => {
+      const now = statContextOf(mon, b);
+      const { ctx, potential, rankUp } = weighedCtx(mon, now, po);
+      return { mon, where, sp, now, ctx, potential, rankUp, loan: null };
+    });
+    const loans = lent.value
+      .map(({ mon, by, left, seen }) => ({ mon, by, left, seen, sp: speciesOf(byId, mon.id)! }))
+      .filter((x) => !!x.sp)
+      .map(({ mon, by, left, seen, sp }) => {
+        const ctx = statContextOf(mon, b);
+        return { mon, where: 'pc' as const, sp, now: ctx, ctx, potential: undefined, rankUp: undefined, loan: { by, left, seen } };
+      });
+    const list = [...own, ...loans]
+      .map((x) => ({ ...x, overall: scoreIn(d, x.sp, overall, x.ctx).score }))
       .sort((x, y) => y.overall - x.overall);
+    // Each friend lends a few a day: suggestions only get that many of theirs, the best ones.
+    const byFriend = new Map<string, number>();
     const short = list.slice(0, SHORTLIST);
     return list.map((x, i) => {
       const grade: Record<string, number> = {};
       // Outside the shortlist, a cheap stand-in (Overall rank order) keeps them pickable without scoring every theme.
       for (const mu of mus) grade[mu.key.slice(6)] = i < short.length ? scaleFor(d, mu)(scoreIn(d, x.sp, mu, x.ctx).score) : 0;
+      let loan: Partial<UnderMon> = {};
+      if (x.loan) {
+        const from = friendOf(x.mon.uid),
+          n = (byFriend.get(from) ?? 0) + 1;
+        byFriend.set(from, n);
+        loan = {
+          lentBy: x.loan.by,
+          ...(x.loan.seen ? {} : { tasteUnknown: true }),
+          ...(useLent.value && n <= x.loan.left ? {} : { manual: true }),
+        };
+      }
       return {
         mon: x.mon,
         sp: x.sp,
         ctx: x.ctx,
+        now: x.now,
         grade,
+        ...loan,
         where: x.where,
         ...(x.potential ? { potential: true } : {}),
         ...(x.rankUp ? { rankUp: true } : {}),
@@ -251,21 +319,21 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
 
   /**
    * The best teams by simulated gem value, starting from the grades' picks (`refineUnderPlan`): for every free bay at
-   * once, or for the bay `only` with the Pokémon in `taken` (the other bays' teams) left where they are. Resolves to
-   * null when `cancelled` says the answer isn't needed any more.
+   * once, or for the bay `only` from all of them, the other bays' picks included (`current`: its team now, never
+   * replaced by a worse one). Resolves to null when `cancelled` says the answer isn't needed any more.
    */
-  async function optimize(cancelled: () => boolean, only?: number, taken?: Set<string>): Promise<OptimizedPlan | null> {
+  async function optimize(cancelled: () => boolean, only?: number, current: string[] = []): Promise<OptimizedPlan | null> {
     const d = data.value;
     if (!d) return null;
-    const mons = available.value.filter((m) => !taken?.has(m.mon.uid));
+    const mons = available.value;
     const free = bays.value.filter((b) => !b.running && (only == null || b.index === only));
-    const cands = new Map(mons.map((m) => [m.mon.uid, { sp: m.sp, ctx: m.ctx, shiny: !!m.mon.shiny, key: m.mon.uid }]));
+    const cands = new Map(mons.map((m) => [m.mon.uid, { sp: m.sp, ctx: m.ctx, shiny: !!m.mon.shiny, key: m.mon.uid, lent: !!m.mon.lent }]));
     const planBays = free.map((b) => {
       const chosen = only != null || b.recommended.length > 0;
       // A bay left out by the grades still gets a team, so the search can prefer it.
       const uids = only == null && chosen ? b.recommended : assignTeams(d, mons, [b]).teams[0];
       const pool = mons
-        .filter((m) => (m.grade[b.theme] ?? 0) > 0)
+        .filter((m) => !m.manual && (m.grade[b.theme] ?? 0) > 0)
         .sort((x, y) => y.grade[b.theme] - x.grade[b.theme])
         .map((m) => cands.get(m.mon.uid)!);
       return { theme: b.theme, chosen: chosen && uids.length > 0, team: uids.map((u) => cands.get(u)!), pool };
@@ -299,6 +367,15 @@ export function useUndergroundPlan(data: Ref<GameData | null>, save: Ref<RawSave
       return jobs.map((j) => value.get(j)!);
     };
     try {
+      if (only != null) {
+        // Start from the team already there when it does better than the grades' one.
+        const now = current.map((u) => cands.get(u)).filter((c) => !!c);
+        const [b] = planBays;
+        if (now.length) {
+          const [graded, kept] = await est([b.team, now].map((team) => ({ theme: b.theme, team, steady: true })));
+          if (kept > graded) b.team = now;
+        }
+      }
       const plan = await refineUnderPlan(d, planBays, est);
       return {
         teams: new Map(free.map((b, i) => [b.index, (plan.teams[i] ?? []).map((c) => c.key)])),

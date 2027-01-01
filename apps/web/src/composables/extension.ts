@@ -18,8 +18,20 @@ export interface LiveData {
   under?: { at: number; bays: LiveUnderBay[] };
   /** The World Boss tile as last shown in the game. */
   wb?: WorldBossTile;
+  /** Friends' Pokémon listed in the game's team picker today. `by`: "Lent by …" as the game words it. */
+  lend?: { day: string; mons: LentMon[] };
   /** The Battle Tower's climb as last shown in the game, and the week it was for. */
   tower?: { week: string; stages: TowerStage[] };
+}
+
+export interface LentMon {
+  uid: string;
+  id: number;
+  shiny: boolean;
+  level: number;
+  rank: number;
+  by: string;
+  locked: boolean;
 }
 
 export interface LiveUnderBay {
