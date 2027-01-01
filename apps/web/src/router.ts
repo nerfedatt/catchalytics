@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type LocationQuery } from 'vue-router';
 import AfkFarmingPage from './pages/AfkFarmingPage.vue';
 import MegaPage from './pages/MegaPage.vue';
 import CandyPage from './pages/CandyPage.vue';
+import DayCarePage from './pages/DayCarePage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
 import LegendPage from './pages/LegendPage.vue';
 import PokeblockPage from './pages/PokeblockPage.vue';
@@ -48,6 +49,7 @@ export const router = createRouter({
       // Dex hunt and Variants moved to the Pokédex page.
       beforeEnter: (to) => (to.query.tab === 'hunt' || to.query.tab === 'variants' ? { path: '/pokedex', query: to.query } : true),
     },
+    { path: '/daycare', name: 'daycare', component: DayCarePage, meta: { title: 'Day Care' } },
     { path: '/mega', name: 'mega', component: MegaPage, meta: { title: 'Mega Evolution' } },
     { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },

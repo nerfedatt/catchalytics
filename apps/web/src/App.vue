@@ -60,6 +60,7 @@ const nav: NavItem[] = [
   { to: '/legends', label: 'Legendary Bosses', icon: '🐉', short: 'Legends' },
   { to: '/pokedex', label: 'Pokédex', icon: '📕', short: 'Pokédex' },
   { to: '/afk', label: 'AFK Farming', icon: '🧭', short: 'AFK' },
+  { to: '/daycare', label: 'Day Care', icon: '🥚', short: 'Day Care' },
   { to: '/mega', label: 'Mega Evolution', icon: '💠', short: 'Mega' },
   { to: '/power-ups', label: 'Power-Ups', icon: '💪', short: 'Power-Ups' },
   { to: '/scorer', label: 'Scorer (Ref)', icon: '📜', short: 'Scorer' },
@@ -79,7 +80,7 @@ const tabs: Tab[] = [
   { key: 'ranking', ...page('/ranking') },
   { key: 'dex', ...page('/pokedex') },
   { key: 'daily', short: 'Daily', icon: '📅', items: ['/underground', '/pokeblock', '/candy', '/raid'].map(page) },
-  { key: 'more', short: 'More', icon: '☰', items: ['/tower', '/legends', '/mega', '/afk', '/power-ups', '/scorer'].map(page) },
+  { key: 'more', short: 'More', icon: '☰', items: ['/tower', '/legends', '/mega', '/afk', '/daycare', '/power-ups', '/scorer'].map(page) },
 ];
 const sheet = ref<string | null>(null);
 const openTab = computed(() => tabs.find((t) => t.key === sheet.value) ?? null);
