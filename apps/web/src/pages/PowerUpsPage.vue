@@ -357,8 +357,8 @@ const openedMon = computed(() => {
         </div>
         <p class="muted note">
           The Overall grade now, and once evolved, Mega Evolved, at Lv100, rank V and with its best taste. If a base form is good on its
-          own, you keep one next to its Mega: your rank V copy, else your most advanced copy becomes the Mega. Normal Pokémon wait for their
-          shiny. Fully upgraded ones are left out.
+          own, your best copy stays as it is and the next one becomes the Mega. Normal Pokémon wait for their shiny. Fully upgraded ones are
+          left out.
         </p>
         <p v-if="!fullList.length" class="muted">Nothing left to upgrade here.</p>
         <div v-for="u in fullList.slice(0, fullShown)" :key="u.x.mon.uid + u.to.id" class="urow" :class="{ wait: !!u.wait }">
