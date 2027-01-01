@@ -148,6 +148,18 @@ export interface BattleRules {
   hpLevelMax: number;
   hpLevelScale: number;
   hpBoost: number;
+  /**
+   * Moves whose power doubles in a given state (CONFIG.POWER_IF): a status on the target (`foe`) or on the user (`self`),
+   * or the target at half HP or less (`half`). `fullAtk`: burn doesn't cut it. `cure`: the hit ends that status.
+   */
+  powerIf?: Record<string, { foe?: string[]; self?: string[]; half?: boolean; fullAtk?: boolean; cure?: boolean }>;
+  /**
+   * Moves whose power follows HP (CONFIG.POWER_HP): the user's share, the target's, or steps of the user's HP in 48ths
+   * (`low`: the first [cap, power] it fits).
+   */
+  powerHp?: Record<string, { user?: boolean; foe?: boolean; low?: [number, number][] }>;
+  /** Mean share the game's team picker counts for the `user` and `foe` ones (CONFIG.POWER_HP_MEAN). */
+  powerHpMean?: number;
 }
 
 /** Status rules (CONFIG.STATUS_FX, STATUS_RESIST and friends, STATUS module), see core/status.ts. */
