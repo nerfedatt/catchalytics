@@ -185,6 +185,22 @@ export function expectedHit(data: GameData, a: Fighter, d: Fighter, cuts?: Statu
   return { move, dmg: move ? (hitDamage(data, a, d, move, undefined, cuts) * data.moves[move].acc) / 100 : 0 };
 }
 
+/**
+ * A hit as the game's team pickers weigh it: the best move's expected damage (accuracy, STAB, type, level gap), with
+ * HP-based power at its mean and no roll.
+ */
+export function pickerHit(data: GameData, a: Fighter, d: Fighter): number {
+  const gap = data.rules.battle.levelGap ** (a.level - d.level);
+  let best = 0;
+  for (const key of movesAt(a.sp, a.level)) {
+    const m = data.moves[key];
+    if (!m || m.power <= 0) continue;
+    const core = damageCore(data, a, d, key, meanPower(data, key) / m.power);
+    best = Math.max(best, core * (m.acc / 100) * (a.sp.types.includes(m.type) ? 1.5 : 1) * battleEff(data, m.type, d.sp.types) * gap);
+  }
+  return best;
+}
+
 const HP_STEPS = [0.875, 0.625, 0.375, 0.125];
 /**
  * Mean damage per action over a whole KO, for moves whose power follows HP (Eruption fades, Brine and Flail grow):

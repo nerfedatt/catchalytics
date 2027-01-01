@@ -4,7 +4,9 @@
 // - Wild foes: the theme's pool over the regions you've finished. Foe level min(100, 30 + 0.7·(floor−1)).
 // - A run ends when all 3 faint. There's no stat bonus for your theme-type Pokémon (removed in v0.4.82).
 // - Fights are simulated turn by turn with statuses (battle.ts `simFight`), with our own random numbers.
-import { cleanStatus, fighter, simFight, type Fighter, type Member } from './battle.ts';
+import { cleanStatus, fighter, pickerHit, simFight, type Fighter, type Member } from './battle.ts';
+import { teamFits } from './forms.ts';
+import type { Candidate } from './teams.ts';
 import type { GameData, Species, Theme } from './types.ts';
 
 export interface FoeSpec {
@@ -119,6 +121,29 @@ export function guardCheck(d: GameData, team: Fighter[], theme: Theme, floor: nu
     }
     return { id, won: wins / sims >= 0.5, winRate: wins / sims, hpLeft: wins ? left / wins : 0 };
   });
+}
+
+/**
+ * The team the game's own picker would suggest for a theme: the best three by mean score against the theme's guards at
+ * Lv100 (no rank, no ×2), one per species. Score: my hit × my HP ÷ their hit, whose floor is a tenth of my HP. It looks
+ * neither at the floors' stat boosts nor at how the three cover each other.
+ */
+export function gamePick(d: GameData, theme: Theme, pool: readonly Candidate[], size = 3): Candidate[] {
+  const byId = new Map(d.species.map((s) => [s.id, s]));
+  const foes = theme.guards.map((id) => fighter(d, byId.get(id)!, { level: 100, rank: 0, shinyBonus: 0 }));
+  const scored = pool
+    .map((c) => {
+      const me = fighter(d, c.sp, c.ctx);
+      const score = foes.reduce((a, t) => a + (pickerHit(d, me, t) * me.hp) / Math.max(1, me.hp / 10, pickerHit(d, t, me)), 0);
+      return { c, score };
+    })
+    .sort((a, b) => b.score - a.score);
+  const team: Candidate[] = [];
+  for (const { c } of scored) {
+    if (team.length >= size) break;
+    if (team.every((t) => t.sp.id !== c.sp.id) && teamFits(d, team, c)) team.push(c);
+  }
+  return team;
 }
 
 /** Small seeded PRNG for our own estimates (never the game's seed: we don't predict its draws). */
