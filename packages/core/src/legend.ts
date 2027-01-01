@@ -3,7 +3,7 @@
 // - Your whole zone team (6) is on the field against one boss. Each round everyone acts by Speed (paralysis ×0.25).
 // - Your Pokémon: a finishing move when one KOs at its minimum roll, else a status move 30% of the time when one
 //   can land, else the move with the best expected damage. After each of your hits the boss's rage gauge fills by
-//   1 (a paralysed boss blocks it 20% of the time): below the top it counters one random Pokémon at ×COUNTER, at the
+//   6 / your standing Pokémon (v0.6.354; a paralysed boss blocks it 20% of the time): below the top it counters one random Pokémon at ×COUNTER, at the
 //   top (RAGE) it fires its burst move at everyone at ×BURST, then the gauge empties.
 // - The boss's own turn: one random Pokémon, with the same move logic, damage × its power.
 // - Boss HP: battle HP × (1 + ENEMY_HP_PER_ALLY·5) × hp knob. HP_BOOST doesn't apply in legend zones.
@@ -11,7 +11,7 @@
 //   shinies count 1)^AURA, ×aura on HP and ×aura² on power.
 // - Elite I–V: Lv100 boss at rank = tier, per-boss Elite knobs; your ranks above the tier count ×ELITE.OVER;
 //   one legendary per team; statuses land ×ELITE.RESIST[tier], burn and poison hurt it maxHp/HURT[tier].
-// - Elite ✦: tier V with the shiny boss (+10% stats) and its ELITE_CHROMA knobs.
+// - Elite ✦: tier V with the shiny boss (+15% stats since v0.6.40) and its ELITE_CHROMA knobs.
 // - Boss statuses: sleep and freeze last at most LOCK_MAX of its actions (then LOCK_CD rounds of immunity), repeat
 //   landings shorten them (FADE); burn and poison last 4 actions.
 // - Stall: after 8 rounds without damage or 200 rounds, Elite is lost; a Base fight is won if your HP share is higher.
@@ -268,7 +268,7 @@ export function legendBoss(
   const level = tier ? 100 : setup.zone.level;
   const aura = tier ? 1 : rankAura(d, team);
   const k = legendKnobs(d, setup.zone, setup.foe, tier);
-  const shinyBonus = tier === CHROMA_TIER ? R.SHINY_STAT_BONUS : 0;
+  const shinyBonus = tier === CHROMA_TIER ? (R.ELITE.CHROMA_STAT ?? R.SHINY_STAT_BONUS) : 0;
   const stats = battleStats(sp.stats, { level, rank, shinyBonus }, d.rules.rankStat);
   const hpMult = (1 + R.ENEMY_HP_PER_ALLY * (R.TEAM_SIZE - 1)) * k.hp * aura;
   return { sp, level, rank, stats, maxHp: zoneHp(d, stats.hp, level, hpMult), power: k.power * aura ** 2, hpMult, aura };
@@ -621,14 +621,15 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     }
     return n;
   };
-  /** The boss's answer to a hit (`Er`): rage +1, then a counter on one, or the burst on everyone. */
+  /** The boss's answer to a hit (`Er`): rage up, faster the fewer of you stand, then a counter on one, or the burst on everyone. */
   const riposte = () => {
     if (boss.status === 'sleep' || boss.status === 'freeze') return;
     if (boss.status === 'paralysis' && rand() < BS.PARA_BLOCK) return;
-    rage = Math.min(R.LEGEND_ZONE.RAGE, rage + 1);
     const team = alive();
     if (!team.length) return;
-    if (rage >= R.LEGEND_ZONE.RAGE) {
+    const standing = R.LEGEND_ZONE.RAGE_TEAM ? Math.min(R.TEAM_SIZE, team.length) : R.TEAM_SIZE;
+    rage = Math.min(R.LEGEND_ZONE.RAGE, rage + R.TEAM_SIZE / standing);
+    if (rage >= R.LEGEND_ZONE.RAGE - 1e-9) {
       rage = 0;
       const burst = zone.burst && d.moves[zone.burst] ? pickOf(d, zone.burst) : null;
       const spread = burst ? null : A.best(boss, team);

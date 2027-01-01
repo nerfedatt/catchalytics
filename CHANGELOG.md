@@ -6,6 +6,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+**Game:** v0.6.41, build `app.b24eef4629`
+
+### Added
+
+- **World Boss:** how the second shield and the Arceus Elite work.
+- **Shiny dex:** shiny Arceus, from tier V of the Arceus Elite.
+
+### Changed
+
+- **Game data:** updated to v0.6.41, with easier Elite tiers III–V and ✦.
+- **Extractor:** reads the patch notes from the game's `/notes/` page, since the bundle no longer has them.
+
+### Fixed
+
+- **Day Care candy:** a shiny boarder gives ×5, not ×10. Supports no longer count as boarders.
+- **Legendary Bosses:** the Elite ✦ boss gets +15% stats, and the rage gauge fills faster as your team faints.
+- **Power-Ups:** Arceus ranks up with Supreme Gems.
+- **Weekly checklist:** the World Boss is no longer done for good once you own every Arceus form.
+
 ## [0.6.39] - 2026-12-31
 
 **Game:** v0.6.40, build `app.279cf4dacc`

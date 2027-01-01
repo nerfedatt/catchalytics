@@ -327,13 +327,12 @@ export interface HuntOptions {
    * Shiny dex: what has no shiny yet, and where a shiny can come from (docs/GAME-RULES.md §13, §23). Each wild fight
    * rolls one shiny, also on the stages a spawn shows up evolved as. Statics are shiny only when the game fixes it and
    * gifts are one-offs, so neither is listed. A Day Care egg hatches its layer's base form. An evolution needs a shiny
-   * pre-evolution. Legends only come from Elite ✦. Arceus is never shiny.
+   * pre-evolution. Legends only come from Elite ✦, and every Arceus form from tier V of the Arceus Elite.
    */
   shiny?: boolean;
 }
 
-/** No shiny of these exists (GAME-RULES: no shiny Arceus). */
-const NO_SHINY = new Set([493]);
+const ARCEUS = 493;
 const DITTO = 132;
 const PHIONE = 489;
 const MANAPHY = 490;
@@ -451,6 +450,24 @@ export function huntTargets(
       ...(open ? {} : { locked: true }),
     });
   }
+  // Shiny Arceus (v0.6.40): tier V of the week's Arceus Elite, one per raid, in one of that week's three types. It keeps
+  // its type, so each shiny form comes from there.
+  const wb = game.rules.worldBoss;
+  if (shiny && wb)
+    for (const id of [ARCEUS, ...(game.forms ?? []).filter((f) => f.base === ARCEUS).map((f) => f.id)])
+      add(id, {
+        kind: 'legend',
+        region: wb.unlock,
+        place: 'Arceus Elite · tier V',
+        needs: [],
+        not: [],
+        notes: [
+          'Beat tier V, then catch it: 1% per Ball, no berries, one per raid. You pick its type among the week’s three',
+          'Opens for everyone who caught Arceus once the second shield falls (the Underground must be unlocked)',
+        ],
+        live: false,
+        locked: true,
+      });
   for (const z of shiny ? [] : zones)
     for (const id of [z.id, ...(z.forms ?? [])]) {
       const src = legendSource(z, sky, now, game, save);
@@ -527,7 +544,7 @@ export function huntTargets(
   // Shiny: a shiny pre-evolution is a sure thing, then an egg; wild last.
   const ORDER: Partial<Record<SourceKind, number>> = shiny ? { evolve: 0, egg: 1, legend: 2, wild: 3 } : {};
   return allSpecies(game)
-    .filter((s) => !has(s.id) && !s.mega && !(shiny && NO_SHINY.has(s.id)) && (scope === 'all' || (scope === 'forms') === (s.base != null)))
+    .filter((s) => !has(s.id) && !s.mega && (scope === 'all' || (scope === 'forms') === (s.base != null)))
     .map((species) => {
       const list = (sources.get(species.id) ?? []).sort(
         (a, b) =>

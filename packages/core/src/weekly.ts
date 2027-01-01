@@ -68,7 +68,8 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
   const nameOf = (id: number) => [...game.species, ...(game.forms ?? [])].find((s) => s.id === id);
   const out: WeeklyItem[] = [];
 
-  // World Boss (Arceus): attacks, then the catch window. Every Arceus form caught: done for good.
+  // World Boss (Arceus): attacks, then the catch window. With every Arceus form caught, the shield, the second shield and
+  // the Elite still count (v0.6.40), but the save can't say whether you did them.
   const wb = worldBossState(game, save, undefined, now);
   if (wb) {
     const arceus = [493, ...(game.forms ?? []).filter((f) => f.base === 493).map((f) => f.id)];
@@ -86,9 +87,8 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
       label: 'World Boss',
       icon: '🌐',
       path: '/legends?tab=arceus',
-      done: all || wb.phase === 'caught' || (wb.phase === 'shield' && !wb.attacksLeft),
-      ...(all ? { forever: true } : {}),
-      progress: all ? `All ${arceus.length} forms` : prog,
+      done: wb.phase === 'caught' || (wb.phase === 'shield' && !wb.attacksLeft),
+      progress: all && wb.phase === 'capture' ? 'Second shield and Elite' : prog,
       ...(wb.phase === 'locked' ? { locked: true } : {}),
     });
   }

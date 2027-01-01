@@ -9,8 +9,10 @@ type Habitats = Record<string, Record<string, Record<string, number> | number>>;
 export type DexEntry = RawSpecies & { num?: number; mega?: boolean; unique?: boolean };
 
 export const SUPREME = 5;
+/** Supreme since v0.6.40, with all its forms. */
+const ARCEUS = 493;
 
-/** The gem tier a species ranks with: Supreme gems (4) for a Supreme Mega, else its tier up to legendary (3). */
+/** The gem tier a species ranks with: Supreme gems (4) for a Supreme Mega or Arceus, else its tier up to legendary (3). */
 export function gemTierOf(sp: { tier: number; mythical?: boolean }): number {
   return sp.tier === SUPREME ? 4 : Math.max(0, Math.min(3, sp.mythical ? 3 : sp.tier));
 }
@@ -91,6 +93,7 @@ export function computeTiers(
     // A form has its base's rarity; a Mega has its base's (at least its own floor, at most legendary), or Supreme for a legendary base.
     if (b !== id && !s.mega && dex.has(b)) t = tier(b);
     else if (s.unique) t = 4;
+    else if (id === ARCEUS) t = SUPREME;
     else if (s.mega) {
       const bs = dex.get(b);
       t = b !== id && bs && !bs.legendary && !bs.mythical ? Math.max(megaFloor(s), Math.min(3, tier(b))) : SUPREME;
