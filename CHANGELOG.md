@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.43] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
 ### Added
 
 - **Day Care page.** The best supports you own for family EXP, eggs (or shiny eggs), money, geodes or candies, next to the ones in place, with what each pair brings a day on average. It knows which supports can be used twice, what Mew, Victini and Diancie do to the other one, and the laying berries you give. It also shows your Day Care level, how long a support must still stay, and every support with your best one and its strength at rank V.
