@@ -16,6 +16,7 @@
 //   landings shorten them (FADE); burn and poison last 4 actions.
 // - Stall: after 8 rounds without damage or 200 rounds, Elite is lost; a Base fight is won if your HP share is higher.
 // We run it with our own random numbers, never the game's.
+import { choiceMult, curesOn, hasShiftingPower, meanPower, powerMult, shifts } from './battle.ts';
 import { statusRules, immuneTo, statusStat, TRI } from './status.ts';
 import { battleStats, type StatContext } from './stats.ts';
 import { teamApart, teamClassOf } from './forms.ts';
@@ -325,13 +326,23 @@ class Arena {
   cut(u: Unit, stat: StatKey) {
     return statusStat(this.r, u.status, stat);
   }
+  /** Power multiplier of a move in this state (`ln`), or as the move choice sees it (`as`). */
+  shift(key: string, a: Unit, t: Unit, choice = false): number {
+    if (!shifts(this.d, key)) return 1;
+    return (choice ? choiceMult : powerMult)(
+      this.d,
+      key,
+      { hp: a.hp / a.maxHp, status: a.status },
+      { hp: t.hp / t.maxHp, status: t.status },
+    );
+  }
   /** Damage of one hit (`Lt`). */
   damage(a: Unit, t: Unit, mv: Pick, eff: number, crit: boolean, roll: number): number {
     const phys = mv.cat === 'phys';
     const atk = phys ? a.stats.atk * this.cut(a, 'atk') : a.stats.spa * this.cut(a, 'spa');
     const def = phys ? t.stats.def * this.cut(t, 'def') : t.stats.spd * this.cut(t, 'spd');
     const stab = mv.key === 'struggle' ? 1 : (a.sp.types.includes(mv.type) ? 1.5 : 1) * this.env(mv.type);
-    const base = (((2 * a.level) / 5 + 2) * mv.power * atk) / def / 50 + 2;
+    const base = (((2 * a.level) / 5 + 2) * mv.power * this.shift(mv.key, a, t) * atk) / def / 50 + 2;
     const gap = this.d.rules.battle.levelGap ** (a.level - t.level);
     return Math.max(1, Math.floor(base * stab * eff * gap * (crit ? this.r.critMult : 1) * roll));
   }
@@ -339,18 +350,29 @@ class Arena {
     return u.sp.learn.filter(([lv, k]) => lv <= u.level && (this.d.moves[k]?.power ?? 0) > 0).map(([, k]) => k);
   }
   readonly memo = new Map<string, unknown>();
-  /** Best move against one target, cached by both sides' statuses (they change the stats it uses). */
+  /** Best move against one target, cached by both sides' statuses (they change the stats it uses); moves whose power shifts are worked out each time. */
   bestOn(a: Unit, t: Unit): Pick {
     const k = `b|${a.i}|${t.i}|${a.status}|${t.status}`;
-    let v = this.memo.get(k) as Pick | undefined;
-    if (!v) this.memo.set(k, (v = this.best(a, [t])));
-    return v;
+    let v = this.memo.get(k) as { fixed: { key: string | null; v: number }; shifting: string[] } | undefined;
+    if (!v) {
+      const all = this.moves(a);
+      const shifting = all.filter((key) => shifts(this.d, key));
+      const rest = all.filter((key) => !shifts(this.d, key));
+      this.memo.set(k, (v = { fixed: this.scan(a, [t], rest), shifting }));
+    }
+    const other = v.shifting.length ? this.scan(a, [t], v.shifting) : null;
+    const key = other && other.v > v.fixed.v ? other.key : v.fixed.key;
+    return key ? pickOf(this.d, key) : STRUGGLE;
   }
   /** Best move against one or several targets (`Kn`): expected damage summed over the targets. */
   best(a: Unit, targets: Unit[]): Pick {
+    const { key } = this.scan(a, targets, this.moves(a));
+    return key ? pickOf(this.d, key) : STRUGGLE;
+  }
+  private scan(a: Unit, targets: Unit[], keys: string[]): { key: string | null; v: number } {
     let best: string | null = null,
       bv = 0;
-    for (const key of this.moves(a)) {
+    for (const key of keys) {
       const m = this.d.moves[key];
       const phys = m.cat === 'phys';
       const atk = phys ? a.stats.atk * this.cut(a, 'atk') : a.stats.spa * this.cut(a, 'spa');
@@ -358,33 +380,37 @@ class Arena {
       let v = 0;
       for (const t of targets) {
         const def = phys ? t.stats.def * this.cut(t, 'def') : t.stats.spd * this.cut(t, 'spd');
-        v += ((((2 * a.level) / 5 + 2) * m.power * atk) / Math.max(1, def) / 50 + 2) * f * this.rn(m.type, t.sp.types);
+        const power = m.power * this.shift(key, a, t, true);
+        v += ((((2 * a.level) / 5 + 2) * power * atk) / Math.max(1, def) / 50 + 2) * f * this.rn(m.type, t.sp.types);
       }
       if (v > bv) {
         bv = v;
         best = key;
       }
     }
-    return best ? pickOf(this.d, best) : STRUGGLE;
+    return { key: best, v: bv };
   }
   /** A finishing move (`Ns`): one whose minimum roll KOs, most accurate first, then strongest. */
   finisher(a: Unit, t: Unit, mult: number): Pick | null {
     // Moves by preference (most accurate, then strongest) with their minimum damage; the first that KOs wins.
     const k = `f|${a.i}|${t.i}|${a.status}|${t.status}`;
-    let list = this.memo.get(k) as { mv: Pick; min: number }[] | undefined;
+    const low = (mv: Pick, e: number) => {
+      const n = this.damage(a, t, mv, e, false, 0.85);
+      return mult === 1 ? n : Math.max(1, Math.round(n * mult));
+    };
+    let list = this.memo.get(k) as { mv: Pick; e: number; min: number; shifts: boolean }[] | undefined;
     if (!list) {
       list = [];
       for (const key of this.moves(a)) {
         const mv = pickOf(this.d, key);
         const e = this.rn(mv.type, t.sp.types);
         if (e === 0) continue;
-        const n = this.damage(a, t, mv, e, false, 0.85);
-        list.push({ mv, min: mult === 1 ? n : Math.max(1, Math.round(n * mult)) });
+        list.push({ mv, e, min: low(mv, e), shifts: shifts(this.d, key) });
       }
       list.sort((x, y) => y.mv.acc - x.mv.acc || y.mv.power - x.mv.power);
       this.memo.set(k, list);
     }
-    return list.find((x) => x.min >= t.hp)?.mv ?? null;
+    return list.find((x) => (x.shifts ? low(x.mv, x.e) : x.min) >= t.hp)?.mv ?? null;
   }
   /** Can `u` get `status` now (`STATUS.canGet`): no status, not locked after a long sleep or freeze, not immune. */
   canGet(u: Unit, status: string): boolean {
@@ -406,11 +432,15 @@ class Arena {
   /** The counter move (`zo` with the zone's counter, else `Ao`): median-power STAB move that can touch the target. */
   counterMove(b: Unit, t: Unit): Pick {
     const k = `c|${t.i}`;
-    let v = this.memo.get(k) as Pick | undefined;
-    if (!v) this.memo.set(k, (v = this.counterMoveOf(b, t)));
+    let v = this.memo.get(k) as Pick | null | undefined;
+    if (v === undefined) this.memo.set(k, (v = this.fixedCounter(b, t)));
+    if (v) return v;
+    // The fallback depends on its best move, which can follow HP.
+    v = this.weakCounter(b, t);
+    if (!hasShiftingPower(this.d, b.sp)) this.memo.set(k, v);
     return v;
   }
-  private counterMoveOf(b: Unit, t: Unit): Pick {
+  private fixedCounter(b: Unit, t: Unit): Pick | null {
     const c = this.setup.zone.counter;
     if (c && this.d.moves[c] && this.rn(this.d.moves[c].type, t.sp.types, true) !== 0) return pickOf(this.d, c);
     if (!c) {
@@ -421,7 +451,10 @@ class Arena {
       ].sort((x, y) => this.d.moves[x].power - this.d.moves[y].power);
       if (stab.length) return pickOf(this.d, stab[(stab.length - 1) >> 1]);
     }
-    // `zo` without a counter: the weakest off-type move that can touch it, other than its best one.
+    return null;
+  }
+  /** `zo` without a counter: the weakest off-type move that can touch it, other than its best one. */
+  private weakCounter(b: Unit, t: Unit): Pick {
     const top = this.best(b, [t]).key;
     const ok = this.moves(b).filter((k) => k !== top && this.rn(this.d.moves[k].type, t.sp.types, true) !== 0);
     const off = ok.filter((k) => !b.sp.types.includes(this.d.moves[k].type));
@@ -527,7 +560,17 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     if (mult !== 1) n = Math.max(1, Math.round(n * mult));
     n = Math.min(n, t.hp);
     hurt(t, n);
-    if (n > 0) calm = 0;
+    if (n > 0) {
+      calm = 0;
+      // Wake-Up Slap and Smelling Salts end the status they hit harder on.
+      if (t.hp > 0 && curesOn(d, mv.key, t.status)) {
+        t.bit = 0;
+        if (t.status === 'paralysis') {
+          t.status = null;
+          t.stCap = null;
+        } else clear(t);
+      }
+    }
     return n;
   };
   /** A status landed by `a` (bookkeeping only: who did what to the boss). */
@@ -744,7 +787,7 @@ export function estimateLegend(d: GameData, setup: LegendSetup, team: LegendMemb
 
 // ---- The game's Optimize (`counterParts` / `counterTeam`) ----
 
-/** Expected damage per action of a's best move on t, or of one given move (`lt`). The Arena's weather and night (none for the game's own Optimize), no statuses. */
+/** Expected damage per action of a's best move on t, or of one given move (`Xe`), HP-based power at its mean. The Arena's weather and night (none for the game's own Optimize), no statuses. */
 function expectedHit(A: Arena, a: Unit, t: Unit, only?: string): number {
   let best = 0;
   for (const key of only ? [only] : A.moves(a)) {
@@ -752,7 +795,10 @@ function expectedHit(A: Arena, a: Unit, t: Unit, only?: string): number {
     if (!m || m.power <= 0) continue;
     const phys = m.cat === 'phys';
     const v =
-      ((((2 * a.level) / 5 + 2) * m.power * (phys ? a.stats.atk : a.stats.spa)) / Math.max(1, phys ? t.stats.def : t.stats.spd) / 50 + 2) *
+      ((((2 * a.level) / 5 + 2) * meanPower(A.d, key) * (phys ? a.stats.atk : a.stats.spa)) /
+        Math.max(1, phys ? t.stats.def : t.stats.spd) /
+        50 +
+        2) *
       (m.acc / 100) *
       (a.sp.types.includes(m.type) ? 1.5 : 1) *
       A.env(m.type) *

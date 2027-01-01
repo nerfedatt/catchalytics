@@ -30,16 +30,17 @@ export function movesAt(sp: Species, level: number): string[] {
 
 /**
  * The game's move choice from base stats (`mainMove`, `bestMoveAgainst`): power × accuracy × STAB × effectiveness
- * × base Atk or SpA. With no target it is the move shown on the team screen.
+ * × base Atk or SpA. With no target it is the move shown on the team screen. `mean`: HP-based power at its mean
+ * (`meanPower`), for our own scores.
  */
-export function gameMove(data: GameData, sp: Species, level: number, foe?: TypeKey[]): string | null {
+export function gameMove(data: GameData, sp: Species, level: number, foe?: TypeKey[], mean = false): string | null {
   let best: string | null = null,
     bv = -1;
   for (const key of movesAt(sp, level)) {
     const m = data.moves[key];
     if (!m || m.power <= 0) continue;
     const v =
-      m.power *
+      (mean ? meanPower(data, key) : m.power) *
       (m.acc / 100) *
       (sp.types.includes(m.type) ? 1.5 : 1) *
       (foe ? battleEff(data, m.type, foe) : 1) *
@@ -64,20 +65,79 @@ export function fighter(data: GameData, sp: Species, ctx: StatContext): Fighter 
   return { sp, level, stats, hp: battleHp(data, stats.hp, level) };
 }
 
-/** Status stat cuts on the attacker's Atk/SpA and the defender's Def/SpD (`wn`). */
+/** One side of a hit, for moves whose power depends on it. */
+export interface Side {
+  /** HP left, as a share. */
+  hp: number;
+  status: string | null;
+}
+const FRESH: Side = { hp: 1, status: null };
+
+/** Power multiplier of a move in this state (`ln`): CONFIG.POWER_IF and POWER_HP. 1 for every other move. */
+export function powerMult(data: GameData, key: string, a: Side = FRESH, d: Side = FRESH): number {
+  const { powerIf, powerHp } = data.rules.battle;
+  const byHp = powerHp?.[key];
+  if (byHp) {
+    const power = data.moves[key].power;
+    const share = (s: Side) => Math.min(1, Math.max(0, s.hp));
+    if (byHp.low) {
+      const left = Math.floor(48 * share(a));
+      return (byHp.low.find(([cap]) => left <= cap) ?? byHp.low[byHp.low.length - 1])[1] / power;
+    }
+    return Math.max(1 / power, share(byHp.foe ? d : a));
+  }
+  const when = powerIf?.[key];
+  if (!when) return 1;
+  const on = when.foe ? when.foe.includes(d.status ?? '') : when.self ? when.self.includes(a.status ?? '') : d.hp <= 0.5;
+  if (!on) return 1;
+  return when.fullAtk ? 2 / statusStat(statusRules(data), a.status, 'atk') : 2;
+}
+
+/** The same as the move choice sees it (`as`): a move that ends the status it feeds on gets no bonus there. */
+export const choiceMult = (data: GameData, key: string, a?: Side, d?: Side): number =>
+  data.rules.battle.powerIf?.[key]?.cure ? 1 : powerMult(data, key, a, d);
+
+/** The status this move's hit ends on a target that has it and survives (Wake-Up Slap, Smelling Salts). */
+export function curesOn(data: GameData, key: string, status: string | null): boolean {
+  const when = data.rules.battle.powerIf?.[key];
+  return !!when?.cure && !!status && !!when.foe?.includes(status);
+}
+
+/** A move's power with no fight state at hand, as the game's team picker counts it (`Xe`). */
+export function meanPower(data: GameData, key: string): number {
+  const { powerHp, powerHpMean = 1 } = data.rules.battle;
+  const byHp = powerHp?.[key];
+  return data.moves[key].power * (byHp && !byHp.low ? powerHpMean : 1);
+}
+
+/** Whether a move's power changes with HP or status. */
+export const shifts = (data: GameData, key: string): boolean =>
+  key in (data.rules.battle.powerIf ?? {}) || key in (data.rules.battle.powerHp ?? {});
+
+const shifty = new WeakMap<Species, boolean>();
+/** Whether any of its moves changes power with HP or status: its move choice can't be cached by stats alone. */
+export function hasShiftingPower(data: GameData, sp: Species): boolean {
+  let v = shifty.get(sp);
+  if (v == null) shifty.set(sp, (v = sp.learn.some(([, k]) => shifts(data, k))));
+  return v;
+}
+
+/** Status stat cuts on the attacker's Atk/SpA and the defender's Def/SpD (`wn`), and both sides' state (fresh when left out). */
 export interface StatusCuts {
   atk?: number;
   spa?: number;
   def?: number;
   spd?: number;
+  own?: Side;
+  foe?: Side;
 }
 
-function damageCore(data: GameData, a: Fighter, d: Fighter, key: string, cuts: StatusCuts = {}): number {
+function damageCore(data: GameData, a: Fighter, d: Fighter, key: string, mult: number, cuts: StatusCuts = {}): number {
   const m = data.moves[key];
   const phys = m.cat === 'phys';
   const atk = phys ? a.stats.atk * (cuts.atk ?? 1) : a.stats.spa * (cuts.spa ?? 1);
   const def = phys ? d.stats.def * (cuts.def ?? 1) : d.stats.spd * (cuts.spd ?? 1);
-  return (((2 * a.level) / 5 + 2) * m.power * atk) / Math.max(1, def) / 50 + 2;
+  return (((2 * a.level) / 5 + 2) * m.power * mult * atk) / Math.max(1, def) / 50 + 2;
 }
 
 /** Damage of one hit (game formula `Tt`), before accuracy. 0 when the target is immune. Mean roll and no crit by default. */
@@ -95,7 +155,8 @@ export function hitDamage(
   if (e === 0) return 0;
   const stab = (a.sp.types.includes(m.type) ? 1.5 : 1) * (a.wx?.[m.type] ?? 1);
   const gap = data.rules.battle.levelGap ** (a.level - d.level);
-  return Math.max(1, Math.floor(damageCore(data, a, d, key, cuts) * stab * e * gap * roll));
+  const mult = powerMult(data, key, cuts?.own, cuts?.foe);
+  return Math.max(1, Math.floor(damageCore(data, a, d, key, mult, cuts) * stab * e * gap * roll));
 }
 
 /** In-battle move choice against one target (`Vn`): the highest expected damage with real stats (status cuts included). */
@@ -106,7 +167,10 @@ export function battleMove(data: GameData, a: Fighter, d: Fighter, cuts?: Status
     const m = data.moves[key];
     if (!m || m.power <= 0) continue;
     const v =
-      damageCore(data, a, d, key, cuts) * (m.acc / 100) * (a.sp.types.includes(m.type) ? 1.5 : 1) * battleEff(data, m.type, d.sp.types);
+      damageCore(data, a, d, key, choiceMult(data, key, cuts?.own, cuts?.foe), cuts) *
+      (m.acc / 100) *
+      (a.sp.types.includes(m.type) ? 1.5 : 1) *
+      battleEff(data, m.type, d.sp.types);
     if (v > bv) {
       bv = v;
       best = key;
@@ -115,10 +179,25 @@ export function battleMove(data: GameData, a: Fighter, d: Fighter, cuts?: Status
   return best ?? gameMove(data, a.sp, a.level, d.sp.types);
 }
 
-/** Expected damage per action, accuracy included. */
-export function expectedHit(data: GameData, a: Fighter, d: Fighter): { move: string | null; dmg: number } {
-  const move = battleMove(data, a, d);
-  return { move, dmg: move ? (hitDamage(data, a, d, move) * data.moves[move].acc) / 100 : 0 };
+/** Expected damage per action, accuracy included. Both sides fresh, like the game's matchup value, unless `cuts` says otherwise. */
+export function expectedHit(data: GameData, a: Fighter, d: Fighter, cuts?: StatusCuts): { move: string | null; dmg: number } {
+  const move = battleMove(data, a, d, cuts);
+  return { move, dmg: move ? (hitDamage(data, a, d, move, undefined, cuts) * data.moves[move].acc) / 100 : 0 };
+}
+
+const HP_STEPS = [0.875, 0.625, 0.375, 0.125];
+/**
+ * Mean damage per action over a whole KO, for moves whose power follows HP (Eruption fades, Brine and Flail grow):
+ * the target's HP in four equal parts, the user losing `loss` of its own HP meanwhile. Statuses are left out.
+ */
+function wholeHit(data: GameData, a: Fighter, d: Fighter, fresh: number, loss: number): number {
+  if (fresh <= 0 || !hasShiftingPower(data, a.sp)) return fresh;
+  let rounds = 0;
+  for (const hp of HP_STEPS) {
+    const own = { hp: 1 - (1 - hp) * Math.min(1, loss), status: null };
+    rounds += 1 / Math.max(1e-9, expectedHit(data, a, d, { own, foe: { hp, status: null } }).dmg);
+  }
+  return HP_STEPS.length / rounds;
 }
 
 export interface Duel {
@@ -139,20 +218,23 @@ export const selfHitDamage = (f: Fighter): number =>
   Math.max(1, Math.floor((((2 * f.level) / 5 + 2) * 40 * f.stats.atk) / Math.max(1, f.stats.def) / 50 + 2));
 
 /**
- * One matchup from full HP. `tn` is the game's own value (`Tn`, mean roll, no statuses). `kill` and `die` add the
- * statuses both sides can inflict (expected-value model, see status.ts). No foe damage multiplier.
+ * One matchup from full HP. `tn` is the game's own value (`Tn`, mean roll, no statuses, both at full HP). `kill` and `die`
+ * follow HP-based move power down to the KO and add the statuses both sides can inflict (expected-value model, see
+ * status.ts). No foe damage multiplier.
  */
 export function duel(data: GameData, me: Fighter, foe: Fighter): Duel {
   const mine = expectedHit(data, me, foe),
     theirs = expectedHit(data, foe, me);
   const k0 = mine.dmg > 0 ? Math.max(1, foe.hp / mine.dmg) : 1000;
   const d0 = theirs.dmg > 0 ? Math.max(1, me.hp / theirs.dmg) : 1000;
+  const mineAll = wholeHit(data, me, foe, mine.dmg, k0 / d0),
+    theirsAll = wholeHit(data, foe, me, theirs.dmg, d0 / k0);
   const st = statusDuel(
     data,
     {
       types: me.sp.types,
       hp: me.hp,
-      dmg: mine.dmg,
+      dmg: mineAll,
       move: mine.move,
       statusMoves: statusMovesAt(me.sp, me.level),
       selfHit: selfHitDamage(me),
@@ -160,7 +242,7 @@ export function duel(data: GameData, me: Fighter, foe: Fighter): Duel {
     {
       types: foe.sp.types,
       hp: foe.hp,
-      dmg: theirs.dmg,
+      dmg: theirsAll,
       move: theirs.move,
       statusMoves: statusMovesAt(foe.sp, foe.level),
       selfHit: selfHitDamage(foe),
@@ -189,13 +271,15 @@ export interface Member {
   missed?: boolean;
 }
 
-const cutsOf = (data: GameData, att: StatusState, def: StatusState): StatusCuts => {
+const cutsOf = (data: GameData, att: StatusState, def: StatusState, attHp: number, defHp: number): StatusCuts => {
   const r = statusRules(data);
   return {
     atk: statusStat(r, att.status, 'atk'),
     spa: statusStat(r, att.status, 'spa'),
     def: statusStat(r, def.status, 'def'),
     spd: statusStat(r, def.status, 'spd'),
+    own: { hp: attHp, status: att.status },
+    foe: { hp: defHp, status: def.status },
   };
 };
 
@@ -252,24 +336,28 @@ export function simFight(
   if (!cur) return { won: false, survived: false, foeLeft: 1, actions: 0 };
   const moveCache = new Map<string, string | null>();
   const chooseMove = (a: Fighter, d: Fighter, cuts: StatusCuts) => {
+    if (hasShiftingPower(data, a.sp)) return battleMove(data, a, d, cuts);
     const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
     if (!moveCache.has(k)) moveCache.set(k, battleMove(data, a, d, cuts));
     return moveCache.get(k)!;
   };
   // Moves by accuracy then power, with their lowest damage roll: the first that covers the target's HP is the KO move (`zn`).
-  const finishers = new Map<string, { key: string; min: number }[]>();
+  const finishers = new Map<string, { key: string; min: number; shifts: boolean }[]>();
   const finisher = (a: Fighter, d: Fighter, cuts: StatusCuts, hp: number) => {
     const k = `${a === foe ? 'f' : a.sp.id}|${d === foe ? 'f' : d.sp.id}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
+    const low = (key: string) => {
+      const n = hitDamage(data, a, d, key, 0.85, cuts);
+      return a === foe && n > 0 ? Math.max(1, Math.round(n * foeMult)) : n;
+    };
     let list = finishers.get(k);
     if (!list) {
       list = movesAt(a.sp, a.level)
-        .map((key) => ({ key, min: hitDamage(data, a, d, key, 0.85, cuts) }))
+        .map((key) => ({ key, min: low(key), shifts: shifts(data, key) }))
         .filter((x) => x.min > 0)
-        .map((x) => (a === foe ? { ...x, min: Math.max(1, Math.round(x.min * foeMult)) } : x))
         .sort((x, y) => data.moves[y.key].acc - data.moves[x.key].acc || data.moves[y.key].power - data.moves[x.key].power);
       finishers.set(k, list);
     }
-    return list.find((x) => x.min >= hp)?.key ?? null;
+    return list.find((x) => (x.shifts ? low(x.key) : x.min) >= hp)?.key ?? null;
   };
   const inflict = (target: object, st: StatusState, status: string) => {
     if (status === 'confusion') {
@@ -303,6 +391,7 @@ export function simFight(
     miss: { missed?: boolean },
   ) => {
     const dAlive = () => dHp() > 0;
+    const cuts = () => cutsOf(data, ast, dst, aHp() / a.hp, dHp() / d.hp);
     let dealt = 0;
     // Before acting (`Gn`).
     let skip = false;
@@ -327,23 +416,28 @@ export function simFight(
       }
     }
     if (!skip && aHp() > 0 && dAlive()) {
-      const ko = finisher(a, d, cutsOf(data, ast, dst), dHp());
+      const ko = finisher(a, d, cuts(), dHp());
       const sm = ko ? null : statusMoveFor(data, statusMovesAt(a.sp, a.level), d.sp.types, !!dst.status, !!dst.confused);
       if (sm && rand() < r.moveChance) {
         if (rand() * 100 < sm.chance * resist(dst, sm.status) && canGet(d.sp.types, dst, sm.status)) inflict(dst, dst, sm.status);
       } else {
-        const key = ko ?? chooseMove(a, d, cutsOf(data, ast, dst));
+        const key = ko ?? chooseMove(a, d, cuts());
         const m = key ? data.moves[key] : undefined;
         const hit = !!m && (miss.missed || rand() * 100 <= m.acc);
         if (m) miss.missed = !hit;
         if (m && hit) {
           const crit = rand() < r.critChance;
-          let n = hitDamage(data, a, d, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1), cutsOf(data, ast, dst));
+          let n = hitDamage(data, a, d, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1), cuts());
           if (n > 0 && isFoe) n = Math.max(1, Math.round(n * foeMult));
           if (n > 0) {
             hurtD(n);
             dealt += n;
             if (dAlive()) {
+              if (curesOn(data, key!, dst.status)) {
+                dst.status = null;
+                dst.bit = 0;
+                dst.sleep = 0;
+              }
               if (dst.status === 'freeze' && m.type === 'fire') dst.status = null;
               if (m.fx) {
                 const s = m.fx[0] === 'tri' ? TRI[Math.floor(rand() * 3)] : m.fx[0];

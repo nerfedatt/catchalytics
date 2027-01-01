@@ -1369,6 +1369,9 @@ const slim: GameData = {
       hpLevelMax: CONFIG.HP_LEVEL_MAX,
       hpLevelScale: CONFIG.HP_LEVEL_SCALE,
       hpBoost: CONFIG.HP_BOOST,
+      powerIf: CONFIG.POWER_IF ?? {}, // v0.6.40: power by status or HP
+      powerHp: CONFIG.POWER_HP ?? {},
+      powerHpMean: CONFIG.POWER_HP_MEAN ?? 1,
     },
     status: {
       stat: CONFIG.STATUS_FX.STAT,
