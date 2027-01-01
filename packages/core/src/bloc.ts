@@ -379,18 +379,26 @@ export function suggestBlocTeam<M extends BlocMember & { shiny: boolean }>(
   pool: M[],
   boss: Species,
   taste: BlocTaste,
+  current: readonly M[] = [],
   size = blocRules(d).TEAM,
   sims = 24,
 ): { team: M[]; estimate: BlocEstimate } {
   const fight = blocFight(d, boss, taste);
   if (pool.length <= size && fittingTop(d, pool, size).bench.length === 0)
-    return { team: pool, estimate: estimateFight(fight, pool, sims * 2) };
+    return { team: pool, estimate: estimateFight(fight, pool, sims * 5, 7) };
   // 1) Solo value: damage over a full fight when it stays up (no boss pressure), times how long it survives in a mixed team.
   const solo = pool.map((m) => estimateFight(fight, [m], 4).dmg);
   const order = pool.map((_, i) => ({ i, sp: pool[i].sp, shiny: pool[i].shiny })).sort((a, b) => solo[b.i] - solo[a.i]);
   const top = fittingTop(d, order, size);
   const shortlist = [...top.team, ...top.bench].slice(0, size + 10).map((x) => x.i);
-  const team = top.team.map((x) => x.i);
+  // Your team in the game (`current`), when the pool can field all of it, is a second starting point.
+  const mine = current.map((m) => pool.findIndex((p) => p.key === m.key));
+  const at = (t: number[]) => t.map((i) => pool[i]);
+  const fieldable =
+    mine.length === size && !mine.includes(-1) && mine.every((c, out) => teamFits(d, at(mine.filter((_, j) => j !== out)), pool[c]));
+  const first = top.team.map((x) => x.i);
+  const fromMine = fieldable && estimateFight(fight, at(mine), sims).progress > estimateFight(fight, at(first), sims).progress;
+  const team = fromMine ? mine.slice() : first;
   const fits = (c: number, out: number) =>
     teamFits(
       d,
@@ -436,5 +444,11 @@ export function suggestBlocTeam<M extends BlocMember & { shiny: boolean }>(
     if (!improved) break;
   }
   const out = team.map((i) => pool[i]);
-  return { team: out, estimate: estimateFight(fight, out, sims * 3, 7) };
+  const estimate = estimateFight(fight, out, sims * 5, 7);
+  // Your team is kept on a tie, and when the search's gain doesn't hold over more fights.
+  if (fieldable) {
+    const own = estimateFight(fight, at(mine), sims * 5, 7);
+    if (own.progress >= estimate.progress) return { team: at(mine), estimate: own };
+  }
+  return { team: out, estimate };
 }

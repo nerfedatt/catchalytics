@@ -221,10 +221,26 @@ export function candyBench(d: GameData, pool: Candidate[], type: TypeKey, dexMax
   return pre.map((c) => ({ c, s: candyScore(d, c, type, 75, dexMax) })).sort((a, b) => b.s - a.s);
 }
 
+/** Sims behind the numbers shown: with 40, a run estimate could be off by half a floor. */
+const CANDY_FINAL_SIMS = 160;
+
+/** The last stretches a team always clears need no sims: where to start so that only the floors that matter are run. */
+function candySkip(e: CandyFloorEstimate): number {
+  const lead = e.stretches.findIndex((s) => s.clear < 0.99);
+  return Math.max(41, e.stretches[(lead < 0 ? e.stretches.length : lead) - 2]?.from ?? 41);
+}
+
+/** The estimate to show for a Candy Factory team. Every team shown goes through it, so the numbers compare. */
+export async function candyFinal(team: Candidate[], est: CandyEstimator): Promise<CandyFloorEstimate> {
+  return est(team, CANDY_FINAL_SIMS, candySkip(await est(team, 12)));
+}
+
 /**
- * Best Candy Factory team: the top scorers against the pool around floor 75, then swaps that raise the expected floor.
- * Each round tries every bench Pokémon in place of the two lowest-scoring members with the quick estimate, checks the
- * best few with the steady one, and keeps the best that still gains `minGain` floors; rounds go on until none does.
+ * Best Candy Factory team, never worse than `current` (your team in the game) when the pool can field it.
+ * Starting points: the top scorers against the pool around floor 75, `current`, and the top scorers without a member
+ * that keeps good ones out (White Kyurem bars both Reshiram and Black Kyurem: one swap at a time never gets there).
+ * From the best two, each round tries the bench in place of the lowest-scoring members with the quick estimate, checks
+ * the best few with the steady one, and keeps the best that still gains `minGain` floors; rounds go on until none does.
  * Team rules kept (`teamFits`: one per species and shininess, one Mega, one Arceus…).
  */
 export async function suggestCandyTeam(
@@ -233,55 +249,82 @@ export async function suggestCandyTeam(
   type: TypeKey,
   dexMax: number,
   est: CandyEstimator,
+  current: Candidate[] = [],
 ): Promise<TeamSuggestion<CandyFloorEstimate>> {
   const size = candyRules(d).TEAM;
   const scored = candyBench(d, pool, type, dexMax);
-  const top = fittingTop(
-    d,
-    scored.map((x) => x.c),
-    size,
-  );
+  const ranked = scored.map((x) => x.c);
   const scoreOf = new Map(scored.map((x) => [x.c.key, x.s]));
-  const quick = (t: Candidate[]) => est(t, 12).then((e) => e.expected);
-  const steadyOf = (t: Candidate[]) => est(t, 60).then((e) => e.expected);
+  const top = fittingTop(d, ranked, size).team;
+  const without = (t: Candidate[], j: number) => t.filter((_, i) => i !== j);
+
+  // Your current team as the pool weighs it (Lv100 with level-ups…), when the pool can field all of it.
+  const byKey = new Map(pool.map((c) => [c.key, c]));
+  const mine = current.map((c) => byKey.get(c.key)).filter((c): c is Candidate => !!c);
+  const fieldable = mine.length === size && mine.every((c, i) => teamFits(d, without(mine, i), c));
+  const blockers = top.filter((m, j) =>
+    ranked.slice(0, size + 4).some((c) => !top.includes(c) && !teamFits(d, top, c) && teamFits(d, without(top, j), c)),
+  );
+  const starts = [
+    top,
+    ...(fieldable ? [mine] : []),
+    ...blockers.slice(0, 3).map(
+      (m) =>
+        fittingTop(
+          d,
+          ranked.filter((c) => c !== m),
+          size,
+        ).team,
+    ),
+  ];
+
+  const skip = candySkip(await est(top, 12));
+  const quick = (t: Candidate[]) => est(t, 12, skip).then((e) => e.expected);
+  const steadyOf = (t: Candidate[]) => est(t, 60, skip).then((e) => e.expected);
   const minGain = 0.3;
-  let team = top.team;
-  let [best, steady] = await Promise.all([quick(team), steadyOf(team)]);
-  let bench = top.bench.slice(0, 5);
-  for (;;) {
-    // Only the two lowest-scoring members are swap targets, to keep this fast.
-    const weakest = team
-      .map((c, j) => [scoreOf.get(c.key) ?? 0, j] as const)
-      .sort((x, y) => x[0] - y[0])
-      .slice(0, 2)
-      .map(([, j]) => j);
-    const trials = bench.flatMap((b) =>
-      weakest
-        .filter((j) =>
-          teamFits(
-            d,
-            team.filter((_, i) => i !== j),
-            b,
-          ),
-        )
-        .map((j) => ({ b, t: team.map((c, i) => (i === j ? b : c)) })),
-    );
-    const quickVals = await Promise.all(trials.map((x) => quick(x.t)));
-    const hopeful = trials
-      .map((x, i) => ({ ...x, v: quickVals[i] }))
-      .filter((x) => x.v > best + minGain)
-      .sort((x, y) => y.v - x.v)
-      .slice(0, 3);
-    if (!hopeful.length) break;
-    const steadyVals = await Promise.all(hopeful.map((x) => steadyOf(x.t)));
-    const k = steadyVals.indexOf(Math.max(...steadyVals));
-    if (steadyVals[k] <= steady + minGain) break;
-    ({ t: team, v: best } = hopeful[k]);
-    steady = steadyVals[k];
-    const added = hopeful[k].b;
-    bench = bench.filter((b) => b !== added);
-  }
-  return { team: [...team], estimate: await est(team, 40) };
+  const climb = async (start: Candidate[], startValue: number): Promise<Candidate[]> => {
+    let team = start,
+      steady = startValue,
+      best = await quick(team);
+    for (;;) {
+      const bench = ranked.filter((c) => !team.includes(c)).slice(0, 8);
+      // Only the lowest-scoring members are swap targets, to keep this fast.
+      const weakest = team
+        .map((c, j) => [scoreOf.get(c.key) ?? 0, j] as const)
+        .sort((x, y) => x[0] - y[0])
+        .slice(0, 3)
+        .map(([, j]) => j);
+      const trials = bench.flatMap((b) =>
+        weakest.filter((j) => teamFits(d, without(team, j), b)).map((j) => team.map((c, i) => (i === j ? b : c))),
+      );
+      const quickVals = await Promise.all(trials.map(quick));
+      const hopeful = trials
+        .map((t, i) => ({ t, v: quickVals[i] }))
+        .filter((x) => x.v > best + minGain)
+        .sort((x, y) => y.v - x.v)
+        .slice(0, 3);
+      if (!hopeful.length) return team;
+      const steadyVals = await Promise.all(hopeful.map((x) => steadyOf(x.t)));
+      const k = steadyVals.indexOf(Math.max(...steadyVals));
+      if (steadyVals[k] <= steady + minGain) return team;
+      ({ t: team, v: best } = hopeful[k]);
+      steady = steadyVals[k];
+    }
+  };
+  const startVals = await Promise.all(starts.map(steadyOf));
+  const best = starts
+    .map((t, i) => ({ t, v: startVals[i] }))
+    .sort((x, y) => y.v - x.v)
+    .slice(0, 2);
+  const found = await Promise.all(best.map((x) => climb(x.t, x.v)));
+  // Your team first: it's kept on a tie.
+  const last = [...(fieldable ? [mine] : []), ...found];
+  const finals = await Promise.all(last.map((t) => candyFinal(t, est)));
+  let k = 0;
+  finals.forEach((e, i) => {
+    if (e.expected > finals[k].expected + (fieldable && k === 0 ? 0.1 : 0)) k = i;
+  });
+  return { team: [...last[k]], estimate: finals[k] };
 }
 
 /** One reason on a team card: a short label, its explanation on hover, and whether it speaks for or against the pick. */
