@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Changed
+
+- **Full upgrade, Megas:** when a base form is worth keeping, your most advanced copy now becomes the Mega and the next one is the base form you keep, unless a copy is already rank V. Each row names the other copy.
+- **Full upgrade, shinies:** a normal Pokémon now waits for its shiny, with the grade the shiny would reach and where to get it (an egg, a shiny trade, Elite ✦, the Mega raid or Arceus Elite). "Ready to start" hides these.
+
 ## [0.6.46] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`
