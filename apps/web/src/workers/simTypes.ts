@@ -25,6 +25,9 @@ export interface WireLegendSetup {
   tier: LegendTier;
   weather: string | null;
   night: boolean;
+  /** Arceus Elite: the week's forms and multipliers. */
+  trio?: number[];
+  hpx?: number[];
 }
 
 export type SimRequest =

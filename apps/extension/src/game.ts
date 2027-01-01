@@ -22,10 +22,21 @@ interface Live {
   /** The Underground screen's expeditions as it shows them: floor reached so far and the bag (`at`: when read). */
   under?: { at: number; bays: UnderBay[] };
   /**
-   * The World Boss tile as shown: its phase (`tease`, `live` shield up, `cap` fallen, `gone`), the end of its countdown,
-   * the shield's HP left (%), the damage boost chip, and whether it says caught. `at`: when read.
+   * The World Boss tile as shown: its phase (`tease`, `live` shield up, `cap` fallen, `two` second shield and after,
+   * `gone`), the end of its countdown, the shield's HP left (%), the damage boost chip, and whether it says caught.
+   * Second shield: still `up`, its current `type`, its bars' `types` (null: not shown yet). `at`: when read.
    */
-  wb?: { at: number; kind: string; until: number | null; pct: number | null; caught: boolean; boost: number | null };
+  wb?: {
+    at: number;
+    kind: string;
+    until: number | null;
+    pct: number | null;
+    caught: boolean;
+    boost: number | null;
+    up?: boolean;
+    type?: string | null;
+    types?: (string | null)[] | null;
+  };
   /** The Battle Tower screen's climb: each stage's floors and types, and the week (its Monday, UTC) it was drawn in. */
   tower?: { week: string; stages: TowerStage[] };
 }
@@ -80,10 +91,12 @@ function readUnder(): UnderBay[] | null {
 /** The World Boss tile (`.rh-hb.wb`): what it shows, nothing more. */
 function readWorldBoss(): Live['wb'] | null {
   const el = document.querySelector<HTMLElement>('.rh-hb.wb');
-  const kind = el && ['tease', 'live', 'cap', 'gone'].find((k) => el.classList.contains(k));
+  const kind = el && ['tease', 'live', 'cap', 'two', 'gone'].find((k) => el.classList.contains(k));
   if (!el || !kind) return null;
   const until = Number(el.querySelector<HTMLElement>('[data-wb-cd]')?.dataset.wbCd) || null;
-  const pct = Number.parseFloat(el.querySelector<HTMLElement>('.wb-mbars')?.dataset.pct ?? '');
+  const bars = el.querySelector<HTMLElement>('.wb-mbars');
+  const pct = Number.parseFloat(bars?.dataset.pct ?? '');
+  const tones = bars?.dataset.tone?.split(',').map((t) => t || null);
   const boost =
     kind === 'live'
       ? Number.parseFloat((/×\s*([\d.,]+)/.exec(el.querySelector('.chip-gold')?.textContent ?? '')?.[1] ?? '').replace(',', '.'))
@@ -95,6 +108,7 @@ function readWorldBoss(): Live['wb'] | null {
     pct: Number.isFinite(pct) ? pct : null,
     caught: !!el.querySelector('.chip-ok'),
     boost: Number.isFinite(boost) ? boost : null,
+    ...(kind === 'two' ? { up: 'up' in el.dataset, type: el.dataset.wbType || null, types: tones && tones.length > 1 ? tones : null } : {}),
   };
 }
 

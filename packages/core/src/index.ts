@@ -30,6 +30,7 @@ export * from './moneyfarm.ts';
 export * from './xpfarm.ts';
 export * from './candyxp.ts';
 export * from './daycare.ts';
+export * from './fullupgrade.ts';
 export * from './hatch.ts';
 export * from './lapsim.ts';
 export * from './berries.ts';

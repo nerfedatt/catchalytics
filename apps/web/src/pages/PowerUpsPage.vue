@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { allSpecies, letter, type Species } from '@pokecatch/core';
+import CheckBox from '../components/CheckBox.vue';
 import FlavorText from '../components/FlavorText.vue';
+import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
 import { itemUrl, spriteUrl, useGameData } from '../composables/gameData.ts';
-import { qEnum, qList, useQueryState } from '../composables/queryState.ts';
+import { qBool, qEnum, qList, useQueryState } from '../composables/queryState.ts';
 import { META_KEY, metaTaste, tasteBy, useShinyBonus, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
 import { monLabel, useUpgrades, type Evolution, type TasteUp } from '../composables/upgrades.ts';
-import { gradeColor, roman } from '../ui.ts';
+import { gradeColor, roman, type PixelOption } from '../ui.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
@@ -29,17 +31,28 @@ const {
   tasteUpOf,
   tastePlanUp,
   evolutionsOf,
+  fullUps,
 } = useUpgrades(data, all);
 
 // ---------------------------------------------------------------- Bags
 const bag = ref<'' | 'gems' | 'items' | 'mega'>('');
 const gemGroup = ref<'type' | 'rarity'>('type');
 // Sections start folded; the open ones live in the URL.
-type Sec = 'rank' | 'level' | 'taste' | 'evolve';
+type Sec = 'full' | 'rank' | 'level' | 'taste' | 'evolve';
 const openSecs = ref<Sec[]>([]);
 const isOpen = (s: Sec) => openSecs.value.includes(s);
 const toggle = (s: Sec) => (openSecs.value = isOpen(s) ? openSecs.value.filter((x) => x !== s) : [...openSecs.value, s]);
+type FullSort = 'after' | 'gain' | 'candies';
+const FULL_SORTS: PixelOption<FullSort>[] = [
+  { value: 'after', label: 'Final grade' },
+  { value: 'gain', label: 'Grade gained' },
+  { value: 'candies', label: 'Fewest candies' },
+];
+const fullSort = ref<FullSort>('after');
+const fullReady = ref(false);
 useQueryState({
+  fsort: qEnum(fullSort, 'after', ['after', 'gain', 'candies'] as const),
+  fready: qBool(fullReady),
   bag: qEnum(bag, '', ['', 'gems', 'items', 'mega'] as const),
   gems: qEnum(gemGroup, 'type', ['type', 'rarity'] as const),
   open: qList(openSecs),
@@ -101,6 +114,17 @@ interface Row {
   cost: string;
   note?: string;
 }
+
+/** Everything a copy still needs, in one row: evolution, levels, ranks, taste and Mega. */
+const fullList = computed(() => {
+  const by = fullSort.value;
+  return fullUps.value
+    .filter((u) => !u.done && (u.payable || !fullReady.value))
+    .sort((a, b) => (by === 'candies' ? a.candies - b.candies : b[by] - a[by]) || b.after - a.after);
+});
+const PAGE = 30;
+const fullShown = ref(PAGE);
+watch([fullSort, fullReady], () => (fullShown.value = PAGE));
 
 /** Rank-ups you can pay now. */
 const rankUps = computed<Row[]>(() => {
@@ -315,6 +339,55 @@ const openedMon = computed(() => {
   </div>
 
   <template v-if="save && data">
+    <section class="panel">
+      <button
+        type="button"
+        class="panel-head green fold"
+        :class="{ open: isOpen('full') }"
+        :aria-expanded="isOpen('full')"
+        @click="toggle('full')"
+      >
+        <i class="caret" />🚀 Full upgrade
+        <span class="aside">your best long-term projects, everything counted</span>
+      </button>
+      <div v-if="isOpen('full')" class="panel-body">
+        <div class="tasteby">
+          <PixelSelect v-model="fullSort" :options="FULL_SORTS" prefix="Sort:" />
+          <CheckBox v-model="fullReady" title="Hide the ones missing gems, a Mega Stone or a second copy">Ready to start</CheckBox>
+        </div>
+        <p class="muted note">
+          The Overall grade now, and once evolved, Mega Evolved, at Lv100, rank V and with its best taste. If a base form is good on its
+          own, your best copy stays as it is and the next one becomes the Mega. Fully upgraded Pokémon are left out.
+        </p>
+        <p v-if="!fullList.length" class="muted">Nothing left to upgrade here.</p>
+        <div v-for="u in fullList.slice(0, fullShown)" :key="u.x.mon.uid + u.to.id" class="urow" :class="{ wait: !!u.wait }">
+          <img :src="spriteUrl(u.to.id, !!u.x.mon.shiny)" alt="" />
+          <span class="who"
+            ><span class="name-row"
+              ><button type="button" class="name" title="Show its detail card" @click="openMon(u.x)">
+                <span v-if="u.x.mon.shiny" class="gold">✦</span>{{ u.x.sp.name }}</button
+              ><template v-if="u.to.id !== u.x.sp.id">
+                →
+                <button type="button" class="name" title="Show its detail card" @click="openSpecies(u.to.id, !!u.x.mon.shiny)">
+                  {{ u.to.name }}
+                </button></template
+              ></span
+            ><small class="muted">{{ monLabel(u.x.mon) }}</small></span
+          >
+          <span class="gr"
+            ><span :style="{ color: g(u.now).color }">{{ g(u.now).text }}</span> →
+            <span :style="{ color: g(u.after).color }">{{ g(u.after).text }}</span></span
+          >
+          <span class="cost"
+            >{{ u.steps.join(' · ') }}<small v-if="u.wait" class="waits">{{ u.wait }}</small></span
+          >
+        </div>
+        <button v-if="fullList.length > fullShown" type="button" class="btn more" @click="fullShown += PAGE">
+          Show more ({{ fullList.length - fullShown }} left)
+        </button>
+      </div>
+    </section>
+
     <section class="panel">
       <button
         type="button"
@@ -715,6 +788,12 @@ const openedMon = computed(() => {
 .new {
   color: var(--green);
 }
+.waits {
+  color: var(--orange);
+}
+.more {
+  margin-top: 10px;
+}
 .step {
   margin-right: 4px;
   padding: 0 6px;
@@ -728,6 +807,14 @@ const openedMon = computed(() => {
 }
 .step.feed {
   color: var(--green);
+}
+@media (max-width: 640px) {
+  .urow {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+  }
+  .urow .cost {
+    grid-column: 2 / -1;
+  }
 }
 /* Same colours as the detail card's taste lines. */
 .like {

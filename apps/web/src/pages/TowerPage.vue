@@ -6,6 +6,7 @@ import {
   towerClimbers,
   towerLevel,
   towerRanks,
+  towerShinyMults,
   towerStrength,
   towerWeek,
   type Species,
@@ -13,6 +14,7 @@ import {
 } from '@pokecatch/core';
 import CheckBox from '../components/CheckBox.vue';
 import FlavorText from '../components/FlavorText.vue';
+import PixelSelect from '../components/PixelSelect.vue';
 import PlaceIcon from '../components/PlaceIcon.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
 import TypeChip from '../components/TypeChip.vue';
@@ -24,13 +26,13 @@ import { useShinyBonus } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
 import { monLabel, useUpgrades, type TasteUp } from '../composables/upgrades.ts';
-import { roman } from '../ui.ts';
+import { roman, type PixelOption } from '../ui.ts';
 import type { WireCandidate } from '../workers/simTypes.ts';
 
 const { data } = useGameData();
 const { save } = useSave();
 const { all } = useCandidates(data, 1);
-const { bestCopies, rankUpTo, rankUpMax, levelCost, tasteUpOf, evolutionsOf, overall } = useUpgrades(data, all);
+const { bestCopies, rankUpTo, rankUpMax, levelCost, tasteUpOf, evolutionsOf, fullUps, overall } = useUpgrades(data, all);
 const rules = computed(() => data.value?.rules.tower ?? null);
 
 /** Who the game sends: the PC and Underground expeditions, not the Day Care. */
@@ -82,14 +84,16 @@ const rows = computed(() => {
       level: towerLevel(d, to),
       ranks: ranks.some(Boolean) ? ranks.map((r) => (r ? roman(r) : '–')).join(' ') : '',
       mult: statMult > 1 ? `×${statMult.toFixed(1)} stats` : '',
+      shiny: towerShinyMults(d, to).filter((m) => m > 1).length,
       clear: cleared(to),
     };
   });
 });
 
 // ---------------------------------------------------------------- Upgrades
-type Kind = 'rank' | 'level' | 'taste' | 'evolve' | 'daycare';
+type Kind = 'full' | 'rank' | 'level' | 'taste' | 'evolve' | 'daycare';
 const KINDS: { key: Kind; label: string; icon: string }[] = [
+  { key: 'full', label: 'Full upgrade', icon: '🚀' },
   { key: 'rank', label: 'Rank up', icon: '⭐' },
   { key: 'level', label: 'Level up', icon: '🍬' },
   { key: 'taste', label: 'Taste', icon: '🍡' },
@@ -182,6 +186,21 @@ const candidates = computed<Upgrade[]>(() => {
         .filter((x) => x.where === 'daycare' && fights(x.mon.level))
         .map((x) => up('daycare', x, { ctx: x.wire.ctx, what: '', cost: 'Take it back from the Day Care before you climb' })),
     ),
+    ...strongest(
+      fullUps.value
+        .filter((u) => !u.done)
+        .map((u) =>
+          up('full', u.x, {
+            sp: u.to,
+            ctx: u.ctx,
+            what: u.to.id === u.x.sp.id ? '' : `→ ${u.to.name}`,
+            cost: u.steps.join(' · '),
+            note: [u.wait, climbs(u.x) ? '' : 'Take it back from the Day Care before you climb'].filter(Boolean).join('. '),
+            payable: u.payable,
+          }),
+        ),
+      PER_RANK,
+    ),
   ];
 });
 /** Floors gained by each upgrade, by key. */
@@ -189,22 +208,32 @@ const gains = shallowRef<Map<string, number> | null>(null);
 const kind = ref<'' | Kind>('');
 const allRanks = ref(false);
 useQueryState({
-  kind: qEnum(kind, '', ['', 'rank', 'level', 'taste', 'evolve', 'daycare'] as const),
+  kind: qEnum(kind, '', ['', 'full', 'rank', 'level', 'taste', 'evolve', 'daycare'] as const),
   nogems: qBool(allRanks),
 });
-const SHOWN = 40;
+const PAGE = 40;
+const shown = ref(PAGE);
+watch([kind, allRanks], () => (shown.value = PAGE));
 /** Under this, an upgrade changes nothing you'd notice. */
 const MIN_GAIN = 0.02;
 const useful = computed(() => {
   const found = candidates.value
     .map((u) => ({ ...u, gain: gains.value?.get(u.key) ?? 0 }))
-    .filter((u) => u.gain >= MIN_GAIN && (u.payable || allRanks.value));
+    .filter((u) => u.gain >= MIN_GAIN && (u.payable || u.kind === 'full' || allRanks.value));
   // One rank-up a Pokémon: with the box ticked, the top rank instead of the one your gems reach.
-  const toTop = new Set(found.filter((u) => !u.payable).map((u) => u.x.mon.uid));
+  const toTop = new Set(found.filter((u) => u.kind === 'rank' && !u.payable).map((u) => u.x.mon.uid));
   return found.filter((u) => u.kind !== 'rank' || !u.payable || !toTop.has(u.x.mon.uid)).sort((a, b) => b.gain - a.gain);
 });
-const kinds = computed(() => KINDS.map((k) => ({ ...k, n: useful.value.filter((u) => u.kind === k.key).length })).filter((k) => k.n));
-const list = computed(() => useful.value.filter((u) => !kind.value || u.kind === kind.value).slice(0, SHOWN));
+/** Every single step together, or one kind. Full upgrades take many steps, so they only compare with each other. */
+const ofKind = (k: '' | Kind) => useful.value.filter((u) => (k ? u.kind === k : u.kind !== 'full'));
+const kinds = computed<PixelOption<'' | Kind>[]>(() => [
+  { value: '', label: `All single steps · ${ofKind('').length}` },
+  ...KINDS.map((k) => ({ k, n: ofKind(k.key).length }))
+    .filter(({ k, n }) => n || k.key === kind.value)
+    .map(({ k, n }) => ({ value: k.key, label: `${k.icon} ${k.label} · ${n}` })),
+]);
+const matches = computed(() => ofKind(kind.value));
+const list = computed(() => matches.value.slice(0, shown.value));
 
 // ---------------------------------------------------------------- Runs
 let runId = 0;
@@ -323,7 +352,10 @@ const openedMon = computed(() => {
             </span>
             <small class="foes" title="The boss's three foes: level, ranks, extra strength"
               >Boss Lv{{ r.level }}<template v-if="r.ranks"> · {{ r.ranks }}</template
-              ><template v-if="r.mult"> · {{ r.mult }}</template></small
+              ><template v-if="r.mult"> · {{ r.mult }}</template
+              ><template v-if="r.shiny">
+                · <span class="gold" title="Shiny foes: +15% stats">✦{{ r.shiny }}</span></template
+              ></small
             >
             <span class="bar" :title="r.clear == null ? '' : `Cleared in ${Math.round(r.clear * 100)}% of the simulated runs`"
               ><i :style="{ width: `${(r.clear ?? 0) * 100}%` }"
@@ -333,7 +365,8 @@ const openedMon = computed(() => {
         </div>
         <p class="muted note">
           Foes never stop growing: Lv100 from floor 35, all three at rank V around floor 150–160, then +10% stats about every 8 floors with
-          no cap. The bar shows how many simulated runs clear the stage.
+          no cap. From floor 201 the first foe is shiny (✦), from 211 the first two and from 221 all three, each with +15% stats. The bar
+          shows how many simulated runs clear the stage.
         </p>
       </div>
     </section>
@@ -342,11 +375,8 @@ const openedMon = computed(() => {
       <div class="panel-head green">💪 Best power-ups for the Tower <span class="aside">floors gained by each one alone</span></div>
       <div class="panel-body">
         <div class="filters">
-          <button class="btn" :class="{ on: !kind }" @click="kind = ''">All · {{ useful.length }}</button>
-          <button v-for="k in kinds" :key="k.key" class="btn" :class="{ on: kind === k.key }" @click="kind = k.key">
-            {{ k.icon }} {{ k.label }} · {{ k.n }}
-          </button>
-          <CheckBox v-model="allRanks">Rank-ups I don't have the gems for</CheckBox>
+          <PixelSelect v-model="kind" :options="kinds" prefix="Show:" />
+          <CheckBox v-if="!kind || kind === 'rank'" v-model="allRanks">Rank-ups I don't have the gems for</CheckBox>
         </div>
         <p v-if="!gains && !error" class="muted">Weighing your upgrades…</p>
         <p v-else-if="gains && !list.length" class="muted">No upgrade here gains you floors right now.</p>
@@ -376,10 +406,14 @@ const openedMon = computed(() => {
             >{{ u.cost }}<small v-if="u.note" class="muted">{{ u.note }}</small></span
           >
         </div>
+        <button v-if="matches.length > shown" type="button" class="btn" @click="shown += PAGE">
+          Show more ({{ matches.length - shown }} left)
+        </button>
         <p class="muted note">
           Gains come from the same climb without the luck, so they compare well with each other; doing several adds up to a little less than
           the sum. Rank-ups go as high as your gems allow (tick the box to see rank V for all). A rank-up counts once the Pokémon is back at
-          Lv100: until then it's out of the climb.
+          Lv100: until then it's out of the climb. Full upgrade counts everything at once: evolution or Mega, Lv100, rank V and the best
+          taste.
         </p>
       </div>
     </section>

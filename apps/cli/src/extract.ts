@@ -376,6 +376,29 @@ function unlockOf(c: Loose | undefined): string | undefined {
   return out || undefined;
 }
 
+/**
+ * Arceus Elite's knobs: HP and power per tier (I–V, then ✦) and their default multipliers [✦ HP, HP, ✦ power, power].
+ * The server can send other multipliers each week (`hpx`).
+ */
+function trioKnobs(): { hpTier: number[]; powerTier: number[]; hpx: number[] } | null {
+  // `{hp:…??hpx[…]*HP[tier],power:…*(hpx[…]??1)*POWER[tier]}`, in the knobs of the World Boss zone.
+  const use = /trioHp\(\),[\w$]+=[^;]*?;return\{hp:[^{}]*?\*([\w$]+)\[[\w$]+\],power:[^{}]*?\*([\w$]+)\[[\w$]+\]\}/.exec(src);
+  if (!use) return null;
+  /** The number list last bound to a minified name in `text`. */
+  const list = (text: string, v: string): number[] | undefined => {
+    const m = [...text.matchAll(new RegExp(`[,;\\s]${v.replace(/\$/g, '\\$')}=(\\[[\\d.,]+\\])`, 'g'))].at(-1);
+    return m ? (evalLoose(m[1]) as number[]) : undefined;
+  };
+  const before = src.slice(Math.max(0, use.index - 5000), use.index);
+  const hpTier = list(before, use[1]),
+    powerTier = list(before, use[2]);
+  // The World Boss module's own multipliers, used when the server sends none (`second?.hpx||kt`).
+  const own = /second\?\.hpx\|\|([\w$]+)/.exec(src);
+  const hpx = own ? list(src.slice(Math.max(0, own.index - 2000), own.index + 2000), own[1]) : undefined;
+  if (hpTier?.length !== 6 || powerTier?.length !== 6 || hpx?.length !== 4) return null;
+  return { hpTier, powerTier, hpx };
+}
+
 function legendRules(): NonNullable<GameData['rules']['legend']> {
   const ret = literalAfter(src, setter('LegendZones'));
   const name = (key: string) => new RegExp(`[{,]${key}:([\\w$]+)`).exec(ret)?.[1];
@@ -414,35 +437,39 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
   const megaZones = ((bound('MEGA_ZONES') as Loose[] | undefined) ?? []).filter((z) => z.mega);
   for (const z of megaZones) if (Array.isArray(z.tips)) tips[z.id] ??= z.tips;
   const E = CONFIG.ELITE;
-  const out = [...zones, ...roam, ...megaZones]
-    .filter((z) => typeof z.id === 'number' && !z.wb)
-    .map((z) => ({
-      id: z.id as number,
-      name: UI[z.zone] ?? z.zone,
-      ...(z.title ? { title: UI[z.title] ?? z.title } : {}),
-      region: z.region,
-      level: z.level ?? 100,
-      hp: z.hp,
-      power: z.power,
-      ...(z.forms ? { forms: z.forms, formKnobs: z.formKnobs ?? {} } : {}),
-      ...(z.burst ? { burst: z.burst } : {}),
-      ...(z.counter ? { counter: z.counter } : {}),
-      // `weather` set (null = none) is fixed; left out, the arena follows the live weather unless indoors.
-      ...('weather' in z ? { weather: z.weather } : {}),
-      ...(z.weatherDamage ? { weatherDamage: z.weatherDamage } : {}),
-      bg: z.bg,
-      ...(z.when ? { when: z.when } : {}),
-      ...(z.moon ? { moon: z.moon } : {}),
-      ...(z.at ? { at: UI[z.at] ?? z.at } : {}),
-      ...(unlockOf(z.cond) ? { unlock: unlockOf(z.cond) } : {}),
-      ...(condOf(z.cond) ? { cond: condOf(z.cond) } : {}),
-      ...(Array.isArray(z.dex) ? { dex: z.dex as [number, number] } : {}),
-      ...(z.badge ? { badge: z.badge as string } : {}),
-      ...(z.roam ? { roam: true } : {}),
-      ...(z.noElite ? { noElite: true } : {}),
-      ...(z.elite ? { elite: z.elite } : {}),
-      ...(z.mega ? { mega: true, base: z.base as number } : {}),
-    }));
+  const zoneOut = (z: Loose) => ({
+    id: z.id as number,
+    name: UI[z.zone] ?? z.zone,
+    ...(z.title ? { title: UI[z.title] ?? z.title } : {}),
+    region: z.region,
+    level: z.level ?? 100,
+    hp: z.hp,
+    power: z.power,
+    ...(z.forms ? { forms: z.forms, formKnobs: z.formKnobs ?? {} } : {}),
+    ...(z.burst ? { burst: z.burst } : {}),
+    ...(z.counter ? { counter: z.counter } : {}),
+    // `weather` set (null = none) is fixed; left out, the arena follows the live weather unless indoors.
+    ...('weather' in z ? { weather: z.weather } : {}),
+    ...(z.weatherDamage ? { weatherDamage: z.weatherDamage } : {}),
+    bg: z.bg,
+    ...(z.when ? { when: z.when } : {}),
+    ...(z.moon ? { moon: z.moon } : {}),
+    ...(z.at ? { at: UI[z.at] ?? z.at } : {}),
+    ...(unlockOf(z.cond) ? { unlock: unlockOf(z.cond) } : {}),
+    ...(condOf(z.cond) ? { cond: condOf(z.cond) } : {}),
+    ...(Array.isArray(z.dex) ? { dex: z.dex as [number, number] } : {}),
+    ...(z.badge ? { badge: z.badge as string } : {}),
+    ...(z.roam ? { roam: true } : {}),
+    ...(z.noElite ? { noElite: true } : {}),
+    ...(z.elite ? { elite: z.elite } : {}),
+    ...(z.mega ? { mega: true, base: z.base as number } : {}),
+  });
+  const all = [...zones, ...roam, ...megaZones].filter((z) => typeof z.id === 'number');
+  const out = all.filter((z) => !z.wb).map(zoneOut);
+  // Arceus Elite (`wb` zone): three types in turn, with its own knobs, so it stays out of the normal zone list.
+  const wbAt = src.search(/\{id:\d+,wb:!0,/);
+  const wb: Loose = wbAt < 0 ? null : evalLoose(literalAfter(src, '', wbAt));
+  const trio = wb ? trioKnobs() : null;
   const ids = new Set<number>(out.flatMap((z) => [z.id, ...(z.forms ?? [])]));
   for (const t of Object.values(tips) as number[][]) t.forEach((id) => ids.add(id));
   const missing = new Set([...ids].filter((id) => !dexIds.has(id)));
@@ -468,7 +495,9 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       CHROMA_CATCH: E.CHROMA?.CATCH ?? 0,
       ...(E.CHROMA?.STAT != null ? { CHROMA_STAT: E.CHROMA.STAT } : {}),
     },
-    MEGA_RAID: { REWARDS: CONFIG.MEGA_RAID?.REWARDS ?? {} },
+    ...(wb && trio ? { arceus: { zone: zoneOut(wb), ...trio } } : {}),
+    ...(CONFIG.LEGEND_PITY ? { LEGEND_PITY: CONFIG.LEGEND_PITY } : {}),
+    MEGA_RAID: { REWARDS: CONFIG.MEGA_RAID?.REWARDS ?? {}, ...(CONFIG.MEGA_RAID?.PITY ? { PITY: CONFIG.MEGA_RAID.PITY } : {}) },
     BOSS_STATUS: CONFIG.BOSS_STATUS,
     TEAM_SIZE: CONFIG.TEAM_SIZE,
     ENEMY_HP_PER_ALLY: CONFIG.ENEMY_HP_PER_ALLY,
@@ -497,7 +526,8 @@ const moves = Object.fromEntries(
     return [
       k,
       {
-        name: EN.moves[k] ?? MOVES[k].name,
+        // Judgment in Arceus Elite has one entry per type (`judgment-fire`), untranslated.
+        name: EN.moves[k] ?? (k.startsWith('judgment-') ? EN.moves.judgment : undefined) ?? MOVES[k].name,
         type: MOVES[k].type,
         power: st ? 0 : Math.round(power(k) * 10) / 10,
         acc: st ? (fx?.[1] ?? 0) : Math.round(accuracyOf(CONFIG, MOVES, power(k), k) * 10) / 10,
@@ -607,6 +637,7 @@ function towerRules() {
     BOSS_LEVEL: T.BOSS_LEVEL,
     BOSS_TOP: T.BOSS_TOP,
     RANKS: T.RANKS,
+    ...(T.SHINY ? { SHINY: T.SHINY } : {}),
     MAX_DEX: Math.min(T.MAX_DEX, Math.max(...open, 1)),
   };
 }
@@ -1258,6 +1289,7 @@ function worldBossRules(): WorldBossRules {
     maxS: W.MAX_S,
     dps: W.DPS,
     spread: W.SPREAD,
+    ...(W.TYPE_BONUS ? { typeBonus: W.TYPE_BONUS } : {}),
     unlock: W.UNLOCK,
     catch: W.CATCH,
     shinyStat: CONFIG.SHINY_STAT_BONUS,
@@ -1345,6 +1377,7 @@ const slim: GameData = {
     rankStat: CONFIG.UNDERGROUND.RANK_STAT,
     rankMax: CONFIG.UNDERGROUND.RANK_MAX,
     shinyDexMax: CONFIG.SHINY_DEX?.MAX ?? 0.1,
+    ...(CONFIG.ARCEUS_FORM_STAT ? { arceusStat: { form: CONFIG.ARCEUS_FORM_STAT, all: CONFIG.ARCEUS_ALL_STAT ?? 0 } } : {}),
     shinyDexSteps: CONFIG.SHINY_DEX?.STEPS ?? 1,
     // Quest Pokémon: out of the shiny dex (the game's shinyDexIds) and trade-locked. Shiny trades: NO_SHINY never.
     trade: {

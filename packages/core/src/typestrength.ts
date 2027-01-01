@@ -1,8 +1,8 @@
 // How strong your Pokémon of each type are, and which of them to raise next.
 import { fittingTop, listedIdOf, speciesOf, allSpecies } from './forms.ts';
-import { allMons, statContextOf, undominated, type RawSave, type SaveMon } from './save.ts';
+import { allMons, statContextOf, undominated, type RawSave, type SaveMon, type StatBonus } from './save.ts';
 import type { StatContext } from './stats.ts';
-import type { GameData, RegionKey, Species, TypeKey } from './types.ts';
+import type { GameData, Species, TypeKey } from './types.ts';
 
 export const TYPE_TEAM = 6;
 const FULL_LEVEL = 100;
@@ -33,7 +33,7 @@ export interface TypeStrength {
 export function typeStrengths(
   d: GameData,
   save: RawSave,
-  shinyBonus: Record<RegionKey, number>,
+  shinyBonus: StatBonus,
   gradeOf: (sp: Species, ctx: StatContext) => number,
 ): TypeStrength[] {
   const byId = new Map(allSpecies(d).map((s) => [s.id, s]));

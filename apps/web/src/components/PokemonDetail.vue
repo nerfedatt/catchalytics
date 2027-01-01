@@ -18,6 +18,7 @@ import {
   type RegionKey,
   type SaveMon,
   type Species,
+  type StatBonus,
   type StatContext,
   type StatKey,
   type TastePlan,
@@ -34,7 +35,7 @@ const props = defineProps<{
   species: Species;
   shiny: boolean;
   mine: SaveMon | null;
-  bonus: Record<RegionKey, number> | null;
+  bonus: StatBonus | null;
   /** Matchup to open the breakdown on. */
   matchupKey: string;
   /** Neighbours in the list the card was opened from: arrows (and ←/→) step through it. */

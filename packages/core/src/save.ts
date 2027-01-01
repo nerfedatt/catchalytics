@@ -85,8 +85,16 @@ export interface RawSave {
       cx?: ChromaRun;
       cxf?: Record<string, ChromaRun>;
       mc?: { caught?: number; tries?: number };
+      /** Arceus Elite only: its edition (tiers start over each raid). */
+      ed?: number;
+      /** Arceus Elite only: each gem choice, with the week's three types. */
+      picks?: { ed: number; t: number; of?: string[] }[];
     }
   >;
+  /** Balls thrown at each legendary not caught yet (`LEGEND_PITY`). */
+  legTries?: Record<string, number>;
+  /** The Legendary Mega raid boss you chose, and its week (that Tuesday's date). */
+  megaRaid?: { pick?: { w: string; id: number } };
   /** Mega Stones: `g` for normal Pokémon, `s` for shiny ones; stone → [ready, in use by a Mega-evolved Pokémon]. */
   mega?: {
     g?: Record<string, [number, number]>;
@@ -195,12 +203,31 @@ export function ownedSpecies(s: RawSave, keyOf: (id: number) => number = baseSpe
   return { normal, shiny, where };
 }
 
+/** The stat bonuses your collection gives: the shinies' by region, and your Arceus' (every form, shiny or not). */
+export type StatBonus = Record<RegionKey, number> & { arceus?: number };
+
+const ARCEUS = 493;
+/** Your Arceus forms at rank V. */
+export const arceusRanked = (s: RawSave): Set<number> =>
+  new Set(
+    allMons(s)
+      .filter(({ mon, where }) => where !== 'trade' && baseSpeciesId(mon.id) === ARCEUS && (mon.rank ?? 0) >= 5)
+      .map(({ mon }) => mon.id),
+  );
+/** All your Arceus' stat bonus: `form` for each form at rank V, or `all` instead once all 18 are. */
+export function arceusBonus(s: RawSave, data: GameData): number {
+  const R = data.rules.arceusStat;
+  if (!R) return 0;
+  const n = arceusRanked(s).size;
+  return n > (data.forms ?? []).filter((f) => f.base === ARCEUS).length ? R.all : n * R.form;
+}
+
 /**
  * Shiny stat bonus per region: +2% per 10% of the region's shiny dex, up to +20%. As the game's shinyDexIds and
  * shinyGot count it: legends, mythicals and quest Pokémon are out, and a shiny form counts for its species.
  */
-export function shinyBonusByRegion(s: RawSave, data: GameData): Record<RegionKey, number> {
-  const out = {} as Record<RegionKey, number>;
+export function shinyBonusByRegion(s: RawSave, data: GameData): StatBonus {
+  const out = { arceus: arceusBonus(s, data) } as StatBonus;
   const quest = new Set(data.rules.trade?.quest ?? []);
   const shinyForm = new Set((data.forms ?? []).filter((f) => f.base != null && s.dex?.[f.id]?.shiny).map((f) => f.base));
   for (const r of REGIONS) {
@@ -212,13 +239,20 @@ export function shinyBonusByRegion(s: RawSave, data: GameData): Record<RegionKey
   return out;
 }
 
-export function statContextOf(mon: SaveMon, shinyBonus: Record<RegionKey, number>): StatContext {
+export function statContextOf(mon: SaveMon, shinyBonus: StatBonus): StatContext {
   const taste: Partial<Record<StatKey, number>> = {};
   if (mon.taste?.h) {
     for (const [k, lv] of Object.entries(mon.taste.up ?? {})) taste[k as StatKey] = 1 + tasteEffect(lv ?? 0);
     taste[mon.taste.h] = (taste[mon.taste.h] ?? 1) - 0.2;
   }
-  return { level: mon.level, rank: mon.rank ?? 0, shinyBonus: mon.shiny ? shinyBonus[regionOf(mon.id)] : 0, taste };
+  const arceus = (baseSpeciesId(mon.id) === ARCEUS && shinyBonus.arceus) || 0;
+  return {
+    level: mon.level,
+    rank: mon.rank ?? 0,
+    shinyBonus: mon.shiny ? shinyBonus[regionOf(mon.id)] : 0,
+    taste,
+    ...(arceus ? { statMult: 1 + arceus } : {}),
+  };
 }
 
 export interface DexProgress {

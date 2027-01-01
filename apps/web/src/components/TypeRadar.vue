@@ -1,19 +1,32 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue';
-import { matchups, scoreIn, typeStrengths, TYPE_TEAM, type RegionKey, type SaveMon, type Species } from '@pokecatch/core';
+import { fittingTop, matchups, scoreIn, typeStrengths, TYPE_TEAM, type SaveMon, type Species, type StatBonus } from '@pokecatch/core';
+import PixelSelect from './PixelSelect.vue';
 import TypeChip from './TypeChip.vue';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
 import { scaleFor } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
+import { useCandidates } from '../composables/sim.ts';
+import { useUpgrades } from '../composables/upgrades.ts';
 import { drawRadar } from '../radar.ts';
-import { roman } from '../ui.ts';
+import { roman, type PixelOption } from '../ui.ts';
 
-const props = defineProps<{ bonus: Record<RegionKey, number> }>();
+const props = defineProps<{ bonus: StatBonus }>();
 const emit = defineEmits<{ open: [species: Species, mon: SaveMon] }>();
 const { data } = useGameData();
 const { save } = useSave();
 
-const strengths = computed(() => {
+/** What "fully raised" means: levels and ranks alone, or also evolutions, Megas and tastes. */
+type Raise = 'rank' | 'full';
+const RAISES: PixelOption<Raise>[] = [
+  { value: 'rank', label: 'Level and rank' },
+  { value: 'full', label: 'Full upgrade' },
+];
+const raise = ref<Raise>('rank');
+const { all } = useCandidates(data, 1);
+const { fullUps } = useUpgrades(data, all);
+
+const byRank = computed(() => {
   const d = data.value,
     s = save.value;
   if (!d || !s) return [];
@@ -21,6 +34,25 @@ const strengths = computed(() => {
   const scale = scaleFor(d, mu);
   return typeStrengths(d, s, props.bonus, (sp, ctx) => scale(scoreIn(d, sp, mu, ctx).score));
 });
+const strengths = computed(() => {
+  const d = data.value;
+  if (!d || raise.value === 'rank') return byRank.value;
+  const ups = fullUps.value.map((u) => ({ ...u, mon: u.x.mon, sp: u.to }));
+  return byRank.value.map((s) => {
+    const { team } = fittingTop(
+      d,
+      ups.filter((u) => u.to.types.includes(s.type)),
+      TYPE_TEAM,
+    );
+    return { ...s, full: Math.max(s.now, team.reduce((a, u) => a + u.after, 0) / TYPE_TEAM) };
+  });
+});
+/** Full upgrades of the shown type, the strongest at the end first. */
+const projects = computed(() =>
+  raise.value === 'full' && current.value ? fullUps.value.filter((u) => !u.done && u.to.types.includes(current.value.type)) : [],
+);
+const PAGE = 6;
+const more = ref(false);
 const weakest = computed(() => [...strengths.value].sort((a, b) => a.now - b.now).slice(0, 3));
 const picked = ref<string | null>(null);
 /** The type shown beside the polygon: the weakest until one is picked. */
@@ -106,7 +138,7 @@ const level = (m: SaveMon) => `Lv. ${m.level}${m.rank ? ` · ${roman(m.rank)}` :
         </div>
         <div class="legend">
           <span><i class="key now-key" />Now</span>
-          <span><i class="key full-key" />All at Lv. 100, rank V</span>
+          <span><i class="key full-key" />{{ raise === 'full' ? 'All fully upgraded' : 'All at Lv. 100, rank V' }}</span>
           <span><span class="weak">▼</span> 3 weakest</span>
         </div>
       </div>
@@ -121,12 +153,37 @@ const level = (m: SaveMon) => `Lv. ${m.level}${m.rank ? ` · ${roman(m.rank)}` :
         <p class="muted note">
           Mean Overall grade of your best {{ TYPE_TEAM }} Pokémon of the type, one per species. An empty slot counts as 0. Click a type to
           see it.
+          <template v-if="raise === 'full'"
+            >Full upgrade also counts evolutions, Megas and the best taste, the strongest at the end first.</template
+          >
         </p>
         <div class="lists">
           <div>
             <h3>Raise next</h3>
+            <PixelSelect v-model="raise" :options="RAISES" class="raise" />
+            <template v-if="raise === 'full'">
+              <button
+                v-for="u in projects.slice(0, more ? undefined : PAGE)"
+                :key="u.x.mon.uid + u.to.id"
+                type="button"
+                class="mon"
+                :title="[...u.steps, ...(u.wait ? [u.wait] : [])].join('\n')"
+                @click="emit('open', u.x.sp, u.x.mon)"
+              >
+                <img :src="spriteUrl(u.to.id, !!u.x.mon.shiny)" alt="" loading="lazy" />
+                <span class="name"
+                  ><span><span v-if="u.x.mon.shiny" class="gold">✦</span> {{ u.to.name }}</span
+                  ><small class="muted">{{ level(u.x.mon) }} · {{ Math.round(u.now) }} → {{ Math.round(u.after) }}</small></span
+                >
+                <span class="gain">+{{ Math.round(u.gain) }}</span>
+              </button>
+              <button v-if="projects.length > PAGE" type="button" class="btn" @click="more = !more">
+                {{ more ? 'Show less' : `Show all ${projects.length}` }}
+              </button>
+              <p v-if="!projects.length" class="muted">Every Pokémon you own of this type is fully upgraded.</p>
+            </template>
             <button
-              v-for="x in current.invest.slice(0, 6)"
+              v-for="x in raise === 'rank' ? current.invest.slice(0, 6) : []"
               :key="x.mon.uid"
               type="button"
               class="mon"
@@ -140,7 +197,7 @@ const level = (m: SaveMon) => `Lv. ${m.level}${m.rank ? ` · ${roman(m.rank)}` :
               >
               <span class="gain">+{{ x.gain.toFixed(1) }}</span>
             </button>
-            <p v-if="!current.invest.length" class="muted">Nothing you own would make this type stronger.</p>
+            <p v-if="raise === 'rank' && !current.invest.length" class="muted">Nothing you own would make this type stronger.</p>
           </div>
           <div>
             <h3>Your best {{ TYPE_TEAM }}</h3>
@@ -165,7 +222,7 @@ const level = (m: SaveMon) => `Lv. ${m.level}${m.rank ? ` · ${roman(m.rank)}` :
   display: grid;
   grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
   gap: 24px;
-  align-items: center;
+  align-items: start;
 }
 .left {
   padding: 10px;
@@ -263,6 +320,9 @@ svg {
 .lists h3 {
   margin: 0 0 8px;
   font-size: var(--fs-title-sm);
+}
+.raise {
+  margin-bottom: 8px;
 }
 .mon {
   display: flex;
