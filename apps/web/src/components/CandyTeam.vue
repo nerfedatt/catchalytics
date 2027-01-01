@@ -185,6 +185,15 @@ const suggested = computed(() => {
       chips: w ? chips(w.margins[i], w.reasons[i]) : undefined,
     }));
 });
+/** The search keeps your current team when nothing beats it. */
+const sameAsCurrent = computed(
+  () =>
+    !!res.value &&
+    current.value.length === res.value.team.length &&
+    res.value.team.every((m) => current.value.some((x) => x!.mon.uid === m.key)),
+);
+/** Your team in the game may use Pokémon the options leave out (busy ones): the suggestion can't match it then. */
+const currentLeftOut = computed(() => current.value.filter((x) => !freeByUid.value.has(x!.mon.uid)).map((x) => x!.sp.name));
 const inSuggested = computed(() => new Set(res.value?.team.map((m) => m.key) ?? []));
 const currentCards = computed(() =>
   current.value.map((x, i) => ({
@@ -249,9 +258,13 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
       <div v-if="res" class="tile">
         <small class="muted">Your current team</small>
         <b>{{ fl(res.current) }}</b>
-        <small v-if="res.current" class="muted"
+        <small v-if="res.current && sameAsCurrent" class="good">Nothing we tried beats it</small>
+        <small v-else-if="res.current" class="muted"
           >{{ res.estimate.expected - res.current.expected >= 0 ? '+' : ''
           }}{{ (res.estimate.expected - res.current.expected).toFixed(1) }} floors with the suggestion</small
+        >
+        <small v-if="res.current && currentLeftOut.length" class="muted"
+          >Uses {{ currentLeftOut.join(', ') }}, which the options above leave out of suggestions</small
         >
       </div>
       <div v-if="lastMatch" class="tile">

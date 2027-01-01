@@ -209,6 +209,15 @@ const suggested = computed(() => {
       rankUp: freeByUid.value.get(x!.mon.uid)?.rankUp,
     }));
 });
+/** The search keeps your current team when nothing beats it. */
+const sameAsCurrent = computed(
+  () =>
+    !!res.value &&
+    current.value.length === res.value.team.length &&
+    res.value.team.every((m) => current.value.some((x) => x!.mon.uid === m.key)),
+);
+/** Your team in the game may use Pokémon the options leave out (busy ones): the suggestion can't match it then. */
+const currentLeftOut = computed(() => current.value.filter((x) => !freeByUid.value.has(x!.mon.uid)).map((x) => x!.sp.name));
 const currentCards = computed(() => current.value.map((x) => ({ mon: x!.mon, sp: x!.sp })));
 /** The last real fight, when it matches the boss and taste picked here. */
 const lastMatch = computed(() => (last.value && last.value.boss === boss.value && last.value.taste === taste.value ? last.value : null));
@@ -278,9 +287,13 @@ const perDay = computed(() => 1 + extra.value.length);
       <div v-if="res" class="tile">
         <small class="muted">Your current team</small>
         <b>{{ summary(res.current) }}</b>
-        <small v-if="res.current" class="muted"
+        <small v-if="res.current && sameAsCurrent" class="good">Nothing we tried beats it</small>
+        <small v-else-if="res.current" class="muted"
           >{{ res.estimate.progress - res.current.progress >= 0 ? '+' : ''
           }}{{ (res.estimate.progress - res.current.progress).toFixed(2) }} steps with the suggestion</small
+        >
+        <small v-if="res.current && currentLeftOut.length" class="muted"
+          >Uses {{ currentLeftOut.join(', ') }}, which the options above leave out of suggestions</small
         >
       </div>
       <div v-if="lastMatch" class="tile">

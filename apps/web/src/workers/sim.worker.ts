@@ -10,6 +10,7 @@ import {
   candyScore,
   chapterActions,
   candyEstimator,
+  candyFinal,
   fighter,
   levelUpPicks,
   outclassedAt100,
@@ -79,10 +80,13 @@ async function run(req: SimRequest): Promise<SimResponse> {
   if (req.kind === 'blocCheck')
     return {
       kind: 'blocCheck',
-      estimate: (await helperJob({ kind: 'bloc', team: req.team, boss: req.boss, taste: req.taste, sims: 72, seed: 7 })) as BlocEstimate,
+      estimate: (await helperJob({ kind: 'bloc', team: req.team, boss: req.boss, taste: req.taste, sims: 120, seed: 7 })) as BlocEstimate,
     };
   if (req.kind === 'candyCheck')
-    return { kind: 'candyCheck', estimate: await candyEstimator(d, candyRunner(req.type as TypeKey, req.dexMax))(hydrate(req.team), 40) };
+    return {
+      kind: 'candyCheck',
+      estimate: await candyFinal(hydrate(req.team), candyEstimator(d, candyRunner(req.type as TypeKey, req.dexMax))),
+    };
   if (req.kind === 'lap')
     return {
       kind: 'lap',
@@ -130,7 +134,13 @@ async function run(req: SimRequest): Promise<SimResponse> {
             place: req.place,
           }) as Promise<BlocEstimate>)
         : null;
-    const found = (await helperJob({ kind: 'blocTeam', pool: req.pool, boss: req.boss, taste: req.taste })) as BlocTeamResult;
+    const found = (await helperJob({
+      kind: 'blocTeam',
+      pool: req.pool,
+      current: req.current,
+      boss: req.boss,
+      taste: req.taste,
+    })) as BlocTeamResult;
     const sug = { team: hydrate(found.team), estimate: found.estimate };
     // Level-up picks: the 12 strongest under Lv100 (solo damage at Lv100), tried in place of the 3 weakest members.
     // Skipped when you already own the same species at Lv100 that's at least as strong.
@@ -169,7 +179,10 @@ async function run(req: SimRequest): Promise<SimResponse> {
   const est = candyEstimator(d, candyRunner(type, req.dexMax));
   const current = hydrate(req.current);
   // The suggestion and the current team's estimate side by side.
-  const [sug, cur] = await Promise.all([suggestCandyTeam(d, pool, type, req.dexMax, est), current.length ? est(current, 40) : null]);
+  const [sug, cur] = await Promise.all([
+    suggestCandyTeam(d, pool, type, req.dexMax, est, current),
+    current.length ? candyFinal(current, est) : null,
+  ]);
   const scoreAt100 = (c: Candidate) => candyScore(d, { ...c, ctx: { ...c.ctx, level: 100 } }, type, 75, req.dexMax);
   const under = pool
     .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
