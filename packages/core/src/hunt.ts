@@ -2,7 +2,7 @@
 // Time of day, season and moon are calendar rules; weather and Mega raids come from sky.ts (the game's own hourly
 // hash, no further ahead than its 24-hour forecast). Daily spots, the Friend Safari and every save-seeded roll are
 // never computed.
-import { familyIndex } from './candyxp.ts';
+import { familyIndex } from './forms.ts';
 import { allSpecies } from './forms.ts';
 import { allMons, type RawSave } from './save.ts';
 import { wildShinyRate, wildStages } from './shinyfarm.ts';

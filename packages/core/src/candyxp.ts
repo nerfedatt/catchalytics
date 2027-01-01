@@ -5,9 +5,10 @@
 //   up to SB_SLOW, then every SB_SLOW_EVERY (v0.6.242: 10, 20, 30, 50, 70…), with no daily cap since then (SB_DAY
 //   absent; with one, a stop past it pays its candies twice). Counts don't depend on your region.
 // - Day Care (docs/GAME-RULES.md): each boarder gives its family 1 candy every 5 min, ×5 if shiny (×10 until v0.6.40);
-//   supports and Ditto give none, and EXP supports' bonuses aren't counted. Candies are split evenly between the family members below Lv100 you own (team, PC, Day Care); one is worth
+//   times (1 + the EXP supports' bonus). Supports and Ditto give none. Candies are split evenly between the family members below Lv100 you own (team, PC, Day Care); one is worth
 //   3 × ⌊0.8·L^2.4 + 10⌋ XP to a member at level L.
-import { allSpecies } from './forms.ts';
+import { supportCandyBonus } from './daycare.ts';
+import { familyIndex } from './forms.ts';
 import { allMons, type RawSave, type SaveMon } from './save.ts';
 import { xpForNext } from './xp.ts';
 import type { GameData } from './types.ts';
@@ -103,33 +104,6 @@ export interface DayCareHint {
   rankLevel: number;
 }
 
-/** Family of a species: everything reachable from its root through evolutions; a form counts as its base species. */
-export function familyIndex(game: GameData): (id: number) => number[] {
-  const all = allSpecies(game);
-  const base = new Map(all.map((s) => [s.id, s.base ?? s.id]));
-  const pre = new Map<number, number>();
-  for (const s of game.species) for (const e of s.evo ?? []) if (!pre.has(e.to)) pre.set(e.to, s.id);
-  const kids = new Map<number, number[]>();
-  for (const [c, p] of pre) kids.set(p, [...(kids.get(p) ?? []), c]);
-  const memo = new Map<number, number[]>();
-  return (id: number) => {
-    let r = base.get(id) ?? id;
-    for (let p = pre.get(r); p != null && p !== r; p = pre.get(r)) r = p;
-    let fam = memo.get(r);
-    if (!fam) {
-      fam = [];
-      const walk = (n: number) => {
-        if (fam!.includes(n)) return;
-        fam!.push(n);
-        for (const c of kids.get(n) ?? []) walk(c);
-      };
-      walk(r);
-      memo.set(r, fam);
-    }
-    return fam;
-  };
-}
-
 const DITTO = 132;
 
 export function dayCareCandy(game: GameData, save: RawSave): { families: DayCareFamily[]; hints: DayCareHint[]; regionXp: number } {
@@ -153,10 +127,11 @@ export function dayCareCandy(game: GameData, save: RawSave): { families: DayCare
     .filter((x) => !x.sup && !x.lay)
     .map((x) => x.mon)
     .filter((m) => m && m.id !== DITTO);
+  const bonus = supportCandyBonus(game, save);
   const families: DayCareFamily[] = [];
   for (const k of [...new Set(boarders.map((m) => famKey(m.id)))]) {
     const bs = boarders.filter((m) => famKey(m.id) === k);
-    const perHour = bs.reduce((a, m) => a + (60 / candyMin) * (m.shiny ? shinyMult : 1), 0);
+    const perHour = bs.reduce((a, m) => a + (60 / candyMin) * (m.shiny ? shinyMult : 1) * (1 + bonus(m)), 0);
     const levelling = (byFam.get(k) ?? []).filter((x) => x.mon.level < 100);
     const each = levelling.length ? (perHour * 24) / levelling.length : 0;
     // Hour by hour: the family's candies split between the members still below Lv100.

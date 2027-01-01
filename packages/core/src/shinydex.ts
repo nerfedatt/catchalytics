@@ -3,7 +3,7 @@
 // so one shiny of a line's lowest missing stage opens the whole line, and can then be traded away. Shiny trades give a
 // shiny of the same rarity as the one you give, within a daily quota per rarity read from the save. Market offers are
 // save-seeded rolls and are never computed.
-import { familyIndex } from './candyxp.ts';
+import { familyIndex } from './forms.ts';
 import { itemStatus } from './hunt.ts';
 import { REGIONS } from './regions.ts';
 import { allMons, type MonPlace, type RawSave, type SaveMon } from './save.ts';

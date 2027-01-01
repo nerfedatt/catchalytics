@@ -617,6 +617,30 @@ function towerRules() {
  * filters only apply to its offline fallback, and lanes have had Crobat, Beautifly or Staraptor. Only `NO_BOSS`
  * stays out.
  */
+/** The Day Care: eggs, points and supports (CONFIG.PENSION). Shops, art and interactions are left out. */
+function dayCareRules() {
+  const P = CONFIG.PENSION as Loose;
+  return {
+    candyMin: P.CANDY_MIN,
+    shinyMult: P.SHINY_CANDY_MULT,
+    eggMin: P.EGG_MIN,
+    hatchMin: P.HATCH_MIN,
+    offlineH: P.OFFLINE_MS / 3_600_000,
+    places: { slots: P.SLOTS, eggs: P.INCUBATOR, support: P.SUPPORT ?? 0 },
+    points: { xp: P.POINTS?.xp ?? 0, berry: P.POINTS?.berry ?? 0, egg: P.POINTS?.egg ?? 0 },
+    levels: P.LEVELS ?? [],
+    berries: Object.fromEntries(Object.entries(P.BERRIES as Record<string, Loose>).map(([k, v]) => [k, v.minutes])),
+    shinyBerry: P.SHINY_BERRY,
+    shinyBerryMult: P.SHINY_BERRY_MULT,
+    shinyRate: P.SHINY_RATE,
+    parentRate: P.SHINY_PARENT_RATE,
+    noEgg: P.NO_EGG ?? [],
+    questEgg: P.QUEST_EGG ?? [],
+    lays: Object.keys(P.LAYS ?? {}).map(Number),
+    supports: P.SUPPORTS ?? {},
+  };
+}
+
 function raidRules() {
   const R = CONFIG.RAID;
   const out = new Set<number>(R.NO_BOSS ?? []);
@@ -1408,7 +1432,7 @@ const slim: GameData = {
       buddy: CONFIG.BUDDY_XP_MULT,
       regionXp: { kanto: 1, ...CONFIG.REGION_XP },
     },
-    dayCare: { candyMin: CONFIG.PENSION.CANDY_MIN, shinyMult: CONFIG.PENSION.SHINY_CANDY_MULT },
+    dayCare: dayCareRules(),
     bloc: blocRules(),
     candy: candyRules(),
     tower: towerRules(),

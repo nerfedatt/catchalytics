@@ -456,10 +456,11 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 
         <h3>Day Care family candy (always on, offline too)</h3>
         <p class="muted small">
-          Each boarder gives its family 1 candy every 5 min, ×5 if shiny (60 an hour). Ditto and supports give none, and an EXP support's
-          bonus isn't counted here. They're split evenly between the family members below Lv100 you own (team, PC and Day Care), and a candy
-          is worth more to a higher-level member (3 × its level's base XP), so a shiny boarder takes a whole family from Lv50 to 100 in a
-          day or less. Once they're all Lv100 the candies are wasted: swap in a shiny of a family you're levelling.
+          Each boarder gives its family 1 candy every 5 min, ×5 if shiny (60 an hour). Ditto and supports give none; your EXP supports'
+          bonus is counted (see <RouterLink class="link" to="/daycare">Day Care</RouterLink> for the best ones). They're split evenly
+          between the family members below Lv100 you own (team, PC and Day Care), and a candy is worth more to a higher-level member (3 ×
+          its level's base XP), so a shiny boarder takes a whole family from Lv50 to 100 in a day or less. Once they're all Lv100 the
+          candies are wasted: swap in a shiny of a family you're levelling.
         </p>
         <div class="rows">
           <div v-for="f in dayCare?.families ?? []" :key="f.ids[0]" class="row dc" :class="{ dim: !f.members.length }">
@@ -712,6 +713,9 @@ const mins = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)} 
 }
 .small {
   font-size: var(--fs-caption);
+}
+.link {
+  text-decoration: underline;
 }
 .chip {
   padding: 2px 10px;
