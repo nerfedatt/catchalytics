@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.46] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
 ### Added
 
 - **Legendary Bosses, Arceus:** attack teams for the second shield (×1.5 for a type that is super effective on its bar), and a planner for Arceus Elite and the catch fight against the raid's three types in any order. You pick the types, or the extension reads them. The HP and damage are an estimate, since the game can change them each week.
