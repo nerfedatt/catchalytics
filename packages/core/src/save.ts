@@ -32,8 +32,16 @@ export interface RawSave {
   /** Team: Pokémon uids. */
   team?: string[];
   buddy?: { uid?: string; ko?: number };
-  /** `sup`: a support (v0.6.40), `lay`: Ditto's own spot (v0.6.41). Neither is a boarder. */
-  pension?: { mons?: { mon: SaveMon; sup?: unknown; lay?: unknown }[] };
+  /**
+   * Day Care. `sup`: a support (v0.6.40), placed `at`; `lay`: Ditto's own spot (v0.6.41). Neither is a boarder.
+   * `open`: places had before levels opened them (kept), `pts`: level points.
+   */
+  pension?: {
+    mons?: { mon: SaveMon; sup?: unknown; lay?: unknown; at?: number }[];
+    eggs?: unknown[];
+    open?: Partial<Record<'slots' | 'eggs' | 'support', number>>;
+    pts?: number;
+  };
   tradeOut?: { mon?: SaveMon };
   items?: Record<string, number>;
   dex?: Record<string, { caught?: number; shiny?: number }>;

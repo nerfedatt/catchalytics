@@ -230,14 +230,74 @@ export interface GameData {
     battle: BattleRules;
     status?: StatusRules;
     xp?: XpRules;
-    /** Day Care family candy: minutes per candy, and how many times more a shiny boarder gives. */
-    dayCare?: { candyMin: number; shinyMult: number };
+    dayCare?: DayCareRules;
     bloc?: BlocRules;
     candy?: CandyRules;
     tower?: TowerRules;
     raid?: RaidRules;
     legend?: LegendRules;
   };
+}
+
+/**
+ * One Day Care support effect. `v` is its value by rank (0 to V, then V with Victini), or one such list per find for
+ * `seek`; a plain number when rank doesn't matter. `each` and `add` effects can be used twice; any other only once.
+ */
+export interface SupportRule {
+  mons: number[];
+  v: number | number[] | Record<string, number[]>;
+  /** Hours it must stay once placed (the others leave any time, but their search starts over). */
+  hold?: number;
+  each?: number;
+  add?: number;
+  /** `hatch`: % chance of two eggs, by rank. */
+  two?: number[];
+  /** `find`: % of each laying berry, and of a Belue (taken from the first berry's share), by rank. */
+  odds?: number[][];
+  shiny?: number[];
+  /** `juice`, `money`: minutes between two; `juice`: how many it stores. */
+  every?: number;
+  max?: number;
+  /** `candy`: the Exp. Candy size, by rank. */
+  size?: string[];
+  /** `geode`: chance to go up a tier for the first two steps, by rank, then for the next ones. */
+  up?: number[];
+  top?: number[];
+  /** `spare`: how many berry kinds it gives, by rank. */
+  gives?: number[];
+  /** `away`: hours here to store them all. */
+  fill?: number;
+  /** By species: what `seek` brings back, the types `typexp` helps. */
+  of?: Record<string, string | string[]>;
+  /** Needs this badge. */
+  badge?: string;
+}
+
+/** The Day Care (CONFIG.PENSION). Times are in minutes. */
+export interface DayCareRules {
+  candyMin: number;
+  /** How many times more family candy a shiny boarder gives. */
+  shinyMult: number;
+  eggMin: number;
+  hatchMin: number;
+  offlineH: number;
+  /** Most places of each kind; you start with one of each. */
+  places: { slots: number; eggs: number; support: number };
+  points: { xp: number; berry: number; egg: number };
+  /** Points that open each place: level 2, 3… */
+  levels: [number, 'slots' | 'eggs' | 'support'][];
+  /** Laying berries: minutes each one saves. */
+  berries: Record<string, number>;
+  shinyBerry: string;
+  shinyBerryMult: number;
+  /** Shiny egg chance, and with a shiny parent. */
+  shinyRate: number;
+  parentRate: number;
+  /** Species that never lay, those of them that lay once you own one (quest Pokémon), and legends that do lay. */
+  noEgg: number[];
+  questEgg: number[];
+  lays: number[];
+  supports: Record<string, SupportRule>;
 }
 
 /** One wild species on a route: its % of encounters, and the % under a condition when that differs. */

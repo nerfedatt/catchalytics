@@ -74,3 +74,30 @@ export function fittingTop<T extends TeamMon>(d: GameData, ranked: readonly T[],
   for (const x of ranked) (team.length < size && teamFits(d, team, x) ? team : bench).push(x);
   return { team, bench };
 }
+
+/** Family of a species: everything reachable from its root through evolutions; a form counts as its base species. */
+export function familyIndex(game: GameData): (id: number) => number[] {
+  const all = allSpecies(game);
+  const base = new Map(all.map((s) => [s.id, s.base ?? s.id]));
+  const pre = new Map<number, number>();
+  for (const s of game.species) for (const e of s.evo ?? []) if (!pre.has(e.to)) pre.set(e.to, s.id);
+  const kids = new Map<number, number[]>();
+  for (const [c, p] of pre) kids.set(p, [...(kids.get(p) ?? []), c]);
+  const memo = new Map<number, number[]>();
+  return (id: number) => {
+    let r = base.get(id) ?? id;
+    for (let p = pre.get(r); p != null && p !== r; p = pre.get(r)) r = p;
+    let fam = memo.get(r);
+    if (!fam) {
+      fam = [];
+      const walk = (n: number) => {
+        if (fam!.includes(n)) return;
+        fam!.push(n);
+        for (const c of kids.get(n) ?? []) walk(c);
+      };
+      walk(r);
+      memo.set(r, fam);
+    }
+    return fam;
+  };
+}
