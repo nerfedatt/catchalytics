@@ -72,7 +72,7 @@ export type HelperJob =
   | { kind: 'candyStretch'; team: WireCandidate[]; type: string; dexMax: number; from: number; s0: number; s1: number }
   | { kind: 'bloc'; team: WireCandidate[]; boss: number; taste: string; sims: number; seed: number; place?: FightPlace }
   /** The Pokéblock team search over a whole pool. */
-  | { kind: 'blocTeam'; pool: WireCandidate[]; boss: number; taste: string }
+  | { kind: 'blocTeam'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string }
   /** Each Pokémon's damage alone against a Pokéblock boss (3 fights). */
   | { kind: 'blocSolo'; list: WireCandidate[]; boss: number; taste: string }
   /** A legend fight's team plan, or the check of a hand-edited team. */
@@ -203,7 +203,7 @@ export function jobRunner(d: GameData) {
       out = candyStretchCounts(d, j.team.filter((c) => byId.has(c.id)).map(fighterOf), j.type as TypeKey, j.dexMax, j.from, j.s0, j.s1);
     else if (j.kind === 'bloc') out = estimateBloc(d, hydrate(j.team), byId.get(j.boss)!, j.taste, j.sims, j.seed, j.place);
     else if (j.kind === 'blocTeam') {
-      const r = suggestBlocTeam(d, hydrate(j.pool), byId.get(j.boss)!, j.taste);
+      const r = suggestBlocTeam(d, hydrate(j.pool), byId.get(j.boss)!, j.taste, hydrate(j.current));
       out = { team: r.team.map(wire), estimate: r.estimate };
     } else if (j.kind === 'blocSolo') {
       const fight = blocFight(d, byId.get(j.boss)!, j.taste);
