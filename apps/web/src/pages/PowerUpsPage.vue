@@ -353,11 +353,12 @@ const openedMon = computed(() => {
       <div v-if="isOpen('full')" class="panel-body">
         <div class="tasteby">
           <PixelSelect v-model="fullSort" :options="FULL_SORTS" prefix="Sort:" />
-          <CheckBox v-model="fullReady" title="Hide the ones missing gems, a Mega Stone or a second copy">Ready to start</CheckBox>
+          <CheckBox v-model="fullReady" title="Hide the ones missing gems, a Mega Stone, a second copy or a shiny">Ready to start</CheckBox>
         </div>
         <p class="muted note">
           The Overall grade now, and once evolved, Mega Evolved, at Lv100, rank V and with its best taste. If a base form is good on its
-          own, your best copy stays as it is and the next one becomes the Mega. Fully upgraded Pokémon are left out.
+          own, you keep one next to its Mega: your rank V copy, else your most advanced copy becomes the Mega. Normal Pokémon wait for their
+          shiny. Fully upgraded ones are left out.
         </p>
         <p v-if="!fullList.length" class="muted">Nothing left to upgrade here.</p>
         <div v-for="u in fullList.slice(0, fullShown)" :key="u.x.mon.uid + u.to.id" class="urow" :class="{ wait: !!u.wait }">
@@ -379,7 +380,8 @@ const openedMon = computed(() => {
             <span :style="{ color: g(u.after).color }">{{ g(u.after).text }}</span></span
           >
           <span class="cost"
-            >{{ u.steps.join(' · ') }}<small v-if="u.wait" class="waits">{{ u.wait }}</small></span
+            >{{ u.steps.join(' · ') }}<small v-if="u.wait" class="waits">{{ u.wait }}</small
+            ><small v-if="u.hint" class="muted">{{ u.hint }}</small></span
           >
         </div>
         <button v-if="fullList.length > fullShown" type="button" class="btn more" @click="fullShown += PAGE">

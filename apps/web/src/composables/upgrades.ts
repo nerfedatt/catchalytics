@@ -6,8 +6,10 @@ import {
   gemTierOf,
   matchups,
   scoreIn,
+  shinySource,
   statContextOf,
   SUPREME,
+  TRADE_TIERS,
   xpBetween,
   type GameData,
   type Matchup,
@@ -81,10 +83,12 @@ export interface FullUp {
   gain: number;
   /** What's left to do, in order. */
   steps: string[];
-  /** Why it has to wait: a Mega Stone to find, or your only copy of a good base form. */
+  /** Why it has to wait: a shiny to get first, a Mega Stone to find, or your only copy of a good base form. */
   wait?: string;
+  /** Good to know, but nothing to wait for: the copy you keep next to this Mega, or what a shiny would reach. */
+  hint?: string;
   candies: number;
-  /** You have the gems, the stone and a copy to spare. */
+  /** You have the gems, the stone and a copy to spare, and it's a shiny (or none can be had). */
   payable: boolean;
   /** Nothing left to gain. */
   done: boolean;
@@ -235,6 +239,23 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
   }
 
   const bonus = useShinyBonus(data);
+  /** Where to get a shiny that can become `sp`, in words. Null when there's no known way. */
+  function shinyFrom(x: OwnedMon, sp: Species): string | null {
+    const src = shinySource(data.value!, save.value!, x.sp, sp);
+    if (!src) return null;
+    switch (src.kind) {
+      case 'egg':
+        return `hatch one from your shiny ${byId.value.get(src.parent.id)?.name ?? 'copy'}`;
+      case 'trade':
+        return `${TRADE_TIERS[src.tier]} shiny trade${src.quest ? ', once its quest is done' : ''}`;
+      case 'elite':
+        return 'its Elite ✦, after Elite V (1% per Ball)';
+      case 'megaRaid':
+        return 'the end of its Tuesday Mega raid, after Elite V (1% per Ball)';
+      case 'arceus':
+        return 'Arceus Elite, after tier V (1% per Ball, you pick the type)';
+    }
+  }
   /** Every copy worth a full upgrade, strongest at the end first, `done` ones included (`fullPaths`). Takes ~0.4 s. */
   const fullUps = computed<FullUp[]>(() => {
     const d = data.value,
@@ -250,7 +271,7 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
     for (const x of mine) best.set(x.sp.id, Math.max(best.get(x.sp.id) ?? 0, gradeOf(x.sp, x.wire.ctx)));
     const keeps = (sp: Species) => gradeOf(sp, statContextOf({ uid: '', id: sp.id, level: 100, shiny: true }, b)) >= KEEP_MIN;
     return fullPaths(d, s, mine, (x, sp) => gradeOf(sp, { ...fullCtx(x, sp), taste: undefined }), keeps)
-      .map(({ x, sp, evolve, stone, alone }): FullUp => {
+      .map(({ x, sp, evolve, stone, alone, keep }): FullUp => {
         const raised = fullCtx(x, sp);
         const t = tastePlanUp(
           { ...x, sp, wire: { ...x.wire, ctx: raised } },
@@ -287,10 +308,31 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
         const after = gradeOf(sp, ctx),
           now = gradeOf(x.sp, x.wire.ctx);
         const gain = after - Math.max(now, best.get(sp.id) ?? 0);
-        const wait = [
-          alone ? `Your only ${x.mon.shiny ? 'shiny ' : ''}${payer.name}: get a second one before it Mega Evolves` : '',
-          stone === 'find' ? `Find the ${x.mon.shiny ? 'shiny ' : ''}Mega Stone first` : '',
+        // A normal copy waits for a shiny, unless its ranks are already paid for.
+        const from = x.mon.shiny ? null : shinyFrom(x, sp);
+        const asShiny = from
+          ? gradeOf(sp, { ...statContextOf({ ...x.mon, id: sp.id, level: 100, rank: top, shiny: true }, b), taste: ctx.taste })
+          : 0;
+        const shinyFirst = !!from && rank < top;
+        const other = keep && `${keep.mon.shiny ? 'shiny ' : ''}${keep.sp.name}`;
+        const hint = [
+          from && !shinyFirst ? `A shiny would reach ${Math.round(asShiny)}: ${from}` : '',
+          !keep || shinyFirst
+            ? ''
+            : (keep.mon.rank ?? 0) >= top
+              ? `Your rank ${roman(top)} ${other} stays as it is`
+              : `Your other ${other} (${monLabel(keep.mon)}) ${keep.sp.id === payer.id ? 'stays as it is' : `becomes the ${payer.name} you keep`}: get both to rank ${roman(top)} before this one Mega Evolves`,
         ]
+          .filter(Boolean)
+          .join('. ');
+        const wait = (
+          shinyFirst
+            ? [`Get a shiny first, it would reach ${Math.round(asShiny)}: ${from}`]
+            : [
+                alone ? `Your only ${x.mon.shiny ? 'shiny ' : ''}${payer.name}: get a second one before it Mega Evolves` : '',
+                stone === 'find' ? `Find the ${x.mon.shiny ? 'shiny ' : ''}Mega Stone first` : '',
+              ]
+        )
           .filter(Boolean)
           .join('. ');
         return {
@@ -301,6 +343,7 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
           gain,
           steps,
           ...(wait ? { wait } : {}),
+          ...(hint ? { hint } : {}),
           candies,
           payable: have >= need && !wait,
           done: gain < SWITCH_MIN || !steps.length,

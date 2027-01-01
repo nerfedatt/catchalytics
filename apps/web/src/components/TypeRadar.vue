@@ -167,7 +167,7 @@ const level = (m: SaveMon) => `Lv. ${m.level}${m.rank ? ` · ${roman(m.rank)}` :
                 :key="u.x.mon.uid + u.to.id"
                 type="button"
                 class="mon"
-                :title="[...u.steps, ...(u.wait ? [u.wait] : [])].join('\n')"
+                :title="[...u.steps, ...(u.wait ? [u.wait] : []), ...(u.hint ? [u.hint] : [])].join('\n')"
                 @click="emit('open', u.x.sp, u.x.mon)"
               >
                 <img :src="spriteUrl(u.to.id, !!u.x.mon.shiny)" alt="" loading="lazy" />

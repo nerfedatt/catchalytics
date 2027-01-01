@@ -195,7 +195,7 @@ const candidates = computed<Upgrade[]>(() => {
             ctx: u.ctx,
             what: u.to.id === u.x.sp.id ? '' : `→ ${u.to.name}`,
             cost: u.steps.join(' · '),
-            note: [u.wait, climbs(u.x) ? '' : 'Take it back from the Day Care before you climb'].filter(Boolean).join('. '),
+            note: [u.wait, u.hint, climbs(u.x) ? '' : 'Take it back from the Day Care before you climb'].filter(Boolean).join('. '),
             payable: u.payable,
           }),
         ),

@@ -21,6 +21,43 @@ export function shinyTradeTier(game: GameData, s: Species): number | null {
   return s.legendary || s.mythical || s.unique || t?.quest?.includes(s.id) || t?.noShiny?.includes(s.id) ? null : Math.min(2, s.tier);
 }
 
+/** Where a shiny of a Pokémon comes from: the easiest way first. */
+export type ShinySource =
+  /** An egg, from a shiny of the family you own. */
+  | { kind: 'egg'; parent: SaveMon }
+  /** A shiny trade of this rarity (0–2), for a quest Pokémon once its quest is done. */
+  | { kind: 'trade'; tier: number; quest: boolean }
+  /** Elite ✦ of its legend zone, the end of its Legendary Mega Raid, or Arceus Elite: all after tier V, at 1% per Ball. */
+  | { kind: 'elite' | 'megaRaid' | 'arceus' };
+
+/**
+ * How to get a shiny that can become `sp`, for a copy that is now `from`. Null when no way is known (event Pokémon, a
+ * legend without a zone).
+ */
+export function shinySource(game: GameData, save: RawSave, from: Species, sp: Species): ShinySource | null {
+  const byId = new Map(game.species.map((s) => [s.id, s]));
+  const baseId = (s: Species) => (byId.has(s.id) ? s.id : ((game.forms ?? []).find((f) => f.id === s.id)?.base ?? s.id));
+  const target = baseId(sp);
+  const s = byId.get(target);
+  if (!s || s.unique) return null;
+  if (target === 493) return { kind: 'arceus' };
+  const zones = game.rules.legend?.zones ?? [];
+  if (s.legendary || s.mythical) {
+    if (from.mega) return zones.some((z) => z.mega && z.id === from.id) ? { kind: 'megaRaid' } : null;
+    const zone = zones.find((z) => z.id === from.id) ?? zones.find((z) => z.id === target || z.forms?.includes(from.id));
+    return zone && !zone.noElite ? { kind: 'elite' } : null;
+  }
+  const family = familyIndex(game)(target);
+  const reaches = (id: number): boolean => id === target || (byId.get(id)?.evo ?? []).some((e) => e.to !== id && reaches(e.to));
+  const lays = eggLayer(game, save);
+  const parent = allMons(save).find((x) => x.mon.shiny && family.includes(x.mon.id) && lays(x.mon))?.mon;
+  if (parent && reaches(family[0])) return { kind: 'egg', parent };
+  const t = game.rules.trade;
+  const stages = family.flatMap((id) => byId.get(id) ?? []).filter((x) => !t?.noShiny?.includes(x.id) && reaches(x.id));
+  if (!stages.length) return null;
+  return { kind: 'trade', tier: Math.min(2, ...stages.map((x) => x.tier)), quest: !!t?.quest?.includes(target) };
+}
+
 export interface ShinyRegion {
   region: RegionKey;
   name: string;
