@@ -12,6 +12,8 @@
 // - Elite I–V: Lv100 boss at rank = tier, per-boss Elite knobs; your ranks above the tier count ×ELITE.OVER;
 //   one legendary per team; statuses land ×ELITE.RESIST[tier], burn and poison hurt it maxHp/HURT[tier].
 // - Elite ✦: tier V with the shiny boss (+15% stats since v0.6.40) and its ELITE_CHROMA knobs.
+// - Arceus Elite (the World Boss's second raid): one HP bar per type of the week, in random order. The boss can't drop
+//   below the end of a bar, and takes the next type there once the action is over; its rage move follows its type.
 // - Boss statuses: sleep and freeze last at most LOCK_MAX of its actions (then LOCK_CD rounds of immunity), repeat
 //   landings shorten them (FADE); burn and poison last 4 actions.
 // - Stall: after 8 rounds without damage or 200 rounds, Elite is lost; a Base fight is won if your HP share is higher.
@@ -50,26 +52,28 @@ export function legendMatchup(
   zone: LegendZone,
   foe: number,
   tier: LegendTier,
-  env: { weather?: string | null; night?: boolean } = {},
+  env: { weather?: string | null; night?: boolean; trio?: number[]; hpx?: number[] } = {},
 ): Matchup | null {
   const sp = legendSpecies(d, foe);
   if (!sp) return null;
+  const { trio, hpx } = env;
+  const forms = (trio ?? []).flatMap((id) => legendSpecies(d, id) ?? []);
   const level = tier ? 100 : zone.level;
   const hits = (k: string | undefined): k is string => !!k && (d.moves[k]?.power ?? 0) > 0;
   const moves = new Set(sp.learn.filter(([lv, k]) => lv <= level && hits(k)).map(([, k]) => k));
-  for (const k of [zone.counter, zone.burst]) if (hits(k)) moves.add(k);
+  for (const k of [zone.counter, ...(forms.length ? forms : [sp]).map((f) => burstOf(d, zone, f))]) if (hits(k)) moves.add(k);
   const fixed = fixedWeather(zone);
   const weather = fixed !== undefined ? fixed : (env.weather ?? null);
   const night = !!env.night;
   // The defaults keep their old key (links to the Rankings page); higher tiers and a live weather or night add to it.
-  const key = `legend:${foe}@${level}${tier > 1 ? `/t${tier}` : ''}${fixed === undefined && weather ? `~${weather}` : ''}${night ? '~night' : ''}`;
+  const key = `legend:${foe}@${level}${tier > 1 ? `/t${tier}` : ''}${fixed === undefined && weather ? `~${weather}` : ''}${night ? '~night' : ''}${trio ? `+${trio.join('+')}` : ''}`;
   return {
     key,
     label: sp.name,
     group: 'legend',
-    foes: [sp.types],
+    foes: forms.length ? forms.map((f) => f.types) : [sp.types],
     foeMoves: [...moves],
-    legend: { zone: zone.id, foe, tier, weather, night },
+    legend: { zone: zone.id, foe, tier, weather, night, ...(trio ? { trio } : {}), ...(hpx ? { hpx } : {}) },
   };
 }
 
@@ -84,13 +88,36 @@ export function legendScore(
   sp: Species,
   ctx: StatContext,
 ): { score: number; offense: number; bulk: number; bestMove: string | null } {
-  const zone = d.rules.legend?.zones.find((z) => z.id === fight.zone);
+  const zone = legendZone(d, fight.zone);
   if (!zone) return { score: 0, offense: 0, bulk: 0, bestMove: null };
-  const setup: LegendSetup = { zone, foe: fight.foe, tier: fight.tier, weather: fight.weather, night: fight.night };
+  const setup: LegendSetup = { ...fight, zone };
   const m: LegendMember = { sp, ctx, shiny: false, key: '' };
   const p = counterParts(d, setup, m, [m], true);
   const worth = p.value + p.dot * (legendRules(d).STATUS_TEAM[0] ?? 0);
   return { score: Math.sqrt(Math.max(worth, 0)), offense: p.hit, bulk: p.lasts, bestMove: p.move };
+}
+
+/** A legend zone by its boss, Arceus Elite's included (it isn't in `zones`: three types in turn, its own knobs). */
+export const legendZone = (d: GameData, id: number): LegendZone | undefined => {
+  const L = d.rules.legend;
+  return L?.zones.find((z) => z.id === id) ?? (L?.arceus?.zone.id === id ? L.arceus.zone : undefined);
+};
+const isTrioZone = (d: GameData, zone: LegendZone) => d.rules.legend?.arceus?.zone.id === zone.id;
+
+/** The Arceus form of a type (493 itself for Normal). */
+export const arceusForm = (d: GameData, type: TypeKey): number =>
+  (d.forms ?? []).find((f) => f.base === 493 && f.rule?.plate === type)?.id ?? 493;
+
+/** The game's 12 tips for Arceus Elite: each type's own list, taken in turn (the server can send others). */
+export function arceusTips(d: GameData, trio: number[]): number[] {
+  const lists = trio.map((id) => legendRules(d).eliteTips[id] ?? []);
+  return [...new Set(Array.from({ length: 12 }, (_, i) => lists.map((l) => l[i])).flat())].filter(Boolean).slice(0, 12);
+}
+
+/** The boss's rage move: Arceus's takes its type. */
+function burstOf(d: GameData, zone: LegendZone, sp: Species): string | undefined {
+  const typed = isTrioZone(d, zone) ? `${zone.burst}-${sp.types[0]}` : '';
+  return d.moves[typed] ? typed : zone.burst;
 }
 
 const zoneOrder = (z: LegendZone) => REGIONS.findIndex((r) => r.key === z.region);
@@ -131,9 +158,17 @@ export function megaRaidMatchups(d: GameData): Matchup[] {
   return [...legendary, ...chapter].filter((m) => !seen.has(m.key) && !!seen.add(m.key));
 }
 
-/** The zone fight's knobs: [hp, power] multipliers (`knobs`, `eliteKnobs`). */
-export function legendKnobs(d: GameData, zone: LegendZone, foe: number, tier: LegendTier): { hp: number; power: number } {
+/** The zone fight's knobs: [hp, power] multipliers (`knobs`, `eliteKnobs`). `hpx`: this week's own for Arceus Elite. */
+export function legendKnobs(d: GameData, zone: LegendZone, foe: number, tier: LegendTier, hpx?: number[]): { hp: number; power: number } {
   const R = legendRules(d);
+  // Without a tier it's the weekly catch fight, on the zone's own knobs.
+  if (R.arceus && tier && isTrioZone(d, zone)) {
+    const A = R.arceus,
+      x = hpx ?? A.hpx,
+      shiny = tier === CHROMA_TIER,
+      k = shiny ? 5 : Math.max(tier, 1) - 1;
+    return { hp: x[shiny ? 0 : 1] * A.hpTier[k], power: R.ELITE.BASE.power * (x[shiny ? 2 : 3] ?? 1) * A.powerTier[k] };
+  }
   if (!tier) {
     const f = zone.formKnobs?.[foe] ?? {};
     return { hp: f.hp ?? zone.hp ?? R.LEGEND_ZONE.HP, power: f.power ?? zone.power ?? R.LEGEND_ZONE.POWER };
@@ -179,6 +214,10 @@ export interface LegendSetup {
   weather: string | null;
   /** Night: ghost and dark moves ×NIGHT_DAMAGE. */
   night: boolean;
+  /** Arceus Elite: the week's forms, fought one bar each in random order. */
+  trio?: number[];
+  /** Arceus Elite: the week's multipliers, when the server set them (else `ArceusElite.hpx`). */
+  hpx?: number[];
 }
 
 /** The arena's weather when it's fixed; undefined when it follows the live weather. */
@@ -194,7 +233,7 @@ interface Unit {
   maxHp: number;
   hp: number;
   boss: boolean;
-  /** Index in the team (allies), -1 for the boss. */
+  /** Index in the team (allies), negative for the boss (one per form, as the Arena's caches use it). */
   i: number;
   status: string | null;
   bit: number;
@@ -268,7 +307,7 @@ export function legendBoss(
   const rank = Math.min(tier, 5);
   const level = tier ? 100 : setup.zone.level;
   const aura = tier ? 1 : rankAura(d, team);
-  const k = legendKnobs(d, setup.zone, setup.foe, tier);
+  const k = legendKnobs(d, setup.zone, setup.foe, tier, setup.hpx);
   const shinyBonus = tier === CHROMA_TIER ? (R.ELITE.CHROMA_STAT ?? R.SHINY_STAT_BONUS) : 0;
   const stats = battleStats(sp.stats, { level, rank, shinyBonus }, d.rules.rankStat);
   const hpMult = (1 + R.ENEMY_HP_PER_ALLY * (R.TEAM_SIZE - 1)) * k.hp * aura;
@@ -431,7 +470,7 @@ class Arena {
   }
   /** The counter move (`zo` with the zone's counter, else `Ao`): median-power STAB move that can touch the target. */
   counterMove(b: Unit, t: Unit): Pick {
-    const k = `c|${t.i}`;
+    const k = `c|${b.i}|${t.i}`;
     let v = this.memo.get(k) as Pick | null | undefined;
     if (v === undefined) this.memo.set(k, (v = this.fixedCounter(b, t)));
     if (v) return v;
@@ -510,6 +549,23 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
   const zone = setup.zone;
   let rage = 0,
     calm = 0;
+  // Arceus Elite: the week's forms in a random order, one HP bar each.
+  const forms = (setup.trio ?? []).flatMap((id, i) => {
+    const sp = legendSpecies(d, id);
+    return sp ? [{ sp, i: -1 - i }] : [];
+  });
+  for (let i = forms.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [forms[i], forms[j]] = [forms[j], forms[i]];
+  }
+  let phase = 0;
+  if (forms.length) Object.assign(boss, forms[0]);
+  /** HP it can't drop below before its next form. */
+  const floorHp = () => (phase < forms.length - 1 ? Math.max(1, Math.round(boss.maxHp * (1 - (phase + 1) / forms.length))) : 0);
+  /** Once an action is over, at the end of a bar: the next form. */
+  const morph = () => {
+    if (phase < forms.length - 1 && boss.hp <= floorHp()) Object.assign(boss, forms[++phase]);
+  };
   const alive = () => allies.filter((u) => u.hp > 0);
 
   // Status landing chance multiplier (`et`): Elite resistance on the boss, repeat landings on anyone.
@@ -543,7 +599,7 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     if (u.boss) u.lockCd = BS.LOCK_CD + 1;
   };
   const hurt = (u: Unit, n: number) => {
-    u.hp = Math.max(0, u.hp - n);
+    u.hp = Math.max(u.boss ? Math.min(u.hp, floorHp()) : 0, u.hp - n);
   };
   /** An attack (`Bn`): accuracy (never two misses in a row), crit, roll. Returns the damage, 0 on a miss. */
   const strike = (a: Unit, t: Unit, mv: Pick, mult: number): number => {
@@ -654,15 +710,15 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     }
     if (u.status !== 'burn' && u.status !== 'poison') return 0;
     const div = u.boss ? (eliteT ? (R.ELITE.HURT[eliteT] ?? BS.HURT) : BS.HURT) : r.dotDiv;
-    const n = Math.min(u.hp, Math.max(1, Math.floor(u.maxHp / div)));
-    hurt(u, n);
+    const before = u.hp;
+    hurt(u, Math.max(1, Math.floor(u.maxHp / div)));
     calm = 0;
     const turns = u.boss ? BS.DOT_TURNS : r.dotTurns;
     if (++u.bit >= turns && u.hp > 0) {
       u.status = null;
       u.bit = 0;
     }
-    return n;
+    return before - u.hp;
   };
   /** The boss's answer to a hit (`Er`): rage up, faster the fewer of you stand, then a counter on one, or the burst on everyone. */
   const riposte = () => {
@@ -674,7 +730,8 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
     rage = Math.min(R.LEGEND_ZONE.RAGE, rage + R.TEAM_SIZE / standing);
     if (rage >= R.LEGEND_ZONE.RAGE - 1e-9) {
       rage = 0;
-      const burst = zone.burst && d.moves[zone.burst] ? pickOf(d, zone.burst) : null;
+      const key = burstOf(d, zone, boss.sp);
+      const burst = key && d.moves[key] ? pickOf(d, key) : null;
       const spread = burst ? null : A.best(boss, team);
       for (const t of team) {
         if (!alive().length) break;
@@ -737,6 +794,7 @@ export function simLegend(d: GameData, setup: LegendSetup, team: LegendMember[],
         riposte();
         if (!alive().length) return end(false);
       }
+      morph();
     }
   }
 }
@@ -822,6 +880,15 @@ export interface CounterParts {
 
 /** `arena`: count the setup's weather and night (our grade); the game's Optimize ignores them. */
 export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, team: LegendMember[] = [m], arena = false): CounterParts {
+  // Arceus Elite: the mean of the week's forms, damage dealt and taken.
+  if (setup.trio?.length) {
+    const ps = setup.trio.map((foe) => counterParts(d, { ...setup, foe, trio: undefined }, m, team, arena));
+    const mean = (f: (p: CounterParts) => number) => ps.reduce((s, p) => s + f(p), 0) / ps.length;
+    const hit = mean((p) => p.hit);
+    const lasts = 1 / mean((p) => 1 / p.lasts);
+    const move = ps.reduce((a, p) => (p.hit > a.hit ? p : a)).move;
+    return { value: hit * lasts, dot: mean((p) => p.dot / p.lasts) * lasts, para: mean((p) => p.para / p.lasts) * lasts, hit, move, lasts };
+  }
   const A = new Arena(d, arena ? setup : { ...setup, weather: null, night: false });
   const R = A.R;
   const b0 = legendBoss(d, setup, team);
@@ -831,9 +898,10 @@ export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, t
   // Boss pressure on me (`Ot`): its plain hits shared by the team, the counter, and the burst once per RAGE hits.
   const L = R.LEGEND_ZONE,
     n = R.TEAM_SIZE;
-  const burstImmune = zone.burst && d.moves[zone.burst] && A.rn(d.moves[zone.burst].type, me.sp.types, true) === 0;
+  const rageMove = burstOf(d, zone, boss.sp);
+  const burstImmune = rageMove && d.moves[rageMove] && A.rn(d.moves[rageMove].type, me.sp.types, true) === 0;
   const counter = A.counterMove(boss, me).key;
-  const burst = zone.burst && !burstImmune ? zone.burst : A.best(boss, [me]).key;
+  const burst = rageMove && !burstImmune ? rageMove : A.best(boss, [me]).key;
   const ot =
     expectedHit(A, boss, me) / n + L.COUNTER * expectedHit(A, boss, me, counter) + (n / L.RAGE) * L.BURST * expectedHit(A, boss, me, burst);
   const lasts = me.maxHp / Math.max(1, ot);
@@ -846,7 +914,7 @@ export function counterParts(d: GameData, setup: LegendSetup, m: LegendMember, t
   if (!['poison', 'burn'].some((s) => A.canGet(boss, s))) return { value, dot: 0, para: 0, ...parts };
   const eliteT = Math.min(setup.tier, 5);
   const hurt = eliteT ? (R.ELITE.HURT[eliteT] ?? R.BOSS_STATUS.HURT) : R.BOSS_STATUS.HURT;
-  const k = legendKnobs(d, zone, setup.foe, setup.tier);
+  const k = legendKnobs(d, zone, setup.foe, setup.tier, setup.hpx);
   const tick = (zoneHp(d, b0.stats.hp, b0.level) * (1 + R.ENEMY_HP_PER_ALLY * (n - 1)) * k.hp) / hurt;
   const sm = A.statusMove(me, boss);
   const top = A.best(me, [boss]);
@@ -1102,26 +1170,34 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 export function legendRoles(d: GameData, setup: LegendSetup, team: LegendMember[], est: LegendEstimate): LegendRole[][] {
   const A = new Arena(d, setup);
   const b0 = legendBoss(d, setup, team);
-  const boss = bossUnit(b0);
+  // One boss, or one per form for Arceus Elite.
+  const forms = (setup.trio ?? []).flatMap((id) => legendSpecies(d, id) ?? []);
+  const bosses = (forms.length ? forms : [b0.sp]).map((sp, i) => ({ ...bossUnit({ ...b0, sp }), i: -1 - i }));
   const tier = setup.tier;
   const t5 = Math.min(tier, 5);
   const top = Math.max(0, ...est.dmgShare);
   const worstKo = Math.max(0, ...est.koRate);
-  const burst = setup.zone.burst ? d.moves[setup.zone.burst] : undefined;
   // What the boss hits with: its own types (counters and plain hits) and its rage move.
-  const threats = new Map<TypeKey, string>(boss.sp.types.map((t) => [t, `its ${cap(t)} moves`]));
-  if (burst && burst.power > 0)
-    threats.set(burst.type, threats.has(burst.type) ? `its ${cap(burst.type)} moves and ${burst.name}` : burst.name);
+  const threats = new Map<TypeKey, string>(bosses.flatMap((b) => b.sp.types).map((t) => [t, `its ${cap(t)} moves`]));
+  for (const b of bosses) {
+    const burst = d.moves[burstOf(d, setup.zone, b.sp) ?? ''];
+    if (burst && burst.power > 0)
+      threats.set(burst.type, threats.has(burst.type) ? `its ${cap(burst.type)} moves and ${burst.name}` : burst.name);
+  }
   return team.map((m, i) => {
     const me = allyUnit(d, m, i, tier, b0.level);
     const out: LegendRole[] = [];
     const share = est.dmgShare[i] ?? 0;
     if (share > 0 && share === top) out.push({ label: 'Top damage', tip: `Deals ${pct(share)} of the team's damage`, tone: 'good' });
-    const mv = A.best(me, [boss]);
-    const e = mv.key === 'struggle' ? 1 : A.rn(mv.type, boss.sp.types);
-    const mvName = d.moves[mv.key]?.name ?? mv.key;
-    if (e >= 2) out.push({ label: `Super effective`, tip: `${mvName} (${cap(mv.type)}) hits it ×${e}`, tone: 'good' });
-    else if (e < 1) out.push({ label: 'Resisted', tip: `Its best move, ${mvName} (${cap(mv.type)}), only hits ×${e}`, tone: 'warn' });
+    for (const boss of bosses) {
+      const mv = A.best(me, [boss]);
+      const e = mv.key === 'struggle' ? 1 : A.rn(mv.type, boss.sp.types);
+      const mvName = d.moves[mv.key]?.name ?? mv.key;
+      const vs = forms.length ? ` vs ${cap(boss.sp.types[0])}` : '';
+      if (e >= 2) out.push({ label: `Super effective${vs}`, tip: `${mvName} (${cap(mv.type)}) hits it ×${e}`, tone: 'good' });
+      else if (e < 1)
+        out.push({ label: `Resisted${vs}`, tip: `Its best move, ${mvName} (${cap(mv.type)}), only hits ×${e}`, tone: 'warn' });
+    }
     for (const [type, what] of threats) {
       const raw = A.rn(type, me.sp.types, true);
       if (raw === 0) out.push({ label: `Immune: ${cap(type)}`, tip: `${cap(what)} can't touch it`, tone: 'good' });

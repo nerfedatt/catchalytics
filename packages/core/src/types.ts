@@ -218,6 +218,8 @@ export interface GameData {
     rankStat: number;
     rankMax: number;
     shinyDexMax: number;
+    /** Your Arceus' stat bonus: `form` per type form at rank V, or `all` with all 18. */
+    arceusStat?: { form: number; all: number };
     shinyDexSteps: number;
     /** Trades (ONLINE_TRADE / WORLD_TRADE): quest Pokémon (trade-locked, out of the shiny dex), never-traded shinies, wish slots. */
     trade?: { quest: number[]; noShiny: number[]; wishMax: number };
@@ -494,6 +496,8 @@ export interface WorldBossRules {
   /** Damage per power point per second, ± spread. */
   dps: number;
   spread: number;
+  /** Second shield: damage multiplier for a Pokémon with a type super effective on the current bar's type. */
+  typeBonus?: number;
   /** League that opens it. */
   unlock: RegionKey;
   /** Catch chance per Ball. */
@@ -621,11 +625,25 @@ export interface LegendZone {
   /** Per-tier overrides of the Elite knobs. */
   elite?: Record<string, { hp?: number; power?: number }>;
   /**
-   * A Legendary Mega Raid boss (`MEGA_ZONES`): Tuesdays (Paris) after the Kalos League, one boss a week picked by the
-   * game's server, open if you own `base`. Steps: its capture (an Elite I fight, then 1% per Ball), Elite I–V, then ✦.
+   * A Legendary Mega Raid boss (`MEGA_ZONES`): Tuesdays (Paris) after the Kalos League. You pick among the week's
+   * bosses, each with its own progress; a boss opens if you own `base`. Steps: its capture (an Elite I fight, then 1% per Ball), Elite I–V, then ✦.
    */
   mega?: boolean;
   base?: number;
+}
+
+/** From FROM failed Balls on, each one adds STEP to the catch chance. */
+export interface PityRule {
+  FROM: number;
+  STEP: number;
+}
+
+/** Arceus Elite's zone and knobs. Tier index: I–V = 0–4, ✦ = 5. `hpx`: [✦ HP, HP, ✦ power, power] multipliers, which the server can change. */
+export interface ArceusElite {
+  zone: LegendZone;
+  hpTier: number[];
+  powerTier: number[];
+  hpx: number[];
 }
 
 /** Legend zone and Elite rules (CONFIG.LEGEND_ZONE, ELITE, BOSS_STATUS and the LegendZones tables). */
@@ -655,8 +673,12 @@ export interface LegendRules {
     /** The shiny boss's stat bonus (v0.6.40); absent: SHINY_STAT_BONUS. */
     CHROMA_STAT?: number;
   };
-  /** Legendary Mega Raid tier rewards (`MEGA_RAID.REWARDS`): gem (Supreme), frame… */
-  MEGA_RAID?: { REWARDS: Record<string, string> };
+  /** Legendary Mega Raid tier rewards (`MEGA_RAID.REWARDS`): gem (Supreme), frame…, and its catch pity. */
+  MEGA_RAID?: { REWARDS: Record<string, string>; PITY?: PityRule };
+  /** Legend zones' normal catch: better odds after many Balls. */
+  LEGEND_PITY?: PityRule;
+  /** Arceus Elite: the boss takes three types in turn, in a random order. */
+  arceus?: ArceusElite;
   BOSS_STATUS: { HURT: number; DOT_TURNS: number; LOCK_MAX: number; LOCK_CD: number; PARA_BLOCK: number; FADE: Record<string, number[]> };
   TEAM_SIZE: number;
   ENEMY_HP_PER_ALLY: number;
@@ -770,6 +792,8 @@ export interface TowerRules {
   BOSS_TOP: number;
   /** CURVE: [floor, rank points] shared over the foes; BOSS: extra points; OVER_PT: strength per point past every rank. */
   RANKS: { CURVE: [number, number][]; BOSS: number; OVER_PT: number };
+  /** Shiny foes: one more from each of FLOORS on, each with STAT % more stats. */
+  SHINY?: { FLOORS: number[]; STAT: number };
   /** Last National Dex number foes come from (the open regions). */
   MAX_DEX: number;
 }

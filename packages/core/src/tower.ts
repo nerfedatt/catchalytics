@@ -55,6 +55,13 @@ export function towerRanks(d: GameData, floor: number): { ranks: number[]; statM
   };
 }
 
+/** Each foe's own strength on top of the floor's: the first ones are shiny from floor 201 on (one more each step). */
+export function towerShinyMults(d: GameData, floor: number): number[] {
+  const { SHINY, SIZE } = towerRules(d);
+  const n = (SHINY?.FLOORS ?? []).filter((f) => floor >= f).length;
+  return Array.from({ length: SIZE }, (_, i) => (SHINY && i < n ? 1 + SHINY.STAT / 100 : 1));
+}
+
 const bst = (s: Species) => STAT_KEYS.reduce((a, k) => a + s.stats[k], 0);
 
 /** Species a floor's foes come from: either type, fully evolved, no legendary, mythical or baby. Bosses: the 8 strongest. */
@@ -154,10 +161,11 @@ export function simTowerRuns(d: GameData, box: Fighter[], stages: readonly Tower
       const pool = poolOf(stageTypes(stages, floor) ?? pairs.slice(2 * at, 2 * at + 2), boss);
       const { ranks, statMult } = towerRanks(d, floor);
       const level = towerLevel(d, floor);
+      const shiny = towerShinyMults(d, floor);
       const line = lineUp(d, members, floor);
       const foes = drawWithout(pool, rules.SIZE, foeRand);
       for (let i = 0; i < foes.length; i++) {
-        const foe = foeOf(foes[i], level, ranks[i], statMult);
+        const foe = foeOf(foes[i], level, ranks[i], statMult * shiny[i]);
         let known = tns.get(foe);
         if (!known) tns.set(foe, (known = new Map()));
         const tn = (f: Fighter) => {
@@ -253,9 +261,10 @@ export function towerModel(d: GameData, stages: readonly TowerStage[]) {
       const level = towerLevel(d, floor);
       let on = line.filter((c) => c.life > 0).slice(0, slots);
       let done = 0;
-      for (const rank of ranks)
+      const shiny = towerShinyMults(d, floor);
+      for (const [i, rank] of ranks.entries())
         for (const { sp, w } of pool) {
-          const foe = foeOf(sp, level, rank, statMult);
+          const foe = foeOf(sp, level, rank, statMult * shiny[i]);
           let left = w;
           while (left > 0) {
             let best: (typeof on)[number] | null = null,

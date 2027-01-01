@@ -32,7 +32,7 @@ export interface Matchup {
   /** Raid: the boss's region. */
   region?: RegionKey;
   /** Legend and Legendary Mega raid bosses: the real fight, scored by `legendScore`. */
-  legend?: { zone: number; foe: number; tier: LegendTier; weather: string | null; night: boolean };
+  legend?: { zone: number; foe: number; tier: LegendTier; weather: string | null; night: boolean; trio?: number[]; hpx?: number[] };
   /** Pokéblock boss: the timed fight, scored by `blocScore` (the day's taste, or the five tastes' mean). */
   bloc?: { boss: number; taste?: string };
   /** Duel matchups: the fight's weather (both sides' moves). */

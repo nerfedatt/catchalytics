@@ -41,14 +41,25 @@ const parisDate = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'E
 const parisDay = (t: number) => new Date(parisDate(t) + 'T12:00:00Z').getUTCDay();
 export const MEGA_RAID_DAY = 2;
 
+/** The bosses offered together on a Mega raid Tuesday, by the species you need (the game's posters). */
+export const MEGA_RAID_GROUPS = [[150], [380, 381], [382, 383, 384], [719]];
+
+/** The Mega raid week (the game's `weekKey`): its Tuesday in Paris, as YYYY-MM-DD. */
+export const megaRaidWeek = (now = Date.now()): string =>
+  new Date(Date.parse(parisDate(now) + 'T12:00:00Z') - ((parisDay(now) - MEGA_RAID_DAY + 7) % 7) * 86_400_000).toISOString().slice(0, 10);
+
+/** The Mega raid boss you chose in the game this week, if any. */
+export const megaRaidPick = (save: RawSave | null, now = Date.now()): number | undefined =>
+  save?.megaRaid?.pick?.w === megaRaidWeek(now) ? save.megaRaid.pick.id : undefined;
+
 /**
- * This week's legendary Mega raid, from your own progress: the boss you captured, beat or caught shiny since Tuesday
- * (Paris). The save doesn't name the boss of the week, so it's undefined until your first step, and on Mondays.
+ * This week's legendary Mega raid, from your own progress: the last boss you captured, beat or caught shiny since Tuesday
+ * (Paris). Several are open each week and the save doesn't list them, so it's undefined until your first step, and on
+ * Mondays.
  */
 export function megaRaidRun(game: GameData, save: RawSave, now = Date.now()) {
-  const since = (parisDay(now) - MEGA_RAID_DAY + 7) % 7;
-  if (since === 6) return undefined;
-  const tuesday = new Date(Date.parse(parisDate(now) + 'T12:00:00Z') - since * 86_400_000).toISOString().slice(0, 10);
+  if ((parisDay(now) - MEGA_RAID_DAY + 7) % 7 === 6) return undefined;
+  const tuesday = megaRaidWeek(now);
   const runs = (game.rules.legend?.zones ?? []).flatMap((zone) => {
     const e = zone.mega ? save.elite?.[String(zone.id)] : undefined;
     if (!e) return [];
@@ -68,12 +79,22 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
   const nameOf = (id: number) => [...game.species, ...(game.forms ?? [])].find((s) => s.id === id);
   const out: WeeklyItem[] = [];
 
-  // World Boss (Arceus): attacks, then the catch window. With every Arceus form caught, the shield, the second shield and
-  // the Elite still count (v0.6.40), but the save can't say whether you did them.
+  // World Boss (Arceus): attacks, then the catch, the second shield and the Elite while the raid runs (v0.6.40).
   const wb = worldBossState(game, save, undefined, now);
   if (wb) {
     const arceus = [493, ...(game.forms ?? []).filter((f) => f.base === 493).map((f) => f.id)];
     const all = arceus.every(caught);
+    const s2 = wb.second;
+    const e = save.elite?.['493'];
+    const tier = e?.ed === wb.n ? (e?.r?.t ?? 0) : 0;
+    /** What's left once you've caught it (or own every form). */
+    const more =
+      s2?.phase === 'shield' && s2.attacksLeft
+        ? `Second shield: ${s2.attacksLeft} attack${s2.attacksLeft > 1 ? 's' : ''} left today`
+        : s2?.phase === 'fallen' && tier < 5
+          ? `Arceus Elite ${['–', 'I', 'II', 'III', 'IV'][tier]}/V`
+          : '';
+    const ready = wb.phase === 'caught' || (all && wb.phase === 'capture');
     const prog = {
       locked: 'Locked',
       soon: 'Not open yet',
@@ -87,8 +108,8 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
       label: 'World Boss',
       icon: '🌐',
       path: '/legends?tab=arceus',
-      done: wb.phase === 'caught' || (wb.phase === 'shield' && !wb.attacksLeft),
-      progress: all && wb.phase === 'capture' ? 'Second shield and Elite' : prog,
+      done: ready ? !more : wb.phase === 'shield' && !wb.attacksLeft,
+      progress: (ready && more) || prog,
       ...(wb.phase === 'locked' ? { locked: true } : {}),
     });
   }
@@ -145,11 +166,12 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
     progress: best ? `Floor ${best}${S.tower?.top ? ` / best ${S.tower.top}` : ''}` : 'Not climbed yet',
   });
 
-  // Legendary Mega raid: Tuesdays (Paris) after the Kalos League; its boss comes from the game's server.
+  // Legendary Mega raid: Tuesdays (Paris) after the Kalos League; you choose the boss among the week's.
   // Done once its shiny is caught, the last step after its capture and Elite I–V.
   const open = leagueDone(game, save, 'kalos');
   const days = (MEGA_RAID_DAY - parisDay(now) + 7) % 7;
   const raid = open ? megaRaidRun(game, save, now) : undefined;
+  const pick = open ? megaRaidPick(save, now) : undefined;
   const raidDone = !!raid && raid.captured && raid.tier >= 5 && !!raid.shiny?.caught;
   const step = !raid
     ? ''
@@ -166,14 +188,14 @@ export function weeklyChecklist(game: GameData, save: RawSave, now = Date.now())
     key: 'megaraid',
     label: 'Legendary Mega Raid',
     icon: '💠',
-    path: raid ? `/legends?zone=${raid.zone.id}` : '/legends',
+    path: raid || pick ? `/legends?tab=mega&zone=${raid?.zone.id ?? pick}` : '/legends?tab=mega',
     done: raidDone,
     progress: !open
       ? 'Win the Kalos League'
       : raid && (raidDone || days === 0)
         ? `${nameOf(raid.zone.id)?.name ?? raid.zone.name} · ${step}`
         : days === 0
-          ? 'Open today'
+          ? `Open today${pick ? `: you chose ${nameOf(pick)?.name ?? 'its boss'}` : ''}`
           : `Tuesday, in ${days} day${days > 1 ? 's' : ''}`,
     ...(open ? {} : { locked: true }),
   });
