@@ -6,6 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- **Candy Factory and Pokéblock teams:** the suggestion can no longer score below your current team when your options allow all its members. The search now also starts from your team, and keeps it when nothing beats it.
+- **Candy Factory team:** finds pairs a single swap couldn't reach, such as Black Kyurem + Reshiram in place of White Kyurem + Dialga.
+- **Candy Factory and Pokéblock estimates:** the suggestion, your current team and your edits are now scored over the same number of simulated runs, and more of them for most.
+- **Your current team** says when it uses Pokémon that the options leave out of suggestions.
+
 ## [0.6.48] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`
