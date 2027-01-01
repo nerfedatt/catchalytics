@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Fixed
+
+- **Underground gem values** were about 45% too low since game v0.6.40. Guard floors now have their own loot odds, and we were using the normal floors' odds, which are mostly money. Run estimates, the recommended start floor and Optimize use the right ones again: a run from 150 to about floor 359 is worth around 10,900 instead of 6,000 (9,100 before v0.6.40).
+
 ## [0.6.41] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`
