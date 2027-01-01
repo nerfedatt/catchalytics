@@ -2,8 +2,8 @@
 // Time of day, season and moon are calendar rules; weather and Mega raids come from sky.ts (the game's own hourly
 // hash, no further ahead than its 24-hour forecast). Daily spots, the Friend Safari and every save-seeded roll are
 // never computed.
-import { familyIndex } from './forms.ts';
-import { allSpecies } from './forms.ts';
+import { eggLayer } from './daycare.ts';
+import { allSpecies, familyIndex } from './forms.ts';
 import { allMons, type RawSave } from './save.ts';
 import { wildShinyRate, wildStages } from './shinyfarm.ts';
 import { towerWeek } from './weekly.ts';
@@ -510,18 +510,18 @@ export function huntTargets(
     }
 
   // Shiny: a Day Care egg is a random boarder's base form (Ditto doesn't lay, legends don't, Manaphy and Phione lay
-  // Phione). 1/512 an egg, 1/16 when the boarder that lays it is shiny; Belue doubles either.
+  // Phione). Only with a shiny of the family to lay it (1/16 an egg, Belue doubles it): 1/512 from a normal one isn't a plan.
   if (shiny) {
     const fam = familyIndex(game);
-    const kept = new Set(mons.map((m) => m.id));
-    const shinyKept = new Set(mons.filter((m) => m.shiny).map((m) => m.id));
+    const lays = eggLayer(game, save);
+    const layers = mons.filter((m) => m.shiny && lays(m));
     for (const s of game.species) {
       const phione = s.id === PHIONE;
       if (s.id === DITTO || ((s.legendary || s.mythical) && !phione)) continue;
       const family = phione ? [MANAPHY, PHIONE] : fam(s.id);
       if (!phione && family[0] !== s.id) continue;
-      const any = family.some((id) => kept.has(id));
-      const parent = family.find((id) => shinyKept.has(id));
+      const parent = layers.find((m) => family.includes(byId.get(m.id)?.base ?? m.id));
+      if (!parent) continue;
       add(s.id, {
         kind: 'egg',
         region: s.region,
@@ -529,13 +529,9 @@ export function huntTargets(
         needs: [],
         not: [],
         notes: [
-          any ? 'Board one of its family with Ditto' : 'Get one of its family first',
-          parent != null
-            ? `Your shiny ${byId.get(parent)?.name ?? parent} lays it at 1/16 an egg (1/8 with Belue)`
-            : '1/512 an egg (1/256 with Belue); 1/16 when the parent is shiny',
+          `Board your shiny ${byId.get(parent.id)?.name ?? parent.id} with Ditto: 1 of its eggs in 16 is shiny (1 in 8 with a Belue)`,
         ],
         live: true,
-        ...(any ? {} : { locked: true }),
       });
     }
   }
