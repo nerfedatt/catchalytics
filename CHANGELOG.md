@@ -13,6 +13,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 - **Mega raid:** the week's choice of bosses, and the one you picked. Catch odds for Mega raids and legendaries show the +0.1% per Ball from the 250th.
 - **Battle Tower:** shiny foes from floor 201, in the climb table and the simulated runs.
 - **Extension:** reads Arceus' second shield from the raid page.
+- **Full upgrade.** Ranks your Pokémon by what they end up as: evolved, Mega Evolved, Lv100, rank V and with the best taste, with everything still needed. A base form good on its own keeps your best copy, and the next one becomes the Mega. Find it on Power-Ups (new section), Battle Tower (Show menu) and the Dashboard's Strength by type (Raise next menu).
+- **Ranking pages:** an "Include fully upgraded" checkbox. Untick it to hide Pokémon you have at rank V, Lv100 with their best taste, fully fed.
+
+### Changed
+
+- **Battle Tower:** a Show menu instead of a row of buttons for the power-ups, and "Show more" past the first 40.
+
+### Fixed
+
+- **Power-Ups on phones:** the cost of each upgrade gets its own line instead of running off the screen.
 
 ## [0.6.45] - 2027-01-01
 

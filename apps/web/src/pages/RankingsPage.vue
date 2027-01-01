@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { familyIndex, isLegend, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
+import { familyIndex, isLegend, listedIdOf, REGIONS, type MatchupGroup, type RegionKey, type Species } from '@pokecatch/core';
 import CheckBox from '../components/CheckBox.vue';
 import PixelSelect from '../components/PixelSelect.vue';
 import PokemonDetail from '../components/PokemonDetail.vue';
@@ -11,6 +11,8 @@ import { qBool, qEnum, qList, qNum, qNumList, qStr, useQueryState } from '../com
 import { META_KEY, useRankings, useUndergroundOptions, type RankRow } from '../composables/rankings.ts';
 import { live, liveBloc } from '../composables/extension.ts';
 import { gameDay, useSave } from '../composables/save.ts';
+import { useCandidates } from '../composables/sim.ts';
+import { useUpgrades } from '../composables/upgrades.ts';
 import { badgeBg, gradeColor, roman, TIER_GLOW, TIER_ICONS, tiersOf, type PixelOption } from '../ui.ts';
 
 /** Which matchups this view ranks: Overall alone, or one event's (Underground bays, Pokéblock bosses, Candy types, raid bosses). */
@@ -105,6 +107,16 @@ const show = ref<'all' | 'owned' | 'missing'>('all');
 /** A team holds one Mega, and one legendary in Elite: unticking these leaves the rest of the team's candidates. */
 const withMega = ref(true);
 const withLegend = ref(true);
+/** Unticked: only Pokémon you can still raise (or don't have). */
+const withMaxed = ref(true);
+const { all: copies } = useCandidates(data, 1);
+const { maxed } = useUpgrades(data, copies);
+/** Species with a copy that has nothing left to gain: a shiny one counts for the normal list too. */
+const maxedIds = computed(() => {
+  if (withMaxed.value || !data.value) return null;
+  const listed = listedIdOf(data.value);
+  return new Set(copies.value.filter((x) => maxed.value.has(x.mon.uid) && (x.mon.shiny || !shiny.value)).map((x) => listed(x.mon.id)));
+});
 type SortKey = 'species' | 'mine' | 'potential' | 'dex' | 'name' | 'rarity' | 'bst' | 'level';
 const sortBy = ref<SortKey>('species');
 const sortDesc = ref(true);
@@ -146,6 +158,7 @@ useQueryState({
   show: qEnum(show, 'all', ['all', 'owned', 'missing'] as const),
   mega: qBool(withMega, true),
   legend: qBool(withLegend, true),
+  maxed: qBool(withMaxed, true),
   sort: qEnum(sortBy, 'species', ['species', 'mine', 'potential', 'dex', 'name', 'rarity', 'bst', 'level'] as const),
   asc: { ...qBool(sortDesc, true), enc: (v: boolean) => (v ? '0' : '1'), dec: (x: string) => x !== '1' },
   // Floor and regions default to your last choice (kept in localStorage), so they're only in the URL once changed.
@@ -200,6 +213,7 @@ const list = computed(() => {
     if (rarities.value.length && !rarities.value.includes(s.tier)) return false;
     if (!withMega.value && s.mega) return false;
     if (!withLegend.value && isLegend(s)) return false;
+    if (maxedIds.value?.has(s.id)) return false;
     if (show.value === 'owned' && !r.mine) return false;
     if (show.value === 'missing' && r.mine) return false;
     return true;
@@ -372,6 +386,13 @@ onUnmounted(() => document.removeEventListener('mousedown', onDoc));
         <CheckBox v-model="withMega" class="opt" title="Megas and Primals: a team holds one">Include Mega</CheckBox>
         <CheckBox v-model="withLegend" class="opt" title="Legendaries and mythicals, their Megas too: an Elite team holds one"
           >Include Legendary</CheckBox
+        >
+        <CheckBox
+          v-model="withMaxed"
+          class="opt"
+          :disabled="!save"
+          title="Untick to hide Pokémon you have at rank V, Lv100 with their best taste, fully fed"
+          >Include fully upgraded</CheckBox
         >
       </div>
       <div v-if="matchup?.group === 'underground'" class="note muted guards">

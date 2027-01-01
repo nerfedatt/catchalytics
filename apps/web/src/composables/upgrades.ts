@@ -2,9 +2,11 @@ import { computed, type ComputedRef, type Ref } from 'vue';
 import {
   bestTaste,
   candiesFor,
+  fullPaths,
   gemTierOf,
   matchups,
   scoreIn,
+  statContextOf,
   SUPREME,
   xpBetween,
   type GameData,
@@ -17,7 +19,7 @@ import {
   type TastePlan,
 } from '@pokecatch/core';
 import { FLAVORS, roman } from '../ui.ts';
-import { scaleFor } from './rankings.ts';
+import { scaleFor, useShinyBonus } from './rankings.ts';
 import { useSave } from './save.ts';
 import type { OwnedMon } from './sim.ts';
 
@@ -67,6 +69,29 @@ export interface Evolution {
   ready: boolean;
   isNew: boolean;
 }
+
+/** A copy taken all the way: evolved or Mega-evolved, Lv100, rank V and the best taste. */
+export interface FullUp {
+  x: OwnedMon;
+  /** What it ends up as. */
+  to: Species;
+  /** Its grade now and at the end, and what that adds to the best copy of `to` you have. */
+  now: number;
+  after: number;
+  gain: number;
+  /** What's left to do, in order. */
+  steps: string[];
+  /** Why it has to wait: a Mega Stone to find, or your only copy of a good base form. */
+  wait?: string;
+  candies: number;
+  /** You have the gems, the stone and a copy to spare. */
+  payable: boolean;
+  /** Nothing left to gain. */
+  done: boolean;
+  ctx: StatContext;
+}
+/** A base form is worth a copy of its own, next to its Mega, from this grade on (shiny, Lv100, no rank; 105: a B), as on What to hatch. */
+const KEEP_MIN = 105;
 
 export const monLabel = (m: SaveMon) => `Lv${m.level}${m.rank ? ` · R${roman(m.rank)}` : ''}`;
 
@@ -209,7 +234,95 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
     return out;
   }
 
+  const bonus = useShinyBonus(data);
+  /** Every copy worth a full upgrade, strongest at the end first, `done` ones included (`fullPaths`). Takes ~0.4 s. */
+  const fullUps = computed<FullUp[]>(() => {
+    const d = data.value,
+      s = save.value,
+      mu = overall.value,
+      b = bonus.value;
+    if (!d || !s || !mu || !b) return [];
+    const bagItems = s.items ?? {};
+    const top = d.rules.rankMax;
+    const mine = all.value.filter((x) => x.where !== 'trade');
+    const fullCtx = (x: OwnedMon, sp: Species) => statContextOf({ ...x.mon, id: sp.id, level: 100, rank: top }, b);
+    const best = new Map<number, number>();
+    for (const x of mine) best.set(x.sp.id, Math.max(best.get(x.sp.id) ?? 0, gradeOf(x.sp, x.wire.ctx)));
+    const keeps = (sp: Species) => gradeOf(sp, statContextOf({ uid: '', id: sp.id, level: 100, shiny: true }, b)) >= KEEP_MIN;
+    return fullPaths(d, s, mine, (x, sp) => gradeOf(sp, { ...fullCtx(x, sp), taste: undefined }), keeps)
+      .map(({ x, sp, evolve, stone, alone }): FullUp => {
+        const raised = fullCtx(x, sp);
+        const t = tastePlanUp(
+          { ...x, sp, wire: { ...x.wire, ctx: raised } },
+          bestTaste(d, sp, mu, raised, scaleFor(d, mu), x.mon.taste?.h),
+        );
+        const ctx = t?.ctx ?? raised;
+        const rank = x.mon.rank ?? 0;
+        // Ranked before it Mega Evolves, so with its base form's gems.
+        const payer = stone ? (evolve.at(-1) ?? x.sp) : sp;
+        const ranks = Array.from({ length: top - rank }, (_, i) => rank + 1 + i);
+        const need = ranks.reduce((a, n) => a + n, 0);
+        const tier = gemTierOf(payer);
+        const have = payer.types.reduce((a, k) => a + gemCount(k, tier), 0);
+        const candies = Math.round(
+          (x.mon.level < 100 ? bigCandies(x.mon.level, rank) : 0) + ranks.reduce((a, n) => a + bigCandies(5, n), 0),
+        );
+        const items = evolve.flatMap((to, i) => {
+          const item = (evolve[i - 1] ?? x.sp).evo?.find((e) => e.to === to.id)?.item;
+          return item ? [`${itemName(item)}${(bagItems[item] ?? 0) > 0 ? '' : ', none in bag'}`] : [];
+        });
+        const steps = [
+          ...(evolve.length ? [`Evolve to ${evolve.at(-1)!.name}${items.length ? ` (${items.join('; ')})` : ''}`] : []),
+          ...(x.mon.level < 100 || need ? [`≈${Math.max(1, candies).toLocaleString('en-US')} Big Candies`] : []),
+          ...(need ? [`${need} ${tierName(tier).toLowerCase()} ${payer.types.join('/')} gem${need > 1 ? 's' : ''} (have ${have})`] : []),
+          ...(t
+            ? [
+                t.step === 'feed'
+                  ? `${t.blocks} ${FLAVORS[t.to.like].name} block${t.blocks > 1 ? 's' : ''}`
+                  : `Taste: likes ${FLAVORS[t.to.like].name}, hates ${FLAVORS[t.to.hate].name}`,
+              ]
+            : []),
+          ...(stone ? [`Mega Evolve (${stone === 'ready' ? 'stone ready' : `no ${x.mon.shiny ? 'shiny ' : ''}stone yet`})`] : []),
+        ];
+        const after = gradeOf(sp, ctx),
+          now = gradeOf(x.sp, x.wire.ctx);
+        const gain = after - Math.max(now, best.get(sp.id) ?? 0);
+        const wait = [
+          alone ? `Your only ${x.mon.shiny ? 'shiny ' : ''}${payer.name}: get a second one before it Mega Evolves` : '',
+          stone === 'find' ? `Find the ${x.mon.shiny ? 'shiny ' : ''}Mega Stone first` : '',
+        ]
+          .filter(Boolean)
+          .join('. ');
+        return {
+          x,
+          to: sp,
+          now,
+          after,
+          gain,
+          steps,
+          ...(wait ? { wait } : {}),
+          candies,
+          payable: have >= need && !wait,
+          done: gain < SWITCH_MIN || !steps.length,
+          ctx,
+        };
+      })
+      .sort((a, b) => b.after - a.after);
+  });
+
+  /** Copies with nothing left to gain as they are: top rank, Lv100 and the best taste, fully fed. */
+  const maxed = computed(
+    () =>
+      new Set(
+        all.value
+          .filter((x) => (x.mon.rank ?? 0) >= (data.value?.rules.rankMax ?? Infinity) && x.mon.level >= 100 && !tasteUpOf(x))
+          .map((x) => x.mon.uid),
+      ),
+  );
+
   return {
+    fullUps,
+    maxed,
     gems,
     gemCount,
     gemRarity,
