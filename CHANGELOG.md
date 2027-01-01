@@ -6,6 +6,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.50] - 2027-01-01
+
+**Game:** v0.6.41, build `app.b24eef4629`
+
+### Added
+
+- **Underground, borrowed Pokémon:** suggestions and your own picks can use the Pokémon friends lend: one per team, three a day from each friend. The extension reads them from the game's list (the friends' tab of a team picker); without it, only those already in one of your event teams are known. "Include borrowed" turns them off.
+- **Underground, past runs:** each bay lists its theme's past expeditions from the game's log, with "Use again".
+- **Underground, the game's team:** each bay shows the team the game itself would suggest, and "Run estimate" compares it with yours.
+
+### Changed
+
+- **Underground, picking by hand:** you can pick a Pokémon from another bay. The two swap places when the team rules allow it.
+- **Underground, a bay's own Optimize:** looks for the best team for that bay alone, even with Pokémon from the other bays, which then get the next best. It never ends below the team already there.
+
+### Fixed
+
+- **Candy Factory and Pokéblock:** an earlier day's type or boss is no longer shown as today's. The pages follow the game's new day at midnight (Paris) while open, and say so when today's isn't known yet.
+- **Extension:** no longer mistakes the "come back tomorrow" line for the Pokéblock boss's name, or a Candy Factory run carried past midnight for today's type.
+
 ## [0.6.49] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`

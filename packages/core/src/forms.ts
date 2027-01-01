@@ -48,8 +48,10 @@ export function teamApart(d: GameData, a: Species, b: Species): boolean {
   return pairs.some(([x, ys]) => (a.id === x && ys.includes(b.id)) || (b.id === x && ys.includes(a.id)));
 }
 
-/** A Pokémon as the team rules see it: its species and whether it's shiny (its own flag, or its save entry's). */
-export type TeamMon = { sp: Species } & ({ shiny: boolean } | { mon: { shiny?: boolean } });
+/** A Pokémon as the team rules see it: its species, whether it's shiny and whether it's borrowed (its own flags, or its save entry's). */
+export type TeamMon = { sp: Species } & ({ shiny: boolean; lent?: boolean } | { mon: { shiny?: boolean; lent?: unknown } });
+
+const isLent = (m: TeamMon): boolean => !!('mon' in m ? m.mon.lent : m.lent);
 
 /** What an event team holds once, as the game keys it: `teamClassOf`, else the species, its shiny and normal apart. */
 function teamSlotOf(d: GameData, m: TeamMon): string {
@@ -60,11 +62,12 @@ function teamSlotOf(d: GameData, m: TeamMon): string {
 /**
  * True when `m` can join `others` (the team without the slot it fills), by the game's team rules: one per species and
  * shininess (a shiny and a normal one can team up), one Mega, one per single-form family (one Arceus of any type; one
- * of Kyurem, White and Black Kyurem), no TEAM_APART pair.
+ * of Kyurem, White and Black Kyurem), no TEAM_APART pair, one borrowed from a friend.
  */
 export function teamFits(d: GameData, others: readonly TeamMon[], m: TeamMon): boolean {
   const k = teamSlotOf(d, m);
-  return others.every((t) => teamSlotOf(d, t) !== k && !teamApart(d, t.sp, m.sp));
+  const lent = isLent(m);
+  return others.every((t) => teamSlotOf(d, t) !== k && !teamApart(d, t.sp, m.sp) && !(lent && isLent(t)));
 }
 
 /** The first `size` of `ranked` (best first) that keep the team rules (`teamFits`); the rest, in order. */

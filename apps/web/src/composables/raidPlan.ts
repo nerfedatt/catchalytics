@@ -16,8 +16,8 @@ import {
 } from '@pokecatch/core';
 import { live } from './extension.ts';
 import { GENERIC_SHINY_BONUS, scaleFor, speciesGrades, useUndergroundOptions } from './rankings.ts';
-import { gameDay } from './save.ts';
 import type { OwnedMon } from './sim.ts';
+import { useToday } from './today.ts';
 
 /** A possible raid boss, valued for you. */
 export interface BossValue {
@@ -91,7 +91,7 @@ export function parseLane(text: string, d: GameData): Lane {
 
 export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null>, free: Ref<OwnedMon[]>) {
   const opts = useUndergroundOptions();
-  const today = gameDay();
+  const today = useToday();
   const raidMus = computed(() => (data.value ? matchups(data.value, opts.value).filter((m) => m.group === 'raid') : []));
   const muOf = (id: number): Matchup | undefined => raidMus.value.find((m) => m.key === `raid:${id}`);
 
@@ -203,12 +203,12 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
     const pools = d?.rules.raid?.pools ?? {};
     const r = s?.raids as { pity?: Record<string, unknown> } | undefined;
     const keys = new Set<string>([...Object.keys(r?.pity ?? {}), ...Object.keys(s?.raids?.done ?? {}).map((k) => k.split('|')[0])]);
-    const drawn = s ? raidRegionToday(s, today) : null;
+    const drawn = s ? raidRegionToday(s, today.value) : null;
     const won = (k: RegionKey) => (d?.hunt?.chapters?.length && s ? leagueDone(d, s, k) : keys.size ? keys.has(k) : true);
     return REGIONS.map((x) => x.key).filter((k) => pools[k]?.length && (k === drawn || won(k)));
   });
 
-  const stored = loadLane(today);
+  const stored = loadLane(today.value);
   /** The bosses read from the pasted post. The lane is the same for everyone, so it outranks the extension's read. */
   const paste = ref<Lane>(stored.paste);
 
@@ -218,16 +218,16 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
    */
   const todayBoss = computed(() => {
     const s = save.value;
-    let l = live.value.raid?.day === today ? live.value.raid : null;
+    let l = live.value.raid?.day === today.value ? live.value.raid : null;
     const pastedId = l ? paste.value[regionOf(l.id) as RegionKey] : undefined;
     if (l && pastedId && pastedId !== l.id) l = null;
-    const region = (l ? regionOf(l.id) : s ? raidRegionToday(s, today) : null) as RegionKey | null;
+    const region = (l ? regionOf(l.id) : s ? raidRegionToday(s, today.value) : null) as RegionKey | null;
     if (!l && !region) return null;
     const r = s?.raids;
-    const key = region ? `${region}|${today}` : '';
+    const key = region ? `${region}|${today.value}` : '';
     const caught = !!r?.done?.[key],
       fought = !!r?.tried?.[key],
-      redrawn = r?.reroll?.day === today;
+      redrawn = r?.reroll?.day === today.value;
     const locked = caught || fought || redrawn || (l ? !l.canReroll : false);
     const why = caught ? 'caught' : fought ? 'fight started' : redrawn ? 'already redrawn' : l && !l.canReroll ? 'no redraw left' : null;
     return { id: l?.id ?? null, region, locked, why };
@@ -235,11 +235,17 @@ export function useRaidPlan(data: Ref<GameData | null>, save: Ref<RawSave | null
 
   /** Today's lane, kept in this browser for the day. Your drawn boss fills its region by itself. */
   const lane = ref<Lane>(stored.lane);
+  // A new day has its own lane.
+  watch(today, (day) => {
+    const now = loadLane(day);
+    lane.value = now.lane;
+    paste.value = now.paste;
+  });
   watch(
     [lane, paste],
     ([l, p]) => {
       try {
-        localStorage.setItem(LANE_KEY, JSON.stringify({ day: today, lane: l, paste: p }));
+        localStorage.setItem(LANE_KEY, JSON.stringify({ day: today.value, lane: l, paste: p }));
       } catch {
         /* storage off */
       }

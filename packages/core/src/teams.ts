@@ -15,6 +15,8 @@ export interface Candidate {
   /** A team takes one shiny and one normal Pokémon of a species. */
   shiny: boolean;
   key: string;
+  /** Borrowed from a friend: one per team. */
+  lent?: boolean;
 }
 
 // ---------------------------------------------------------------- Candy Factory

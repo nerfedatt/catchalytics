@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   bestStart,
   foeRanks,
+  gamePick,
   geodeValues,
   letter,
   teamFits,
@@ -10,6 +11,7 @@ import {
   type RunEstimate,
   type SaveMon,
   type StatContext,
+  type UnderLogEntry,
 } from '@pokecatch/core';
 import { itemUrl, speciesById, spriteUrl, useGameData } from '../composables/gameData.ts';
 import { live } from '../composables/extension.ts';
@@ -20,12 +22,17 @@ import type { WireCandidate } from '../workers/simTypes.ts';
 import { badgeBg, gradeColor, roman, type PixelOption } from '../ui.ts';
 import PixelSelect from './PixelSelect.vue';
 import PlaceIcon from './PlaceIcon.vue';
+import UnderPastRuns from './UnderPastRuns.vue';
 
 const props = defineProps<{
   bay: Bay;
   available: UnderMon[];
   dexMax: number;
-  /** uids picked in the other bays */ elsewhere: Set<string>;
+  /** uids picked in the other bays, with the bay's number */ elsewhere: Map<string, number>;
+  /** What the last move between bays did. */
+  note: string;
+  /** The theme's past expeditions. */
+  log?: { n: number; t: UnderLogEntry[] };
   /** Your best Underground floor (`underTop`): the game offers start floors up to it. */
   bestFloor: number;
   /** Mega Evolution open: Supreme geodes can drop. */
@@ -36,7 +43,12 @@ const props = defineProps<{
   optimizing: boolean;
 }>();
 const team = defineModel<string[]>({ required: true });
-const emit = defineEmits<{ open: [mon: SaveMon]; optimize: [] }>();
+const emit = defineEmits<{
+  open: [mon: SaveMon];
+  optimize: [];
+  /** The whole team, wherever its Pokémon are. */ give: [uids: string[]];
+  /** One from another bay. */ swap: [slot: number, uid: string];
+}>();
 const { data } = useGameData();
 
 const theme = computed(() => (data.value ? themeOf(data.value, props.bay.theme) : null));
@@ -51,13 +63,13 @@ const options = computed<PixelOption<string>[]>(() =>
       const g = m.grade[props.bay.theme] ?? 0;
       return {
         value: m.mon.uid,
-        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.rankUp ? ' ⇡R5' : m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}`,
+        label: `${m.mon.shiny ? '✦ ' : ''}${m.sp.name}${m.mon.rank ? ' ' + roman(m.mon.rank) : ''} · Lv${m.mon.level}${m.rankUp ? ' ⇡R5' : m.potential ? ' ⇡100' : ''}${g ? ` · ${letter(g)} ${Math.round(g)}` : ''}${PLACE[m.where] ?? ''}${m.lentBy ? ' · borrowed' : ''}`,
         img: spriteUrl(m.mon.id, !!m.mon.shiny),
       };
     }),
 );
 const PLACE: Partial<Record<UnderMon['where'], string>> = { daycare: ' · Day Care', underground: ' · Underground' };
-/** Slot `i`'s choices: Pokémon already picked, here or in another bay, and what the team rules bar (a 2nd Mega, a 2nd copy…) are greyed out. */
+/** Slot `i`'s choices: ones from another bay swap places; those already in this team, and what the team rules bar (a 2nd Mega, a 2nd copy…), are greyed out. */
 const optionsFor = (i: number): PixelOption<string>[] => {
   const d = data.value;
   const others = members.value.filter((_, j) => j !== i);
@@ -65,22 +77,49 @@ const optionsFor = (i: number): PixelOption<string>[] => {
   const here = new Set(others.map((m) => m.mon.uid));
   return options.value.map((o) => {
     const m = byUid.value.get(o.value);
-    const why = props.elsewhere.has(o.value)
-      ? 'other bay'
-      : here.has(o.value)
-        ? 'in this team'
-        : m && !teamFits(d, others, m)
-          ? 'team rule'
-          : '';
-    return why ? { ...o, label: `${o.label} · ${why}`, disabled: true } : o;
+    const bay = props.elsewhere.get(o.value);
+    const why = here.has(o.value) ? 'in this team' : m && !teamFits(d, others, m) ? 'team rule' : '';
+    return why ? { ...o, label: `${o.label} · ${why}`, disabled: true } : bay ? { ...o, label: `${o.label} · in bay ${bay}` } : o;
   });
 };
 const setSlot = (i: number, uid: string) => {
+  if (props.elsewhere.has(uid)) return emit('swap', i, uid);
   const next = [...team.value];
   next[i] = uid;
   team.value = next.filter(Boolean);
 };
 const usePreset = () => (team.value = props.bay.preset.filter((u) => byUid.value.has(u) && !props.elsewhere.has(u)));
+
+// The team the game itself would suggest here: your own Pokémon in the PC as they are now, not in another bay.
+const gameTeam = computed(() => {
+  const d = data.value,
+    th = theme.value;
+  if (!d || !th || props.bay.running) return [];
+  const pool = props.available.filter((m) => m.where === 'pc' && !m.lentBy && m.mon.level >= 50 && !props.elsewhere.has(m.mon.uid));
+  return gamePick(
+    d,
+    th,
+    pool.map((m) => ({ sp: m.sp, ctx: m.now, shiny: !!m.mon.shiny, key: m.mon.uid })),
+  ).map((c) => byUid.value.get(c.key)!);
+});
+const keyOf = (list: UnderMon[]) =>
+  list
+    .map((m) => m.mon.uid)
+    .sort()
+    .join();
+const sameAsGame = computed(() => keyOf(gameTeam.value) === keyOf(members.value));
+/** The game's team in the last run estimate, while it's still the one suggested. */
+const gameRun = shallowRef<{ key: string; best: RunEstimate } | null>(null);
+const gameBest = computed(() =>
+  runs.value && !sameAsGame.value && gameRun.value?.key === keyOf(gameTeam.value) ? gameRun.value.best : null,
+);
+const versus = computed(() => {
+  const mine = best.value?.gems,
+    game = gameBest.value?.gems;
+  if (!mine || game == null) return '';
+  const diff = Math.round((game / mine - 1) * 100);
+  return diff ? `${Math.abs(diff)}% ${diff > 0 ? 'more' : 'less'} than this team` : 'the same as this team';
+});
 
 // Guard check on every change (after a short pause), run estimate on demand. Both run on the helper threads.
 const hint = shallowRef<HelperJobResult['underHint'] | null>(null);
@@ -126,13 +165,22 @@ function simulateRuns() {
   if (!d || !th) return;
   busy.value = true;
   const g = gen,
-    team = wire(members.value);
+    game = sameAsGame.value ? [] : gameTeam.value,
+    n = starts.value.length;
+  const sims = [wire(members.value), ...(game.length ? [wire(game.map((m) => ({ ...m, ctx: m.now })))] : [])];
   void runJobs(
     d,
-    starts.value.map((start) => ({ kind: 'underRun' as const, team, theme: th.key, start, dexMax: props.dexMax, mega: props.mega })),
+    sims.flatMap((team) =>
+      starts.value.map((start) => ({ kind: 'underRun' as const, team, theme: th.key, start, dexMax: props.dexMax, mega: props.mega })),
+    ),
   )
     .then(
-      (r) => g === gen && (runs.value = r),
+      (r) => {
+        if (g !== gen) return;
+        runs.value = r.slice(0, n);
+        const top = game.length ? bestStart(r.slice(n)) : undefined;
+        gameRun.value = top ? { key: keyOf(game), best: top } : null;
+      },
       () => undefined,
     )
     .finally(() => g === gen && (busy.value = false));
@@ -230,7 +278,7 @@ const bagGems = computed(() => {
           class="btn small"
           :class="{ primary: !optimized }"
           :disabled="optimizing || !available.length"
-          title="The best team for this bay by simulated runs, without the Pokémon picked in the other bays"
+          title="The best team for this bay alone by simulated runs, even with Pokémon picked in the other bays (they get the next best)"
           @click="emit('optimize')"
         >
           ⚡ Optimize
@@ -297,14 +345,15 @@ const bagGems = computed(() => {
             <button
               class="mon"
               :class="{ busy: members[i - 1].where !== 'pc' }"
-              :title="`Open ${members[i - 1].sp.name}`"
+              :title="`Open ${members[i - 1].sp.name}${members[i - 1].lentBy ? ` (${members[i - 1].lentBy})` : ''}`"
               @click="emit('open', members[i - 1].mon)"
             >
               <PlaceIcon v-if="members[i - 1].where !== 'pc'" class="where" :where="members[i - 1].where" />
               <img :src="spriteUrl(members[i - 1].mon.id, !!members[i - 1].mon.shiny)" alt="" />
               <b>{{ members[i - 1].mon.shiny ? '✦' : '' }}{{ members[i - 1].sp.name }}</b>
               <small class="muted"
-                >Lv{{ members[i - 1].mon.level }}{{ members[i - 1].mon.rank ? ` R${members[i - 1].mon.rank}` : ''
+                >{{ members[i - 1].lentBy ? '🤝 ' : '' }}Lv{{ members[i - 1].mon.level
+                }}{{ members[i - 1].mon.rank ? ` R${members[i - 1].mon.rank}` : ''
                 }}<span v-if="members[i - 1].rankUp" class="up" title="Weighed at rank V and Lv100: rank it up first"> ⇡R5</span
                 ><span v-else-if="members[i - 1].potential" class="up" title="Weighed at Lv100: level it up first"> ⇡100</span></small
               >
@@ -324,6 +373,38 @@ const bagGems = computed(() => {
             @update:model-value="(u: string) => setSlot(i - 1, u)"
           />
         </div>
+      </div>
+
+      <p v-if="note" class="muted moved">{{ note }}</p>
+      <div v-if="gameTeam.length" class="row game">
+        <small class="muted">The game would suggest</small>
+        <img
+          v-for="m in gameTeam"
+          :key="m.mon.uid"
+          :src="spriteUrl(m.mon.id, !!m.mon.shiny)"
+          :alt="m.sp.name"
+          :title="`${m.mon.shiny ? '✦ ' : ''}${m.sp.name} · Lv${m.mon.level}${m.mon.rank ? ' R' + m.mon.rank : ''}`"
+        />
+        <small v-if="sameAsGame" class="ok">this team</small>
+        <template v-else>
+          <button
+            class="btn small"
+            title="Put the game's team in this bay"
+            @click="
+              emit(
+                'give',
+                gameTeam.map((m) => m.mon.uid),
+              )
+            "
+          >
+            Use
+          </button>
+          <small v-if="gameBest"
+            ><b class="gold">{{ num(gameBest.gems) }}</b> gem value from {{ gameBest.start }}, ends ~{{ gameBest.median }}
+            <span class="muted">· {{ versus }}</span></small
+          >
+          <small v-else class="muted">· Run estimate compares it</small>
+        </template>
       </div>
 
       <div v-if="members.length" class="result">
@@ -376,6 +457,7 @@ const bagGems = computed(() => {
           </button>
         </div>
       </div>
+      <UnderPastRuns v-if="log?.t.length" :runs="log.t" :total="log.n" :ready="(u) => byUid.has(u)" @use="(uids) => emit('give', uids)" />
     </template>
   </section>
 </template>
@@ -481,6 +563,16 @@ button.mon:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+}
+.moved {
+  margin: 0;
+  font-size: var(--fs-caption);
+}
+.game img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  image-rendering: pixelated;
 }
 .gl {
   gap: 1px;

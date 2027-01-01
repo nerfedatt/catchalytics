@@ -37,8 +37,23 @@ interface Live {
     type?: string | null;
     types?: (string | null)[] | null;
   };
+  /** Friends' Pokémon you can borrow, from the team picker's list (`#evt-lend`), gathered over the day. */
+  lend?: { day: string; mons: LentMon[] };
   /** The Battle Tower screen's climb: each stage's floors and types, and the week (its Monday, UTC) it was drawn in. */
   tower?: { week: string; stages: TowerStage[] };
+}
+
+interface LentMon {
+  /** The game's id for the loan (`f:<friend>:<Pokémon>`). */
+  uid: string;
+  id: number;
+  shiny: boolean;
+  level: number;
+  rank: number;
+  /** Who lends it, as the list words it ("Lent by …"). Empty when locked. */
+  by: string;
+  /** Can't be borrowed now (used today, …). */
+  locked: boolean;
 }
 
 interface TowerStage {
@@ -112,6 +127,26 @@ function readWorldBoss(): Live['wb'] | null {
   };
 }
 
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+/** The friends' tab of the team picker: one cell per Pokémon on loan, as listed (a search hides the others). */
+function readLend(): LentMon[] {
+  const out: LentMon[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>('#evt-lend .pc-cell[data-uid]')) {
+    const uid = el.dataset.uid ?? '';
+    const src = [...el.querySelectorAll('img')]
+      .map((i) => /assets\/pokemon\/(shiny\/)?(\d+)\.png/.exec(i.getAttribute('src') ?? ''))
+      .find(Boolean);
+    // "Gengar Lv. 100 · Lent by Ann", or why it's locked after the dot.
+    const [name, ...rest] = el.title.split(' · ');
+    const level = Number(name.match(/\d+/g)?.pop());
+    if (!uid.startsWith('f:') || !src || !(level > 0)) continue;
+    const locked = el.classList.contains('evt-lock');
+    const rank = ROMAN.indexOf(el.querySelector('.rk-n')?.firstChild?.nodeValue?.trim() ?? '');
+    out.push({ uid, id: Number(src[2]), shiny: !!src[1], level, rank: Math.max(0, rank), by: locked ? '' : rest.join(' · '), locked });
+  }
+  return out;
+}
+
 /** The Monday (00:00 UTC) that starts the Battle Tower's week, as YYYY-MM-DD. */
 function towerWeek(): string {
   const d = new Date();
@@ -170,10 +205,16 @@ function readLive(): Live {
   const day = gameDay();
   stampTiles();
   const live: Live = {};
-  const type = fresh(document.querySelector<HTMLElement>('.rh-hb.candy .mp-chips .type[data-type]'), day)?.dataset.type;
+  // With a run under way (`.chip-cur`) the tile shows that run's type, which is yesterday's for one carried past midnight.
+  const candy = fresh(document.querySelector('.rh-hb.candy'), day);
+  const type = candy?.querySelector('.mp-chips .chip-cur')
+    ? null
+    : candy?.querySelector<HTMLElement>('.mp-chips .type[data-type]')?.dataset.type;
   if (type) live.candy = { day, type };
-  // Before the day's fight the tile reads "… <b>Boss</b> … <b>time left</b>"; after it, other text in bold.
-  const name = fresh(document.querySelector('.rh-hb.bloc .sub b'), day)?.textContent?.trim();
+  // Before the day's fight the tile reads "… <b>Boss</b> … <b>time left</b>". With the day's fights done (`.chip-ok`) or
+  // one under way (`.chip-cur`) the bold text is something else ("Come back tomorrow"): keep the earlier reading.
+  const blocBusy = document.querySelector('.rh-hb.bloc .mp-chips :is(.chip-ok, .chip-cur)');
+  const name = blocBusy ? null : fresh(document.querySelector('.rh-hb.bloc .sub b'), day)?.textContent?.trim();
   const chip = fresh(document.querySelector('.rh-hb.bloc .bb-chip img'), day);
   const item = /items\/([a-z-]+)\.png/.exec(chip?.getAttribute('src') ?? '')?.[1] ?? null;
   if (name && name.length < 40) live.bloc = { day, name, item };
@@ -188,6 +229,8 @@ function readLive(): Live {
   if (bays) live.under = { at: 0, bays };
   const wb = readWorldBoss();
   if (wb) live.wb = wb;
+  const lend = readLend();
+  if (lend.length) live.lend = { day, mons: lend };
   const tower = readTower();
   if (tower) live.tower = tower;
   return live;
@@ -197,7 +240,7 @@ let lastLive = '';
 async function copyLive(): Promise<void> {
   if (!connected()) return;
   const live = readLive();
-  if (!live.candy && !live.raid && !live.bloc && !live.under && !live.wb && !live.tower) return;
+  if (!live.candy && !live.raid && !live.bloc && !live.under && !live.wb && !live.tower && !live.lend) return;
   // Compare without the read time, so an unchanged screen isn't written again.
   const json = JSON.stringify(live);
   if (json === lastLive) return;
@@ -205,6 +248,11 @@ async function copyLive(): Promise<void> {
   if (live.under) live.under.at = Date.now();
   if (live.wb) live.wb.at = Date.now();
   const prev = ((await chrome.storage.local.get('live')) as { live?: Live }).live ?? {};
+  // The list only shows what its search matches and who isn't in the team: add to what was read earlier today.
+  if (live.lend && prev.lend?.day === live.lend.day) {
+    const now = new Set(live.lend.mons.map((m) => m.uid));
+    live.lend.mons = [...prev.lend.mons.filter((m) => !now.has(m.uid)), ...live.lend.mons];
+  }
   await chrome.storage.local.set({ live: { ...prev, ...live } });
 }
 

@@ -428,3 +428,12 @@ body {
     font-size: max(16px, var(--fs-sm));
   }
 }
+/* A warning above a tool's results. */
+.warn-box {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 2px solid var(--orange);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  line-height: 1.5;
+}

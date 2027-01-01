@@ -2,11 +2,11 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { eventExtraRegions, eventRunsToday, type CandyFloorEstimate, type SlotMargin, type TeamReason } from '@pokecatch/core';
 import { spriteUrl, useGameData } from '../composables/gameData.ts';
-import { live } from '../composables/extension.ts';
 import { useUndergroundOptions } from '../composables/rankings.ts';
-import { gameDay, useSave } from '../composables/save.ts';
+import { useSave } from '../composables/save.ts';
 import { simulate, useCandidates, usePoolOptions } from '../composables/sim.ts';
 import { poolOptions, slotOptions, useTeamEdit } from '../composables/teamEdit.ts';
+import { useToday, useTodayCandy } from '../composables/today.ts';
 import { badgeBg, roman, type PixelOption } from '../ui.ts';
 import type { SimResponse, WireCandidate } from '../workers/simTypes.ts';
 import PixelSelect from './PixelSelect.vue';
@@ -20,16 +20,20 @@ const pool = usePoolOptions();
 const opts = useUndergroundOptions();
 
 const last = computed(() => save.value?.candy?.last ?? null);
-const today = gameDay();
-const runsToday = computed(() => (save.value ? eventRunsToday(save.value, 'candy', today) : 0));
+const today = useToday();
+const runsToday = computed(() => (save.value ? eventRunsToday(save.value, 'candy', today.value) : 0));
 const extra = computed(() => (save.value && data.value ? eventExtraRegions(data.value, save.value, 'candy') : []));
 const perDay = computed(() => 1 + extra.value.length);
-/** Today's type as the game shows it, read by the extension. */
-const liveType = computed(() => (live.value.candy?.day === today ? live.value.candy.type : null));
-const type = ref<string>(liveType.value ?? (last.value?.day === today ? last.value.type : null) ?? last.value?.type ?? 'normal');
-watch(liveType, (t) => {
-  if (t) type.value = t;
-});
+/** Today's type: as the game shows it (read by the extension), or from a run in the save dated today. */
+const todays = useTodayCandy();
+const type = ref<string>(todays.value?.type ?? last.value?.type ?? 'normal');
+// Only when the day or its type changes, so reloading the save keeps a type picked by hand.
+watch(
+  () => (todays.value ? `${today.value}|${todays.value.type}` : ''),
+  () => {
+    if (todays.value) type.value = todays.value.type;
+  },
+);
 const types = computed(() => Object.entries(data.value?.types ?? {}).map(([k, t]) => ({ key: k, name: t.name, color: t.color })));
 
 const current = computed(() => (save.value?.eventTeams?.candy ?? []).map((u) => byUid.value.get(u)).filter((x) => !!x));
@@ -210,7 +214,11 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
 
 <template>
   <div class="opts">
-    <span class="lbl">Type of the day<small v-if="liveType" class="muted from"> · from the game</small></span>
+    <span class="lbl"
+      >Type of the day<small v-if="todays?.type === type" class="muted from">
+        · {{ todays.from === 'game' ? 'from the game' : "from today's run" }}</small
+      ></span
+    >
     <button
       v-for="t in types"
       :key="t.key"
@@ -222,6 +230,10 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
       {{ t.name }}
     </button>
   </div>
+  <p v-if="!todays" class="warn-box">
+    ⚠ Today's type isn't known yet, so this may be an earlier day's. Open the game's Event tab with the extension on, then load your save
+    again, or pick the type here.
+  </p>
   <div class="opts"><PoolOptions /></div>
   <p class="muted note">
     The game's rules (CandyRun): 6 foes of the type per floor, Lv80 on floor 1 to Lv100 on floor 56, ranks from floor 60, +4% per floor from

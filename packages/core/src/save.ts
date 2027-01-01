@@ -14,7 +14,13 @@ export interface SaveMon {
   shiny?: boolean;
   reg?: string;
   taste?: { h: StatKey; up?: Partial<Record<StatKey, number>> };
+  /** Borrowed from a friend: whose it is, and the lender's shiny stat bonus in % (`sb`). */
+  lent?: { from: string; name?: string };
+  sb?: number;
 }
+
+/** A past expedition in the game's log ("Carnet"): floor reached, start floor, when (ms), and the team ([uid, id, shiny 0/1]). */
+export type UnderLogEntry = [floor: number, from: number, time: number, mons: [uid: string, id: number, shiny: number][]];
 
 /** An Elite ✦ run: the shiny boss `won` and `caught` (times), and the Balls thrown. */
 export interface ChromaRun {
@@ -53,6 +59,8 @@ export interface RawSave {
     runs?: number;
     best?: number;
     last?: { day: string; type: string; from: number; floor: number; team: string[] };
+    /** A run under way: the day it started on, and its type. */
+    run?: { day?: string; type?: string } | null;
   };
   /** Pokéblock boss: the last fight's real result. `runs`: fights on `played`. */
   bloc?: {
@@ -128,12 +136,16 @@ export interface RawSave {
     used?: Record<string, unknown>;
     /** Each bay's next theme, by bay index. */
     next?: Record<string, string>;
+    /** Per theme, the expeditions taken back (`n`) and up to 4 of them: the deepest first, then the latest. */
+    log?: Record<string, { n: number; t: UnderLogEntry[] }>;
     /**
      * Expeditions in progress (or finished, waiting for Take back), each with its bay, theme, start floor (`from`) and
      * `end` time. Its result (`res`) is the whole run worked out in advance: never read it while the run lasts.
      */
     slots?: { mons?: SaveMon[]; bay?: number; theme?: string; from?: number; start?: number; end?: number }[];
   };
+  /** Friends' loans: those `used` on `day` (uids `f:<friend>:<uid>`), and the ones in an event team now (`copies`). */
+  fl?: { day?: string; used?: Record<string, unknown>; copies?: Record<string, SaveMon> };
   /** Adventure: the chapter you're on, the furthest one open, and the one-off events already had (gifts, statics, quests). */
   adv?: { chapter?: number; unlocked?: number; gifts?: Record<string, boolean>; loops?: string[] } & SaveAdvPlace;
 }
@@ -157,12 +169,15 @@ export const underTop = (s: RawSave | null | undefined): number => Math.max(s?.u
 
 export type MonPlace = 'pc' | 'daycare' | 'trade' | 'underground';
 
+/** Every Pokémon of yours. Ones borrowed for an expedition are left out. */
 export function allMons(s: RawSave): { mon: SaveMon; where: MonPlace }[] {
   return [
     ...s.mons.map((mon) => ({ mon, where: 'pc' as const })),
     ...(s.pension?.mons ?? []).map((x) => ({ mon: x.mon, where: 'daycare' as const })),
     ...(s.tradeOut?.mon ? [{ mon: s.tradeOut.mon, where: 'trade' as const }] : []),
-    ...(s.under?.slots ?? []).flatMap((x) => (x?.mons ?? []).map((mon) => ({ mon, where: 'underground' as const }))),
+    ...(s.under?.slots ?? []).flatMap((x) =>
+      (x?.mons ?? []).filter((mon) => !mon.lent).map((mon) => ({ mon, where: 'underground' as const })),
+    ),
   ];
 }
 
@@ -249,7 +264,8 @@ export function statContextOf(mon: SaveMon, shinyBonus: StatBonus): StatContext 
   return {
     level: mon.level,
     rank: mon.rank ?? 0,
-    shinyBonus: mon.shiny ? shinyBonus[regionOf(mon.id)] : 0,
+    // A borrowed shiny has its lender's bonus (+10% when unknown).
+    shinyBonus: !mon.shiny ? 0 : mon.lent ? (mon.sb ?? 10) / 100 : shinyBonus[regionOf(mon.id)],
     taste,
     ...(arceus ? { statMult: 1 + arceus } : {}),
   };
