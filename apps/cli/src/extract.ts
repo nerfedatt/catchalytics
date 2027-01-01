@@ -62,6 +62,19 @@ async function getBundles(): Promise<{ build: string; src: string; en: string | 
   return { build: path.basename(app), src: await cached(app), en: en ? await cached(en) : null };
 }
 
+/** The patch notes, newest first. They left the bundle for `/notes/` in v0.6.40; the bundle's own list only keeps the last title. */
+async function getNotes(): Promise<unknown[] | null> {
+  try {
+    const res = await fetch(`${ORIGIN}/notes/en.json`);
+    const notes: unknown = res.ok ? await res.json() : null;
+    if (Array.isArray(notes) && notes.length) return notes;
+  } catch {
+    // Offline, or the page moved: the bundle's list below.
+  }
+  console.warn('Patch notes not found at /notes/en.json; keeping the bundle list.');
+  return null;
+}
+
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /**
@@ -143,7 +156,7 @@ const full = {
   types: TYPES,
   typeChart: TYPE_CHART,
   config: plain,
-  changelog: CHANGELOG,
+  changelog: (await getNotes()) ?? CHANGELOG,
 };
 fs.writeFileSync(path.join(dataDir, 'game-latest.json'), JSON.stringify(full));
 
@@ -453,6 +466,7 @@ function legendRules(): NonNullable<GameData['rules']['legend']> {
       LEGENDS: E.LEGENDS,
       REWARDS: E.REWARDS,
       CHROMA_CATCH: E.CHROMA?.CATCH ?? 0,
+      ...(E.CHROMA?.STAT != null ? { CHROMA_STAT: E.CHROMA.STAT } : {}),
     },
     MEGA_RAID: { REWARDS: CONFIG.MEGA_RAID?.REWARDS ?? {} },
     BOSS_STATUS: CONFIG.BOSS_STATUS,
@@ -1390,6 +1404,7 @@ const slim: GameData = {
       buddy: CONFIG.BUDDY_XP_MULT,
       regionXp: { kanto: 1, ...CONFIG.REGION_XP },
     },
+    dayCare: { candyMin: CONFIG.PENSION.CANDY_MIN, shinyMult: CONFIG.PENSION.SHINY_CANDY_MULT },
     bloc: blocRules(),
     candy: candyRules(),
     tower: towerRules(),

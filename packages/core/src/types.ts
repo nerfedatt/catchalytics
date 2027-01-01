@@ -53,7 +53,7 @@ export interface Species {
   mythical: boolean;
   baby: boolean;
   region: RegionKey;
-  /** Index into `tiers`: 0 common, 1 uncommon, 2 rare, 3 legendary, 4 unique, 5 supreme (the legendary Megas). */
+  /** Index into `tiers`: 0 common, 1 uncommon, 2 rare, 3 legendary, 4 unique, 5 supreme (the legendary Megas, Arceus). */
   tier: number;
   /** Forms only (in `GameData.forms`): the species it is a form of. */
   base?: number;
@@ -218,6 +218,8 @@ export interface GameData {
     battle: BattleRules;
     status?: StatusRules;
     xp?: XpRules;
+    /** Day Care family candy: minutes per candy, and how many times more a shiny boarder gives. */
+    dayCare?: { candyMin: number; shinyMult: number };
     bloc?: BlocRules;
     candy?: CandyRules;
     tower?: TowerRules;
@@ -565,7 +567,8 @@ export interface LegendRules {
   eliteChroma: Record<string, [number, number]>;
   /** The game's "Recommended Pokémon" per boss (`ELITE_TIPS`). */
   eliteTips: Record<string, number[]>;
-  LEGEND_ZONE: { HP: number; POWER: number; COUNTER: number; RAGE: number; BURST: number; AURA: number };
+  /** `RAGE_TEAM`: each hit fills the gauge by TEAM_SIZE / standing allies, not 1 (v0.6.354). */
+  LEGEND_ZONE: { HP: number; POWER: number; COUNTER: number; RAGE: number; BURST: number; AURA: number; RAGE_TEAM?: boolean };
   ELITE: {
     OVER: number;
     TIERS: number[];
@@ -577,6 +580,8 @@ export interface LegendRules {
     LEGENDS: number;
     REWARDS: Record<string, string>;
     CHROMA_CATCH: number;
+    /** The shiny boss's stat bonus (v0.6.40); absent: SHINY_STAT_BONUS. */
+    CHROMA_STAT?: number;
   };
   /** Legendary Mega Raid tier rewards (`MEGA_RAID.REWARDS`): gem (Supreme), frame… */
   MEGA_RAID?: { REWARDS: Record<string, string> };
