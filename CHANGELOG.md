@@ -6,12 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.52] - 2027-01-02
+
+**Game:** v0.6.42, build `app.5af94fde34`
+
 ### Added
 
 - **Power-Ups, "Not owned yet":** Full upgrade can also list the shinies you don't have, graded as shinies, with where to get each one. A shiny to get takes the place of the normal copy waiting for it. Example: with only normal Banette, Mega Banette is listed at 428 (its shiny) instead of 360. Of the Arceus types you miss, only the best is listed.
 
 ### Fixed
 
+- **Forms and Megas, move lists:** 78 of them had missing or wrong moves, so their grades and suggested teams were off. Example: White Kyurem didn't have Glaciate, nor Mega Charizard X Fire Blast.
 - **Extractor:** reads the v0.6.42 game bundle again. Its shortened names can now contain `$`.
 
 ## [0.6.51] - 2027-01-01
