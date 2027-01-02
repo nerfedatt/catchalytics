@@ -1,21 +1,32 @@
 <script setup lang="ts">
 /**
  * Slot Budget: what a budget buys at each bet of the Game Corner's slot machine, from the public payout table only.
- * On purpose it doesn't use your save: nothing here may depend on an account, or it would be predicting draws.
+ * From the save it takes the money balance and nothing else: never the seed or the spin counters, or it would be predicting draws.
  */
-import { computed, ref, type Ref } from 'vue';
+import { computed, ref } from 'vue';
 import { slotOdds, slotPlan, type SlotBet } from '@pokecatch/core';
 import { useGameData } from '../composables/gameData.ts';
-import { qNum, useQueryState } from '../composables/queryState.ts';
+import { qNum, useQueryState, type QueryField } from '../composables/queryState.ts';
+import { useSave } from '../composables/save.ts';
 
 const { data } = useGameData();
+const { save } = useSave();
 const rules = computed(() => data.value?.rules.slots ?? null);
 
-const money = ref(10_000_000);
+/** An amount you typed; null follows your save. */
+const typed = ref<number | null>(null);
+const saved = computed(() => save.value?.money ?? null);
+const money = computed(() => typed.value ?? saved.value ?? 10_000_000);
+const qTyped: QueryField<number | null> = {
+  ref: typed,
+  def: null,
+  enc: (v) => (v == null ? '' : String(v)),
+  dec: (s) => (s !== '' && Number.isFinite(Number(s)) ? Number(s) : null),
+};
 const keep = ref(0);
 const goal = ref(0);
 const maxSpins = ref(1500);
-useQueryState({ money: qNum(money, 10_000_000), keep: qNum(keep, 0), goal: qNum(goal, 0), spins: qNum(maxSpins, 1500) });
+useQueryState({ money: qTyped, keep: qNum(keep, 0), goal: qNum(goal, 0), spins: qNum(maxSpins, 1500) });
 
 const num = (n: number) => Math.round(n).toLocaleString('en');
 const yen = (n: number) => `₽${num(n)}`;
@@ -26,13 +37,19 @@ function parse(s: string): number | null {
   const m = /^(\d+(?:\.\d+)?)([kmb]?)$/i.exec(s.replace(/[\s,₽]/g, ''));
   return m ? Math.min(1e12, Math.round(+m[1] * { '': 1, k: 1e3, m: 1e6, b: 1e9 }[m[2].toLowerCase()]!)) : null;
 }
-function setField(field: Ref<number>, e: Event) {
+function setField(field: { value: number }, e: Event) {
   const el = e.target as HTMLInputElement;
   field.value = el.value.trim() ? (parse(el.value) ?? field.value) : 0;
   el.value = num(field.value);
 }
+/** Emptying the box, or typing the save's own amount, goes back to the save. */
+function setMoney(e: Event) {
+  const el = e.target as HTMLInputElement;
+  const n = el.value.trim() ? (parse(el.value) ?? money.value) : null;
+  typed.value = n === saved.value ? null : n;
+  el.value = num(money.value);
+}
 const fields = [
-  { label: 'Money you have (₽)', hint: 'You can type 34m or 800k', ref: money },
   { label: 'Money to keep (₽)', hint: 'Never spent on slots', ref: keep },
   { label: 'Coins you want', hint: '0 = no goal', ref: goal },
   { label: 'Most spins you’d play', hint: 'Small bets take many', ref: maxSpins },
@@ -90,6 +107,13 @@ const goalCost = computed(() => (odds.value ? goal.value * odds.value.perCoin : 
       <p v-else-if="!rules || !odds || !plan" class="muted">This copy of the game data has no slot machine odds yet.</p>
       <template v-else>
         <div class="asks">
+          <label class="ask">
+            <span>Money you have (₽)</span>
+            <input class="input" type="text" autocomplete="off" :value="num(money)" @change="setMoney" />
+            <small v-if="saved == null" class="muted">You can type 34m or 800k</small>
+            <small v-else-if="typed == null" class="muted">From your save</small>
+            <button v-else type="button" class="link" @click="typed = null">Use my save: {{ yen(saved) }}</button>
+          </label>
           <label v-for="f in fields" :key="f.label" class="ask">
             <span>{{ f.label }}</span>
             <input class="input" type="text" autocomplete="off" :value="num(f.ref.value)" @change="setField(f.ref, $event)" />
@@ -155,8 +179,9 @@ const goalCost = computed(() => (odds.value ? goal.value * odds.value.perCoin : 
           comes once in {{ num(1 / odds.jackpot) }} spins on average. ⏳ = more spins than you'd play.
         </p>
         <p class="muted note">
-          These are odds from the game's payout table, the same for every player. This page doesn't use your save or your account's seed, so
-          it can't tell what your next spins will be: the game counts reading draws in advance as cheating.
+          These are odds from the game's payout table, the same for every player. From your save this page reads your money and nothing
+          else, never your account's seed, so it can't tell what your next spins will be: the game counts reading draws in advance as
+          cheating.
         </p>
       </template>
     </div>
@@ -178,6 +203,16 @@ const goalCost = computed(() => (odds.value ? goal.value * odds.value.perCoin : 
 }
 .ask .input {
   width: 100%;
+}
+.link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--yellow);
+  font-size: var(--fs-caption);
+  text-decoration: underline;
+  cursor: pointer;
 }
 .tiles {
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
