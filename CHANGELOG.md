@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Legendary, Base fights:** a suggested team can hold a shiny and a normal of the same species, as the game allows.
+
+### Changed
+
+- **Legendary, suggested team:** a new search, built on the same ideas as the game's own Optimize since v0.6.42. It wins as often as the game's (58% each over 184 weak random boxes; our old search was 3 points behind) and takes about 0.5 s instead of 2.
+- **Legendary, simulated fights:** 3 to 4 times faster, with the same results.
+- **Legendary page:** the tile "The game's Optimize pick" is now "Best on paper (no fights)". The game no longer picks its team that way.
+
 ## [0.6.52] - 2027-01-02
 
 **Game:** v0.6.42, build `app.5af94fde34`

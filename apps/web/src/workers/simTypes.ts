@@ -79,8 +79,9 @@ export type SimResponse =
       roles: LegendRole[][];
       /** Per suggested member: its best replacement (save uid), that team's win rate, and the win rate the swap loses. */
       margins: { alt: string | null; win: number; delta: number }[];
-      game: WireCandidate[];
-      gameEstimate: LegendEstimate;
+      /** The best team on paper, without fights. */
+      paper: WireCandidate[];
+      paperEstimate: LegendEstimate;
       current: LegendEstimate | null;
       currentRoles: LegendRole[][] | null;
     }

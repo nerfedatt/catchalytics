@@ -549,14 +549,14 @@ const keysOf = (t: WireCandidate[]) =>
     .join();
 /** The search keeps your current team when nothing beats it. */
 const sameAsCurrent = computed(() => !!res.value && keysOf(res.value.team) === keysOf(current.value.team.map((x) => x.wire)));
-const sameAsGame = computed(
+const sameAsPaper = computed(
   () =>
     !!res.value &&
     res.value.team
       .map((w) => w.key)
       .sort()
       .join() ===
-      res.value.game
+      res.value.paper
         .map((w) => w.key)
         .sort()
         .join(),
@@ -776,9 +776,10 @@ const megaNote = computed(() => {
         The game's fight, ported: your 6 on the field at once against the boss, by Speed. Each of your hits fills its rage gauge; it
         counters one Pokémon at ×{{ L?.LEGEND_ZONE.COUNTER }} and, at {{ L?.LEGEND_ZONE.RAGE }}, hits everyone with its rage move. In Elite,
         ranks above the tier count ×{{ L?.ELITE.OVER }} and only {{ L?.ELITE.LEGENDS }} legendary may join. In Base fights the boss grows
-        with your team's level and ranks (shinies don't count). Simulated with our own random numbers; the suggestion starts from the game's
-        own Optimize pick and keeps swaps that win more often. Pokémon in the Underground, Day Care or a trade can't join (tick Include busy
-        to plan with them anyway).
+        with your team's level and ranks (shinies don't count). Simulated with our own random numbers; the search tries your best Pokémon
+        against this boss one by one, builds several teams from them, then swaps one or two members while that wins more often. In Base
+        fights, a shiny and a normal of the same species can team up. Pokémon in the Underground, Day Care or a trade can't join (tick
+        Include busy to plan with them anyway).
       </p>
       <div class="pool-opts"><PoolOptions /></div>
 
@@ -811,10 +812,10 @@ const megaNote = computed(() => {
             >
           </div>
           <div v-if="res" class="tile">
-            <small class="muted">The game's Optimize pick{{ simTier ? ' (hidden in Elite)' : '' }}</small>
-            <b>{{ pct(res.gameEstimate.win) }} wins</b>
+            <small class="muted">Best on paper (no fights)</small>
+            <b>{{ pct(res.paperEstimate.win) }} wins</b>
             <small class="muted">{{
-              sameAsGame ? 'Same team as the suggestion' : `boss left with ${pct(res.gameEstimate.bossLeft)} HP`
+              sameAsPaper ? 'Same team as the suggestion' : `boss left with ${pct(res.paperEstimate.bossLeft)} HP`
             }}</small>
           </div>
         </div>

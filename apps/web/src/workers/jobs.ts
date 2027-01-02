@@ -161,8 +161,8 @@ export function jobRunner(d: GameData) {
       estimate: plan.estimate,
       roles: legendRoles(d, setup, plan.team, plan.estimate),
       margins: plan.margins.map((m) => ({ alt: m.alt?.key ?? null, win: m.win, delta: m.delta })),
-      game: back(plan.game),
-      gameEstimate: plan.gameEstimate,
+      paper: back(plan.paper),
+      paperEstimate: plan.paperEstimate,
       current: plan.current,
       currentRoles: plan.current ? legendRoles(d, setup, cur, plan.current) : null,
     };
