@@ -18,6 +18,7 @@ export * from './assign.ts';
 export * from './xp.ts';
 export * from './today.ts';
 export * from './legend.ts';
+export * from './legend-plan.ts';
 export * from './forms.ts';
 export * from './hunt.ts';
 export * from './sky.ts';

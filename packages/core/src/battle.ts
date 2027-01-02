@@ -23,9 +23,12 @@ export function battleEff(data: GameData, attack: TypeKey, defender: TypeKey[]):
   return Math.min(typeEffMax, Math.max(typeEffMin, effectiveness(data.typeChart, attack, defender)));
 }
 
+const known = new WeakMap<Species, string[][]>();
 /** Damaging moves known at this level. */
-export function movesAt(sp: Species, level: number): string[] {
-  return sp.learn.filter(([lv]) => lv <= level).map(([, m]) => m);
+export function movesAt(sp: Species, level: number): readonly string[] {
+  let at = known.get(sp);
+  if (!at) known.set(sp, (at = []));
+  return (at[level] ??= sp.learn.filter(([lv]) => lv <= level).map(([, m]) => m));
 }
 
 /**
@@ -140,6 +143,17 @@ function damageCore(data: GameData, a: Fighter, d: Fighter, key: string, mult: n
   return (((2 * a.level) / 5 + 2) * m.power * mult * atk) / Math.max(1, def) / 50 + 2;
 }
 
+/** A hit before its roll, unrounded: 0 when it does nothing. */
+function hitBase(data: GameData, a: Fighter, d: Fighter, key: string, cuts?: StatusCuts): number {
+  const m = data.moves[key];
+  if (!m || m.power <= 0) return 0;
+  const e = battleEff(data, m.type, d.sp.types);
+  if (e === 0) return 0;
+  const stab = (a.sp.types.includes(m.type) ? 1.5 : 1) * (a.wx?.[m.type] ?? 1);
+  const gap = data.rules.battle.levelGap ** (a.level - d.level);
+  return damageCore(data, a, d, key, powerMult(data, key, cuts?.own, cuts?.foe), cuts) * stab * e * gap;
+}
+
 /** Damage of one hit (game formula `Tt`), before accuracy. 0 when the target is immune. Mean roll and no crit by default. */
 export function hitDamage(
   data: GameData,
@@ -149,14 +163,20 @@ export function hitDamage(
   roll = data.rules.battle.rollMean,
   cuts?: StatusCuts,
 ): number {
+  const base = hitBase(data, a, d, key, cuts);
+  return base > 0 ? Math.max(1, Math.floor(base * roll)) : 0;
+}
+
+/** What a move is worth to the in-battle choice (`Vn`): its expected damage. */
+function moveValue(data: GameData, a: Fighter, d: Fighter, key: string, cuts?: StatusCuts): number {
   const m = data.moves[key];
   if (!m || m.power <= 0) return 0;
-  const e = battleEff(data, m.type, d.sp.types);
-  if (e === 0) return 0;
-  const stab = (a.sp.types.includes(m.type) ? 1.5 : 1) * (a.wx?.[m.type] ?? 1);
-  const gap = data.rules.battle.levelGap ** (a.level - d.level);
-  const mult = powerMult(data, key, cuts?.own, cuts?.foe);
-  return Math.max(1, Math.floor(damageCore(data, a, d, key, mult, cuts) * stab * e * gap * roll));
+  return (
+    damageCore(data, a, d, key, choiceMult(data, key, cuts?.own, cuts?.foe), cuts) *
+    (m.acc / 100) *
+    (a.sp.types.includes(m.type) ? 1.5 : 1) *
+    battleEff(data, m.type, d.sp.types)
+  );
 }
 
 /** In-battle move choice against one target (`Vn`): the highest expected damage with real stats (status cuts included). */
@@ -164,13 +184,7 @@ export function battleMove(data: GameData, a: Fighter, d: Fighter, cuts?: Status
   let best: string | null = null,
     bv = 0;
   for (const key of movesAt(a.sp, a.level)) {
-    const m = data.moves[key];
-    if (!m || m.power <= 0) continue;
-    const v =
-      damageCore(data, a, d, key, choiceMult(data, key, cuts?.own, cuts?.foe), cuts) *
-      (m.acc / 100) *
-      (a.sp.types.includes(m.type) ? 1.5 : 1) *
-      battleEff(data, m.type, d.sp.types);
+    const v = moveValue(data, a, d, key, cuts);
     if (v > bv) {
       bv = v;
       best = key;
@@ -309,37 +323,57 @@ const cutsOf = (data: GameData, att: StatusState, def: StatusState, attHp: numbe
 export function fightKit(data: GameData, foeMult: number, rand: () => number) {
   const r = statusRules(data);
   let landed = new Map<object, Record<string, number>>(); // resist counters per target, this battle
-  const ids = new Map<Fighter, number>();
-  const idOf = (f: Fighter) => {
-    let v = ids.get(f);
-    if (v == null) ids.set(f, (v = ids.size));
-    return v;
+  const pairs = new Map<Fighter, Map<Fighter, Pair[]>>();
+  /** What `a` can do to `d` with these statuses, worked out once. */
+  const pairOf = (a: Fighter, d: Fighter, as: string | null, ds: string | null): Pair => {
+    let of = pairs.get(a);
+    if (!of) pairs.set(a, (of = new Map()));
+    let list = of.get(d);
+    if (!list) of.set(d, (list = []));
+    for (const p of list) if (p.as === as && p.ds === ds) return p;
+    const p: Pair = { as, ds, worth: hasShiftingPower(data, a.sp) ? [] : null, base: new Map(), move: undefined, kos: null };
+    list.push(p);
+    return p;
   };
-  const pairKey = (a: Fighter, d: Fighter, cuts: StatusCuts) => `${idOf(a)}|${idOf(d)}|${cuts.atk}|${cuts.spa}|${cuts.def}|${cuts.spd}`;
-  const moveCache = new Map<string, string | null>();
-  const chooseMove = (a: Fighter, d: Fighter, cuts: StatusCuts) => {
-    if (hasShiftingPower(data, a.sp)) return battleMove(data, a, d, cuts);
-    const k = pairKey(a, d, cuts);
-    if (!moveCache.has(k)) moveCache.set(k, battleMove(data, a, d, cuts));
-    return moveCache.get(k)!;
+  /** Damage of a hit (`hitDamage`): all but the roll is remembered, unless the move's power follows HP or status. */
+  const hit = (p: Pair, a: Fightable, d: Fightable, key: string, roll: number): number => {
+    let base = p.base.get(key);
+    if (base === undefined) p.base.set(key, (base = shifts(data, key) ? NaN : hitBase(data, a.f, d.f, key, cutsFor(a, d))));
+    if (base !== base) return hitDamage(data, a.f, d.f, key, roll, cutsFor(a, d));
+    return base > 0 ? Math.max(1, Math.floor(base * roll)) : 0;
+  };
+  const chooseMove = (p: Pair, a: Fightable, d: Fightable): string | null => {
+    if (p.worth) {
+      // `battleMove`, working out again only the moves whose power follows HP or status.
+      const cuts = cutsFor(a, d);
+      const keys = movesAt(a.f.sp, a.f.level);
+      let best: string | null = null,
+        bv = 0;
+      for (let i = 0; i < keys.length; i++) {
+        let v = (p.worth[i] ??= shifts(data, keys[i]) ? NaN : moveValue(data, a.f, d.f, keys[i], cuts));
+        if (v !== v) v = moveValue(data, a.f, d.f, keys[i], cuts);
+        if (v > bv) {
+          bv = v;
+          best = keys[i];
+        }
+      }
+      return best ?? gameMove(data, a.f.sp, a.f.level, d.f.sp.types);
+    }
+    if (p.move === undefined) p.move = battleMove(data, a.f, d.f, cutsFor(a, d));
+    return p.move;
   };
   // Moves by accuracy then power, with their lowest damage roll: the first that covers the target's HP is the KO move (`zn`).
-  const finishers = new Map<string, { key: string; min: number; shifts: boolean }[]>();
-  const finisher = (a: Fighter, d: Fighter, cuts: StatusCuts, hp: number, isFoe: boolean) => {
-    const k = pairKey(a, d, cuts);
+  const finisher = (p: Pair, a: Fightable, d: Fightable, isFoe: boolean): string | null => {
     const low = (key: string) => {
-      const n = hitDamage(data, a, d, key, 0.85, cuts);
+      const n = hit(p, a, d, key, 0.85);
       return isFoe && n > 0 ? Math.max(1, Math.round(n * foeMult)) : n;
     };
-    let list = finishers.get(k);
-    if (!list) {
-      list = movesAt(a.sp, a.level)
-        .map((key) => ({ key, min: low(key), shifts: shifts(data, key) }))
-        .filter((x) => x.min > 0)
-        .sort((x, y) => data.moves[y.key].acc - data.moves[x.key].acc || data.moves[y.key].power - data.moves[x.key].power);
-      finishers.set(k, list);
-    }
-    return list.find((x) => (x.shifts ? low(x.key) : x.min) >= hp)?.key ?? null;
+    p.kos ??= movesAt(a.f.sp, a.f.level)
+      .map((key) => ({ key, min: low(key), shifts: shifts(data, key) }))
+      .filter((x) => x.min > 0)
+      .sort((x, y) => data.moves[y.key].acc - data.moves[x.key].acc || data.moves[y.key].power - data.moves[x.key].power);
+    for (const x of p.kos) if ((x.shifts ? low(x.key) : x.min) >= d.hp) return x.key;
+    return null;
   };
   const inflict = (target: Fightable, status: string) => {
     const st = target.st;
@@ -389,18 +423,19 @@ export function fightKit(data: GameData, foeMult: number, rand: () => number) {
       }
     }
     if (!skip && a.hp > 0 && d.hp > 0) {
-      const ko = finisher(a.f, d.f, cutsFor(a, d), d.hp, isFoe);
+      const p = pairOf(a.f, d.f, ast.status, dst.status);
+      const ko = finisher(p, a, d, isFoe);
       const sm = ko ? null : statusMoveFor(data, statusMovesAt(a.f.sp, a.f.level), d.f.sp.types, !!dst.status, !!dst.confused);
       if (sm && rand() < r.moveChance) {
         if (rand() * 100 < sm.chance * resist(d, sm.status) && canGet(d.f.sp.types, dst, sm.status)) inflict(d, sm.status);
       } else {
-        const key = ko ?? chooseMove(a.f, d.f, cutsFor(a, d));
+        const key = ko ?? chooseMove(p, a, d);
         const m = key ? data.moves[key] : undefined;
-        const hit = !!m && (a.missed || rand() * 100 <= m.acc);
-        if (m) a.missed = !hit;
-        if (m && hit) {
+        const lands = !!m && (a.missed || rand() * 100 <= m.acc);
+        if (m) a.missed = !lands;
+        if (m && lands) {
           const crit = rand() < r.critChance;
-          let n = hitDamage(data, a.f, d.f, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1), cutsFor(a, d));
+          let n = hit(p, a, d, key!, (0.85 + rand() * 0.15) * (crit ? r.critMult : 1));
           if (n > 0 && isFoe) n = Math.max(1, Math.round(n * foeMult));
           if (n > 0) {
             d.hp -= n;
@@ -445,10 +480,13 @@ export function fightKit(data: GameData, foeMult: number, rand: () => number) {
     let best = foes[0],
       bv = -1;
     for (const d of foes) {
-      const cuts = cutsFor(a, d);
-      const key = chooseMove(a.f, d.f, cuts);
+      const key = chooseMove(pairOf(a.f, d.f, a.st.status, d.st.status), a, d);
       const m = key ? data.moves[key] : undefined;
-      const power = m ? m.power * powerMult(data, key!, cuts.own, cuts.foe) * battleEff(data, m.type, d.f.sp.types) : 0;
+      let power = 0;
+      if (m) {
+        const cuts = shifts(data, key!) ? cutsFor(a, d) : null;
+        power = m.power * (cuts ? powerMult(data, key!, cuts.own, cuts.foe) : 1) * battleEff(data, m.type, d.f.sp.types);
+      }
       const v = (power / Math.max(1, d.hp)) * (0.95 + rand() * 0.1);
       if (v > bv) {
         bv = v;
@@ -488,6 +526,17 @@ interface Fightable {
   hp: number;
   st: StatusState;
   missed?: boolean;
+}
+/** One fighter against another, with given statuses. */
+interface Pair {
+  as: string | null;
+  ds: string | null;
+  /** When some of its moves follow HP or status: what each move is worth (NaN for those), instead of `move`. */
+  worth: number[] | null;
+  /** Damage before the roll, by move (NaN: depends on HP or status). */
+  base: Map<string, number>;
+  move: string | null | undefined;
+  kos: { key: string; min: number; shifts: boolean }[] | null;
 }
 interface FoeView {
   /** Hits I need to KO it, hits it needs to KO me, and how effective its move is on me. */

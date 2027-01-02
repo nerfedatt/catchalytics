@@ -1,7 +1,7 @@
 // Team suggestions for the daily events, from your own Pokémon, using the event engines (bloc.ts, candy.ts) and
 // our matchup scores (scoring.ts). Everything runs on our own random numbers.
 import { fittingTop, teamFits } from './forms.ts';
-import { battleEff, cleanStatus, fighter, fightKit, simTrainer, trainerSlots, type Fighter, type Member } from './battle.ts';
+import { battleEff, cleanStatus, fighter, fightKit, simTrainer, trainerSlots, type Fighter, type FightKit, type Member } from './battle.ts';
 import { candyLevel, candyMult, candyPool, candyRank, candyRules, candyFoes } from './candy.ts';
 import { scoreIn, type Matchup } from './scoring.ts';
 import type { StatContext } from './stats.ts';
@@ -51,6 +51,48 @@ export function estimateCandyFloor(
   return r.value;
 }
 
+/** What fights against a Candy Factory type share: the foes, and the kit that remembers matchups. */
+interface CandyHall {
+  key: string;
+  pool: Species[];
+  foeAt: (sp: Species, floor: number) => Fighter;
+  kit: FightKit;
+  /** The current sim's fight stream, drawn through `rand`. */
+  stream: () => number;
+  rand: () => number;
+  /** Your fighters it has seen. */
+  seen: Set<Fighter>;
+}
+const halls = new WeakMap<GameData, CandyHall>();
+/** Most of your fighters a hall remembers before starting over, so a long session doesn't pile them up. */
+const HALL_MAX = 400;
+
+/** The hall for this type, kept between calls: a search plays the same Pokémon against the same foes over and over. */
+function candyHall(d: GameData, type: TypeKey, dexMax: number, team: Fighter[]): CandyHall {
+  const key = `${type}|${dexMax}`;
+  let h = halls.get(d);
+  if (!h || h.key !== key || h.seen.size > HALL_MAX) {
+    const foes = new Map<Species, Fighter[]>();
+    const rand = () => hall.stream();
+    const hall: CandyHall = {
+      key,
+      pool: candyPool(d, type, dexMax),
+      foeAt: (sp, floor) => {
+        let of = foes.get(sp);
+        if (!of) foes.set(sp, (of = []));
+        return (of[floor] ??= foeFighter(d, sp, { level: candyLevel(d, floor), rank: candyRank(d, floor), statMult: candyMult(d, floor) }));
+      },
+      kit: fightKit(d, d.rules.battle.enemyDamage.trainer ?? 0.9, rand),
+      stream: rand,
+      rand,
+      seen: new Set(),
+    };
+    halls.set(d, (h = hall));
+  }
+  for (const f of team) h.seen.add(f);
+  return h;
+}
+
 /**
  * Sims `s0`..`s1 - 1` of the stretch starting at floor `from`, from full HP: how many cleared 0..STEP-1 fight floors.
  * Sim `s` always draws the same foes, double battles and fight stream, so a stretch's sims can be split over threads and summed.
@@ -65,25 +107,13 @@ export function candyStretchCounts(
   s1: number,
 ): number[] {
   const c = candyRules(d);
-  const pool = candyPool(d, type, dexMax);
-  const trainer = d.rules.battle.enemyDamage.trainer ?? 0.9;
-  const cache = new Map<string, Fighter>();
-  const foeAt = (sp: Species, floor: number) => {
-    const key = `${sp.id}|${floor}`;
-    let f = cache.get(key);
-    if (!f)
-      cache.set(key, (f = foeFighter(d, sp, { level: candyLevel(d, floor), rank: candyRank(d, floor), statMult: candyMult(d, floor) })));
-    return f;
-  };
-  // One kit for every sim (it remembers matchups), each sim with its own fight stream.
-  let fightRand = mulberry32(0);
-  const rand = () => fightRand();
-  const kit = fightKit(d, trainer, rand);
+  const hall = candyHall(d, type, dexMax, team);
+  const { pool, kit, foeAt, rand } = hall;
   const n = c.STEP - 1;
   const counts = new Array<number>(n + 1).fill(0);
   for (let s = s0; s < s1; s++) {
     const foeRand = mulberry32(4241 + from * 7919 + s * 104729);
-    fightRand = mulberry32(9173 + from * 6007 + s * 130363);
+    hall.stream = mulberry32(9173 + from * 6007 + s * 130363);
     const foes = Array.from({ length: n * c.SIZE }, () => pool[Math.floor(foeRand() * pool.length)]);
     const slots = Array.from({ length: n }, () => trainerSlots(d, c.SIZE, foeRand));
     const members: Member[] = team.map((f) => ({ f, hp: f.hp, st: cleanStatus() }));
@@ -173,23 +203,24 @@ export function candyEstimator(d: GameData, run: CandyStretchRunner): CandyEstim
 
 /** A runner on this thread, for scripts and tests. */
 export function localCandyRunner(d: GameData, type: TypeKey, dexMax: number): CandyStretchRunner {
-  return async (jobs) =>
-    jobs.map((j) =>
-      candyStretchCounts(
-        d,
-        j.team.map((c) => fighter(d, c.sp, c.ctx)),
-        type,
-        dexMax,
-        j.from,
-        0,
-        j.sims,
-      ),
-    );
+  const fighters = new Map<Candidate, Fighter>();
+  const of = (c: Candidate) => {
+    let f = fighters.get(c);
+    if (!f) fighters.set(c, (f = fighter(d, c.sp, c.ctx)));
+    return f;
+  };
+  return async (jobs) => jobs.map((j) => candyStretchCounts(d, j.team.map(of), type, dexMax, j.from, 0, j.sims));
 }
 
 /** Score of one candidate against the Candy Factory pool around `floor` (our matchup score, higher is better). */
 export function candyScore(d: GameData, c: Candidate, type: TypeKey, floor: number, dexMax: number): number {
   return scoreIn(d, c.sp, candyMatchup(d, type, floor, dexMax), c.ctx).score;
+}
+
+/** `candyScore` for a whole list: the foes are set up once. */
+export function candyScores(d: GameData, list: Candidate[], type: TypeKey, floor: number, dexMax: number): number[] {
+  const mu = candyMatchup(d, type, floor, dexMax);
+  return list.map((c) => scoreIn(d, c.sp, mu, c.ctx).score);
 }
 
 /** The Candy Factory foe pool around `floor` as a matchup (their level, rank and strength there). */
@@ -226,7 +257,8 @@ export function candyBench(d: GameData, pool: Candidate[], type: TypeKey, dexMax
     .sort((a, b) => b.v - a.v)
     .slice(0, keep)
     .map((x) => x.c);
-  return pre.map((c) => ({ c, s: candyScore(d, c, type, 75, dexMax) })).sort((a, b) => b.s - a.s);
+  const scores = candyScores(d, pre, type, 75, dexMax);
+  return pre.map((c, i) => ({ c, s: scores[i] })).sort((a, b) => b.s - a.s);
 }
 
 /** Sims behind the numbers shown: with 40, a run estimate could be off by half a floor. */

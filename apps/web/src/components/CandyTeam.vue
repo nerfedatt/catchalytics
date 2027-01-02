@@ -100,6 +100,24 @@ async function explain(id: number, team: SimResponse & { kind: 'candy' }) {
     if (id === runId) whyBusy.value = false;
   }
 }
+/** Level-ups that help and the order of the team pickers: asked once the team is in, so the team shows first. */
+const more = shallowRef<Extract<SimResponse, { kind: 'candyMore' }> | null>(null);
+async function findMore(id: number, r: Extract<SimResponse, { kind: 'candy' }>) {
+  const d = data.value;
+  if (!d) return;
+  try {
+    const m = await simulate(d, {
+      kind: 'candyMore',
+      pool: free.value.map((x) => x.wire),
+      team: r.team,
+      type: type.value,
+      dexMax: opts.value.dexMax,
+    });
+    if (id === runId && m.kind === 'candyMore') more.value = m;
+  } catch {
+    /* extras: the team stands without them */
+  }
+}
 async function run() {
   const d = data.value;
   if (!d || !free.value.length) return;
@@ -113,6 +131,7 @@ async function run() {
   busy.value = true;
   error.value = '';
   why.value = null;
+  more.value = null;
   try {
     const r = await simulate(d, {
       kind: 'candy',
@@ -125,6 +144,7 @@ async function run() {
     if (r.kind === 'candy') {
       res.value = r;
       void explain(id, r);
+      void findMore(id, r);
     }
   } catch (e) {
     if (id === runId) error.value = (e as Error).message;
@@ -168,7 +188,7 @@ const chips = (margin: SlotMargin | undefined, reasons: TeamReason[] | undefined
 const fl = (e: CandyFloorEstimate | null) => (e ? `Floor ${e.median} · ≈${e.expected.toFixed(1)}` : '–');
 /** Every Pokémon you could put in a slot, best here first (the worker's Candy score of each). */
 const swapOptions = computed<PixelOption<string>[]>(() => {
-  const rank = new Map((res.value?.order ?? []).map((k, i) => [k, i]));
+  const rank = new Map((more.value?.order ?? []).map((k, i) => [k, i]));
   return poolOptions(free.value, (x) => -(rank.get(x.mon.uid) ?? Infinity));
 });
 const optionsFor = (i: number) => slotOptions(data.value, swapOptions.value, edit.value, i, freeByUid.value);
@@ -251,7 +271,7 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
   </p>
 
   <p v-if="!save" class="muted">Load your save to get a team.</p>
-  <p v-else-if="busy && !res" class="muted">Simulating… (a few seconds)</p>
+  <p v-else-if="busy && !res" class="muted">Simulating…</p>
   <p v-if="error || checkError" class="bad">{{ error || checkError }}</p>
 
   <template v-if="res || saved">
@@ -334,10 +354,10 @@ const nameOf = (uid: string | null) => (uid ? (byUid.value.get(uid)?.sp.name ?? 
         />
       </template>
     </TeamGrid>
-    <template v-if="res?.picks.length">
+    <template v-if="res && more?.picks.length">
       <h4>Level-ups that help</h4>
       <ul class="picks">
-        <li v-for="p in res.picks" :key="p.after.key">
+        <li v-for="p in more.picks" :key="p.after.key">
           <img :src="spriteUrl(p.after.id)" alt="" />
           <b>{{ nameOf(p.after.key) }}</b> {{ p.what }}
           <span class="good">+{{ p.gain.toFixed(1) }} floors</span>

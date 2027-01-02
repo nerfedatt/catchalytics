@@ -34,6 +34,9 @@ export type SimRequest =
   /** `place`: where you are in the adventure, when it caps your team (the current team is also estimated from there). */
   | { kind: 'bloc'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string; place?: FightPlace }
   | { kind: 'candy'; pool: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
+  /** What comes after a suggested team, asked once it's shown: level-ups that help it, and for Candy the pool's order. */
+  | { kind: 'blocMore'; pool: WireCandidate[]; team: WireCandidate[]; dmgBy: number[]; boss: number; taste: string }
+  | { kind: 'candyMore'; pool: WireCandidate[]; team: WireCandidate[]; type: string; dexMax: number }
   /** Why each Candy Factory member is there (or not): reasons and margins for the suggested and the current team. */
   | { kind: 'candyWhy'; pool: WireCandidate[]; team: WireCandidate[]; current: WireCandidate[]; type: string; dexMax: number }
   | { kind: 'legend'; pool: WireCandidate[]; current: WireCandidate[]; setup: WireLegendSetup }
@@ -60,13 +63,16 @@ export type SimResponse =
       current: BlocEstimate | null;
       /** The current team fighting from `place`. */
       here: BlocEstimate | null;
-      picks: WirePick[];
     }
+  | { kind: 'blocMore'; picks: WirePick[] }
   | {
       kind: 'candy';
       team: WireCandidate[];
       estimate: CandyFloorEstimate;
       current: CandyFloorEstimate | null;
+    }
+  | {
+      kind: 'candyMore';
       picks: WirePick[];
       /** The whole pool (save uids), best first by its Candy score here: the order of the team pickers. */
       order: string[];
@@ -79,8 +85,9 @@ export type SimResponse =
       roles: LegendRole[][];
       /** Per suggested member: its best replacement (save uid), that team's win rate, and the win rate the swap loses. */
       margins: { alt: string | null; win: number; delta: number }[];
-      game: WireCandidate[];
-      gameEstimate: LegendEstimate;
+      /** The best team on paper, without fights. */
+      paper: WireCandidate[];
+      paperEstimate: LegendEstimate;
       current: LegendEstimate | null;
       currentRoles: LegendRole[][] | null;
     }
