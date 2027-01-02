@@ -25,6 +25,7 @@ import type {
   Move,
   RawSpecies,
   RegionKey,
+  SlotRules,
   UnlockCond,
 } from '../../../packages/core/src/types.ts';
 import {
@@ -1331,6 +1332,33 @@ function casinoStone(): string[] {
   return key ? [key] : [];
 }
 
+/** The slot machine's payout table: symbols, reels, lines and bets. Never how a spin is drawn. */
+function slotRules(): SlotRules | undefined {
+  const at = src.indexOf('={seven:{pay:');
+  if (at < 0) return undefined;
+  const body = src.slice(at, at + 40000);
+  const table: Loose = evalLoose(literalAfter(body, '='));
+  const reels = /=(\["seven [^\]]+\])\.map\(/.exec(body)?.[1];
+  const lines = /=(\[\{id:1,rows:.+?\}\])/.exec(body)?.[1];
+  const mults = /\?\.bet\|\|\d+,[\w$]+=(\[[\d,]+\])/.exec(body)?.[1];
+  const pairs = [...body.matchAll(/\[0\]==="(\w+)"&&[\w$]+\[1\]==="\1"(?:\?|&&)[\w$]+\.push\(\{line:[\w$]+,pay:([\w$]+)/g)].map(
+    ([, sym, name]): [string, number] => [sym, +(new RegExp(`[,;]${name.replace(/\$/g, '\\$')}=(\\d+)`).exec(body)?.[1] ?? NaN)],
+  );
+  const prices = new Set<number>(CONFIG.CASINOS.map((c: Loose) => c.bet));
+  if (!reels || !lines || !mults || !pairs.length || pairs.some(([, n]) => Number.isNaN(n)) || prices.size !== 1) {
+    console.warn('Slot machine payout table not recognised: left out.');
+    return undefined;
+  }
+  return {
+    price: [...prices][0],
+    mults: JSON.parse(mults),
+    reels: (JSON.parse(reels) as string[]).map((x) => x.split(' ')),
+    pays: Object.fromEntries(Object.entries(table).map(([k, v]) => [k, (v as Loose).pay])),
+    pairs: Object.fromEntries(pairs),
+    lines: (evalLoose(lines) as Loose[]).map((l) => l.rows),
+  };
+}
+
 /** The in-game hint of each Mega Stone (`venusaurite:()=>e("…")`), in English. */
 function stoneHints(): Record<string, string> {
   const at = src.indexOf('venusaurite:()=>e(');
@@ -1473,6 +1501,7 @@ const slim: GameData = {
     candy: candyRules(),
     tower: towerRules(),
     raid: raidRules(),
+    slots: slotRules(),
     legend,
   },
 };
