@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Slot Budget page:** enter your money, what you want to keep and a coin goal. For each bet of the Game Corner's slot machine it shows the average coins, how far luck can move them, the jackpot chance and the chance to reach your goal, then suggests a bet and when to stop. Every bet costs the same on average (₽1,082 a coin); bigger ones only swing more. Example: ₽34M buys about 31,400 coins, and 8 runs in 10 end between 25,850 and 37,390 at ₽25,000 a spin, or 17,200 and 50,500 at ₽250,000. It works from the public payout table, without your save, and never predicts a spin.
+- **Extractor:** reads the slot machine's payout table.
+
 ## [0.6.53] - 2027-01-02
 
 **Game:** v0.6.42, build `app.5af94fde34`

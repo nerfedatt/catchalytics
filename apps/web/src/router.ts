@@ -11,6 +11,7 @@ import PowerUpsPage from './pages/PowerUpsPage.vue';
 import RaidPage from './pages/RaidPage.vue';
 import RankingsPage from './pages/RankingsPage.vue';
 import ScorerRefPage from './pages/ScorerRefPage.vue';
+import SlotsPage from './pages/SlotsPage.vue';
 import TowerPage from './pages/TowerPage.vue';
 import UndergroundPage from './pages/UndergroundPage.vue';
 
@@ -50,6 +51,7 @@ export const router = createRouter({
       beforeEnter: (to) => (to.query.tab === 'hunt' || to.query.tab === 'variants' ? { path: '/pokedex', query: to.query } : true),
     },
     { path: '/daycare', name: 'daycare', component: DayCarePage, meta: { title: 'Day Care' } },
+    { path: '/slots', name: 'slots', component: SlotsPage, meta: { title: 'Slot Budget' } },
     { path: '/mega', name: 'mega', component: MegaPage, meta: { title: 'Mega Evolution' } },
     { path: '/power-ups', name: 'power-ups', component: PowerUpsPage, meta: { title: 'Power-Ups' } },
     { path: '/scorer', name: 'scorer', component: ScorerRefPage, meta: { title: 'Scorer (Ref)' } },
