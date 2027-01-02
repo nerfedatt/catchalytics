@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+### Added
+
+- **Power-Ups, "Not owned yet":** Full upgrade can also list the shinies you don't have, graded as shinies, with where to get each one. A shiny to get takes the place of the normal copy waiting for it. Example: with only normal Banette, Mega Banette is listed at 428 (its shiny) instead of 360. Of the Arceus types you miss, only the best is listed.
+
 ## [0.6.51] - 2027-01-01
 
 **Game:** v0.6.41, build `app.b24eef4629`

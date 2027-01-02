@@ -2,18 +2,22 @@ import { computed, type ComputedRef, type Ref } from 'vue';
 import {
   bestTaste,
   candiesFor,
+  familyIndex,
   fullPaths,
   gemTierOf,
   matchups,
+  missingShinies,
   scoreIn,
   shinySource,
   statContextOf,
   SUPREME,
   TRADE_TIERS,
   xpBetween,
+  type FullPath,
   type GameData,
   type Matchup,
   type SaveMon,
+  type ShinySource,
   type Species,
   type StatContext,
   type StatKey,
@@ -93,6 +97,8 @@ export interface FullUp {
   /** Nothing left to gain. */
   done: boolean;
   ctx: StatContext;
+  /** You don't have the shiny it starts from (`x` stands in for it): you own none of its family, only normal ones, or shinies with another job. */
+  missing?: 'none' | 'normal' | 'shiny';
 }
 /** A base form is worth a copy of its own, next to its Mega, from this grade on (shiny, Lv100, no rank; 105: a B), as on What to hatch. */
 const KEEP_MIN = 105;
@@ -242,7 +248,9 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
   /** Where to get a shiny that can become `sp`, in words. Null when there's no known way. */
   function shinyFrom(x: OwnedMon, sp: Species): string | null {
     const src = shinySource(data.value!, save.value!, x.sp, sp);
-    if (!src) return null;
+    return src && sourceText(src);
+  }
+  function sourceText(src: ShinySource): string {
     switch (src.kind) {
       case 'egg':
         return `hatch one from your shiny ${byId.value.get(src.parent.id)?.name ?? 'copy'}`;
@@ -256,13 +264,13 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
         return 'Arceus Elite, after tier V (1% per Ball, you pick the type)';
     }
   }
-  /** Every copy worth a full upgrade, strongest at the end first, `done` ones included (`fullPaths`). Takes ~0.4 s. */
-  const fullUps = computed<FullUp[]>(() => {
+  /** What full upgrades start from: your copies' paths, and how to work out a row. */
+  const fullCalc = computed(() => {
     const d = data.value,
       s = save.value,
       mu = overall.value,
       b = bonus.value;
-    if (!d || !s || !mu || !b) return [];
+    if (!d || !s || !mu || !b) return null;
     const bagItems = s.items ?? {};
     const top = d.rules.rankMax;
     const mine = all.value.filter((x) => x.where !== 'trade');
@@ -270,85 +278,126 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
     const best = new Map<number, number>();
     for (const x of mine) best.set(x.sp.id, Math.max(best.get(x.sp.id) ?? 0, gradeOf(x.sp, x.wire.ctx)));
     const keeps = (sp: Species) => gradeOf(sp, statContextOf({ uid: '', id: sp.id, level: 100, shiny: true }, b)) >= KEEP_MIN;
-    return fullPaths(d, s, mine, (x, sp) => gradeOf(sp, { ...fullCtx(x, sp), taste: undefined }), keeps)
-      .map(({ x, sp, evolve, stone, alone, keep }): FullUp => {
-        const raised = fullCtx(x, sp);
-        const t = tastePlanUp(
-          { ...x, sp, wire: { ...x.wire, ctx: raised } },
-          bestTaste(d, sp, mu, raised, scaleFor(d, mu), x.mon.taste?.h),
-        );
-        const ctx = t?.ctx ?? raised;
-        const rank = x.mon.rank ?? 0;
-        // Ranked before it Mega Evolves, so with its base form's gems.
-        const payer = stone ? (evolve.at(-1) ?? x.sp) : sp;
-        const ranks = Array.from({ length: top - rank }, (_, i) => rank + 1 + i);
-        const need = ranks.reduce((a, n) => a + n, 0);
-        const tier = gemTierOf(payer);
-        const have = payer.types.reduce((a, k) => a + gemCount(k, tier), 0);
-        const candies = Math.round(
-          (x.mon.level < 100 ? bigCandies(x.mon.level, rank) : 0) + ranks.reduce((a, n) => a + bigCandies(5, n), 0),
-        );
-        const items = evolve.flatMap((to, i) => {
-          const item = (evolve[i - 1] ?? x.sp).evo?.find((e) => e.to === to.id)?.item;
-          return item ? [`${itemName(item)}${(bagItems[item] ?? 0) > 0 ? '' : ', none in bag'}`] : [];
-        });
-        const steps = [
-          ...(evolve.length ? [`Evolve to ${evolve.at(-1)!.name}${items.length ? ` (${items.join('; ')})` : ''}`] : []),
-          ...(x.mon.level < 100 || need ? [`≈${Math.max(1, candies).toLocaleString('en-US')} Big Candies`] : []),
-          ...(need ? [`${need} ${tierName(tier).toLowerCase()} ${payer.types.join('/')} gem${need > 1 ? 's' : ''} (have ${have})`] : []),
-          ...(t
-            ? [
-                t.step === 'feed'
-                  ? `${t.blocks} ${FLAVORS[t.to.like].name} block${t.blocks > 1 ? 's' : ''}`
-                  : `Taste: likes ${FLAVORS[t.to.like].name}, hates ${FLAVORS[t.to.hate].name}`,
-              ]
-            : []),
-          ...(stone ? [`Mega Evolve (${stone === 'ready' ? 'stone ready' : `no ${x.mon.shiny ? 'shiny ' : ''}stone yet`})`] : []),
-        ];
-        const after = gradeOf(sp, ctx),
-          now = gradeOf(x.sp, x.wire.ctx);
-        const gain = after - Math.max(now, best.get(sp.id) ?? 0);
-        // A normal copy waits for a shiny, unless its ranks are already paid for.
-        const from = x.mon.shiny ? null : shinyFrom(x, sp);
-        const asShiny = from
-          ? gradeOf(sp, { ...statContextOf({ ...x.mon, id: sp.id, level: 100, rank: top, shiny: true }, b), taste: ctx.taste })
-          : 0;
-        const shinyFirst = !!from && rank < top;
-        const other = keep && `${keep.mon.shiny ? 'shiny ' : ''}${keep.sp.name}`;
-        const hint = [
-          from && !shinyFirst ? `A shiny would reach ${Math.round(asShiny)}: ${from}` : '',
-          !keep || shinyFirst
-            ? ''
-            : (keep.mon.rank ?? 0) >= top
-              ? `Your rank ${roman(top)} ${other} stays as it is`
-              : `Your other ${other} (${monLabel(keep.mon)}) ${keep.sp.id === payer.id ? 'stays as it is' : `becomes the ${payer.name} you keep`}: get both to rank ${roman(top)} before this one Mega Evolves`,
-        ]
-          .filter(Boolean)
-          .join('. ');
-        const wait = (
-          shinyFirst
+    const paths = fullPaths(d, s, mine, (x, sp) => gradeOf(sp, { ...fullCtx(x, sp), taste: undefined }), keeps);
+    /** `missing`: the shiny to get, when `x` stands in for one you don't have. */
+    const row = (
+      { x, sp, evolve, stone, alone, keep }: FullPath<OwnedMon>,
+      missing?: { source: ShinySource; own: FullUp['missing'] },
+    ): FullUp => {
+      const raised = fullCtx(x, sp);
+      const t = tastePlanUp({ ...x, sp, wire: { ...x.wire, ctx: raised } }, bestTaste(d, sp, mu, raised, scaleFor(d, mu), x.mon.taste?.h));
+      const ctx = t?.ctx ?? raised;
+      const rank = x.mon.rank ?? 0;
+      // Ranked before it Mega Evolves, so with its base form's gems.
+      const payer = stone ? (evolve.at(-1) ?? x.sp) : sp;
+      const ranks = Array.from({ length: top - rank }, (_, i) => rank + 1 + i);
+      const need = ranks.reduce((a, n) => a + n, 0);
+      const tier = gemTierOf(payer);
+      const have = payer.types.reduce((a, k) => a + gemCount(k, tier), 0);
+      const candies = Math.round((x.mon.level < 100 ? bigCandies(x.mon.level, rank) : 0) + ranks.reduce((a, n) => a + bigCandies(5, n), 0));
+      const items = evolve.flatMap((to, i) => {
+        const item = (evolve[i - 1] ?? x.sp).evo?.find((e) => e.to === to.id)?.item;
+        return item ? [`${itemName(item)}${(bagItems[item] ?? 0) > 0 ? '' : ', none in bag'}`] : [];
+      });
+      const steps = [
+        ...(evolve.length ? [`Evolve to ${evolve.at(-1)!.name}${items.length ? ` (${items.join('; ')})` : ''}`] : []),
+        ...(x.mon.level < 100 || need ? [`≈${Math.max(1, candies).toLocaleString('en-US')} Big Candies`] : []),
+        ...(need ? [`${need} ${tierName(tier).toLowerCase()} ${payer.types.join('/')} gem${need > 1 ? 's' : ''} (have ${have})`] : []),
+        ...(t
+          ? [
+              t.step === 'feed'
+                ? `${t.blocks} ${FLAVORS[t.to.like].name} block${t.blocks > 1 ? 's' : ''}`
+                : `Taste: likes ${FLAVORS[t.to.like].name}, hates ${FLAVORS[t.to.hate].name}`,
+            ]
+          : []),
+        ...(stone ? [`Mega Evolve (${stone === 'ready' ? 'stone ready' : `no ${x.mon.shiny ? 'shiny ' : ''}stone yet`})`] : []),
+      ];
+      const after = gradeOf(sp, ctx),
+        now = missing ? 0 : gradeOf(x.sp, x.wire.ctx);
+      const gain = after - Math.max(now, best.get(sp.id) ?? 0);
+      // A normal copy waits for a shiny, unless its ranks are already paid for.
+      const from = x.mon.shiny ? null : shinyFrom(x, sp);
+      const asShiny = from
+        ? gradeOf(sp, { ...statContextOf({ ...x.mon, id: sp.id, level: 100, rank: top, shiny: true }, b), taste: ctx.taste })
+        : 0;
+      const shinyFirst = !!from && rank < top;
+      const other = keep && `${keep.mon.shiny ? 'shiny ' : ''}${keep.sp.name}`;
+      const hint = [
+        from && !shinyFirst ? `A shiny would reach ${Math.round(asShiny)}: ${from}` : '',
+        !keep || shinyFirst
+          ? ''
+          : (keep.mon.rank ?? 0) >= top
+            ? `Your rank ${roman(top)} ${other} stays as it is`
+            : `Your other ${other} (${monLabel(keep.mon)}) ${keep.sp.id === payer.id ? 'stays as it is' : `becomes the ${payer.name} you keep`}: get both to rank ${roman(top)} before this one Mega Evolves`,
+      ]
+        .filter(Boolean)
+        .join('. ');
+      const wait = (
+        missing
+          ? [
+              `Get ${missing.own === 'shiny' ? 'another' : 'a'} shiny first: ${sourceText(missing.source)}`,
+              stone === 'find' ? 'Find the shiny Mega Stone' : '',
+            ]
+          : shinyFirst
             ? [`Get a shiny first, it would reach ${Math.round(asShiny)}: ${from}`]
             : [
                 alone ? `Your only ${x.mon.shiny ? 'shiny ' : ''}${payer.name}: get a second one before it Mega Evolves` : '',
                 stone === 'find' ? `Find the ${x.mon.shiny ? 'shiny ' : ''}Mega Stone first` : '',
               ]
-        )
-          .filter(Boolean)
-          .join('. ');
-        return {
-          x,
-          to: sp,
-          now,
-          after,
-          gain,
-          steps,
-          ...(wait ? { wait } : {}),
-          ...(hint ? { hint } : {}),
-          candies,
-          payable: have >= need && !wait,
-          done: gain < SWITCH_MIN || !steps.length,
-          ctx,
-        };
+      )
+        .filter(Boolean)
+        .join('. ');
+      return {
+        x,
+        to: sp,
+        now,
+        after,
+        gain,
+        steps,
+        ...(wait ? { wait } : {}),
+        ...(hint ? { hint } : {}),
+        candies,
+        payable: have >= need && !wait,
+        done: gain < SWITCH_MIN || !steps.length,
+        ctx,
+        ...(missing ? { missing: missing.own } : {}),
+      };
+    };
+    return { d, s, b, mine, paths, keeps, row };
+  });
+  /** Every copy worth a full upgrade, strongest at the end first, `done` ones included (`fullPaths`). Takes ~0.4 s. */
+  const fullUps = computed<FullUp[]>(() => {
+    const c = fullCalc.value;
+    return c ? c.paths.map((p) => c.row(p)).sort((a, b) => b.after - a.after) : [];
+  });
+  /** The same for shinies you don't have yet (`missingShinies`): each starts from a stand-in for the one to get. */
+  const missingUps = computed<FullUp[]>(() => {
+    const c = fullCalc.value;
+    if (!c) return [];
+    const { d, s, b, mine } = c;
+    const shinyCtx = (id: number, level: number) => statContextOf({ uid: '', id, level, shiny: true }, b);
+    const fam = familyIndex(d);
+    const roots = (shiny: boolean) => new Set(mine.filter((x) => !!x.mon.shiny === shiny).map((x) => fam(x.sp.id)[0]));
+    const shinies = roots(true),
+      normals = roots(false);
+    return missingShinies(d, s, mine, c.paths, (sp) => gradeOf(sp, shinyCtx(sp.id, 100)), c.keeps)
+      .map((m) => {
+        const mon: SaveMon = { uid: `new-${m.sp.id}`, id: m.start.id, level: m.level, shiny: true };
+        const ctx = shinyCtx(mon.id, mon.level);
+        const x: OwnedMon = { mon, sp: m.start, where: 'pc', wire: { id: mon.id, ctx, key: mon.uid, shiny: true } };
+        const root = fam(m.sp.id)[0];
+        // A legend, a Primal or another form is caught as it is: a shiny of its family doesn't count as one of it.
+        const own =
+          m.start === m.sp
+            ? mine.some((o) => o.sp.id === m.sp.id)
+              ? 'normal'
+              : 'none'
+            : shinies.has(root)
+              ? 'shiny'
+              : normals.has(root)
+                ? 'normal'
+                : 'none';
+        return c.row({ x, sp: m.sp, evolve: m.evolve, ...(m.stone ? { stone: m.stone } : {}) }, { source: m.source, own });
       })
       .sort((a, b) => b.after - a.after);
   });
@@ -365,6 +414,7 @@ export function useUpgrades(data: Ref<GameData | null>, all: ComputedRef<OwnedMo
 
   return {
     fullUps,
+    missingUps,
     maxed,
     gems,
     gemCount,
