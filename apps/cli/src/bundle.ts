@@ -141,7 +141,7 @@ export function buildLearnsets(src: string, ns: Namespace, a: Loose): Map<number
     // The dex loop may also patch stats (v0.6.40: CONFIG.BASE_STATS), and a few short statements may sit between it and
     // the power helper (v0.6.22: PENSION.ONE_ONLY flags; v0.6.40: CONFIG.MOVE_DATA).
     new RegExp(
-      String.raw`const (\w+)=${escapeRe(ns.read)}\.CONFIG,(\w+)=\{\};for\(const (\w+) of ${escapeRe(ns.read)}\.POKEDEX\)\2\[\3\.id\]=\3(?:,[^;]{0,200})?;(?:(?!const )[^;]{0,200};){0,4}const \w+=\(?([\w$]+)\)?=>\1\.MOVE_POWER_OVERRIDES\[\4\]\?\?([\w$]+)\(`,
+      String.raw`const ([\w$]+)=${escapeRe(ns.read)}\.CONFIG,([\w$]+)=\{\};for\(const ([\w$]+) of ${escapeRe(ns.read)}\.POKEDEX\)\2\[\3\.id\]=\3(?:,[^;]{0,200})?;(?:(?!const )[^;]{0,200};){0,4}const [\w$]+=\(?([\w$]+)\)?=>\1\.MOVE_POWER_OVERRIDES\[\4\]\?\?([\w$]+)\(`,
     ).exec(src);
   if (!start) throw new Error('Learnset builder not found (the bundle changed).');
   const [, , dex, , , powerFn] = start;

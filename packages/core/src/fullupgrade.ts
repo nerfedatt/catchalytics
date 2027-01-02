@@ -1,8 +1,9 @@
 // Who is worth raising all the way: each of your copies matched with the best Pokémon it can end up as (its last
 // evolution, or a Mega), one copy per target. What the levels, ranks and tastes add is graded by the caller.
-import { familyIndex } from './forms.ts';
+import { familyIndex, listedSpecies } from './forms.ts';
 import { megaFormOf } from './megastones.ts';
 import type { RawSave, SaveMon } from './save.ts';
+import { shinySource, shinyTradeTier, type ShinySource } from './shinydex.ts';
 import type { GameData, Species } from './types.ts';
 
 export interface FullPath<T> {
@@ -115,4 +116,78 @@ export function fullPaths<T extends { mon: SaveMon; sp: Species }>(
     }
   }
   return out;
+}
+
+/** A strong shiny that no shiny of yours is there to become (`missingShinies`). */
+export interface MissingShiny {
+  /** What it ends up as. */
+  sp: Species;
+  /** What you get first (an egg's base form, a legend, a form), at this level, and its evolutions in order. */
+  start: Species;
+  level: number;
+  evolve: Species[];
+  /** A Mega with a stone: whether you have its shiny one. */
+  stone?: 'ready' | 'find';
+  source: ShinySource;
+}
+
+/**
+ * The last stages and Megas that none of your shinies is set to become in `paths`, when there's a known way to get the
+ * shiny. Left out: a base form only good as its Mega (`keeps`), and all but the best missing Arceus type.
+ */
+export function missingShinies(
+  d: GameData,
+  save: RawSave,
+  copies: readonly { mon: SaveMon; sp: Species }[],
+  paths: readonly FullPath<{ mon: SaveMon; sp: Species }>[],
+  gradeOf: (sp: Species) => number,
+  keeps: (sp: Species) => boolean,
+): MissingShiny[] {
+  const byId = new Map(d.species.map((s) => [s.id, s]));
+  const fam = familyIndex(d);
+  const have = new Set([
+    ...copies.filter((x) => x.mon.shiny).map((x) => x.sp.id),
+    ...paths.filter((p) => p.x.mon.shiny).map((p) => p.sp.id),
+  ]);
+  const stones = new Map(Object.keys(d.megaStones ?? {}).map((key) => [megaFormOf(d, key), key]));
+  const withMega = new Set(Object.values(d.megaStones ?? {}));
+  const chain = (from: Species, to: number, seen: number[] = []): Species[] | null => {
+    if (from.id === to) return [];
+    for (const e of from.evo ?? []) {
+      const next = byId.get(e.to);
+      const rest = next && !seen.includes(next.id) ? chain(next, to, [...seen, from.id]) : null;
+      if (rest) return [next!, ...rest];
+    }
+    return null;
+  };
+  const out: MissingShiny[] = [];
+  let arceus: { grade: number; pick: MissingShiny } | undefined;
+  for (const sp of listedSpecies(d)) {
+    const base = byId.get(sp.base ?? sp.id);
+    if (!base || base.evo?.length || sp.unique || have.has(sp.id)) continue;
+    if (sp.id === base.id && withMega.has(sp.id) && !keeps(sp)) continue;
+    const legend = base.legendary || base.mythical;
+    const quest = !!d.rules.trade?.quest?.includes(sp.id);
+    // Another form isn't what the family's eggs give: it has to be traded for.
+    const tier = quest ? Math.min(2, sp.tier) : shinyTradeTier(d, sp);
+    const source: ShinySource | null =
+      sp.id === base.id || sp.mega || legend ? shinySource(d, save, sp, sp) : tier != null ? { kind: 'trade', tier, quest } : null;
+    if (!source) continue;
+    const key = stones.get(sp.id);
+    const start = legend || (sp.id !== base.id && !sp.mega) ? sp : (byId.get(fam(base.id)[0]) ?? base);
+    const pick: MissingShiny = {
+      sp,
+      start,
+      level: legend ? 100 : 5,
+      evolve: start === sp ? [] : (chain(start, base.id) ?? []),
+      ...(key ? { stone: (save.mega?.s?.[key]?.[0] ?? 0) > 0 ? 'ready' : 'find' } : {}),
+      source,
+    };
+    if (source.kind !== 'arceus') out.push(pick);
+    else {
+      const grade = gradeOf(sp);
+      if (!arceus || grade > arceus.grade) arceus = { grade, pick };
+    }
+  }
+  return arceus ? [...out, arceus.pick] : out;
 }

@@ -11,7 +11,7 @@ import { qBool, qEnum, qList, useQueryState } from '../composables/queryState.ts
 import { META_KEY, metaTaste, tasteBy, useShinyBonus, useUndergroundOptions } from '../composables/rankings.ts';
 import { useSave } from '../composables/save.ts';
 import { useCandidates, type OwnedMon } from '../composables/sim.ts';
-import { monLabel, useUpgrades, type Evolution, type TasteUp } from '../composables/upgrades.ts';
+import { monLabel, useUpgrades, type Evolution, type FullUp, type TasteUp } from '../composables/upgrades.ts';
 import { gradeColor, roman, type PixelOption } from '../ui.ts';
 
 const { data } = useGameData();
@@ -32,6 +32,7 @@ const {
   tastePlanUp,
   evolutionsOf,
   fullUps,
+  missingUps,
 } = useUpgrades(data, all);
 
 // ---------------------------------------------------------------- Bags
@@ -50,9 +51,11 @@ const FULL_SORTS: PixelOption<FullSort>[] = [
 ];
 const fullSort = ref<FullSort>('after');
 const fullReady = ref(false);
+const fullMissing = ref(false);
 useQueryState({
   fsort: qEnum(fullSort, 'after', ['after', 'gain', 'candies'] as const),
   fready: qBool(fullReady),
+  fnew: qBool(fullMissing),
   bag: qEnum(bag, '', ['', 'gems', 'items', 'mega'] as const),
   gems: qEnum(gemGroup, 'type', ['type', 'rarity'] as const),
   open: qList(openSecs),
@@ -115,16 +118,24 @@ interface Row {
   note?: string;
 }
 
+/** Your copies' projects; with "Not owned yet", a shiny to get takes the place of the normal copy waiting for it. */
+const fullAll = computed<FullUp[]>(() => {
+  if (!fullMissing.value) return fullUps.value;
+  const ids = new Set(missingUps.value.map((u) => u.to.id));
+  const top = data.value?.rules.rankMax ?? 0;
+  return [...fullUps.value.filter((u) => u.x.mon.shiny || (u.x.mon.rank ?? 0) >= top || !ids.has(u.to.id)), ...missingUps.value];
+});
+const OWN_LABEL = { none: 'Not owned yet', normal: 'No shiny yet', shiny: 'Needs another shiny' };
 /** Everything a copy still needs, in one row: evolution, levels, ranks, taste and Mega. */
 const fullList = computed(() => {
   const by = fullSort.value;
-  return fullUps.value
+  return fullAll.value
     .filter((u) => !u.done && (u.payable || !fullReady.value))
     .sort((a, b) => (by === 'candies' ? a.candies - b.candies : b[by] - a[by]) || b.after - a.after);
 });
 const PAGE = 30;
 const fullShown = ref(PAGE);
-watch([fullSort, fullReady], () => (fullShown.value = PAGE));
+watch([fullSort, fullReady, fullMissing], () => (fullShown.value = PAGE));
 
 /** Rank-ups you can pay now. */
 const rankUps = computed<Row[]>(() => {
@@ -354,6 +365,12 @@ const openedMon = computed(() => {
         <div class="tasteby">
           <PixelSelect v-model="fullSort" :options="FULL_SORTS" prefix="Sort:" />
           <CheckBox v-model="fullReady" title="Hide the ones missing gems, a Mega Stone, a second copy or a shiny">Ready to start</CheckBox>
+          <CheckBox
+            v-model="fullMissing"
+            :disabled="fullReady"
+            title="Also show the shinies you don't have yet, graded as shinies, with where to get each one"
+            >Not owned yet</CheckBox
+          >
         </div>
         <p class="muted note">
           The Overall grade now, and once evolved, Mega Evolved, at Lv100, rank V and with its best taste. If a base form is good on its
@@ -365,18 +382,20 @@ const openedMon = computed(() => {
           <img :src="spriteUrl(u.to.id, !!u.x.mon.shiny)" alt="" />
           <span class="who"
             ><span class="name-row"
-              ><button type="button" class="name" title="Show its detail card" @click="openMon(u.x)">
+              ><button v-if="u.missing" type="button" class="name" title="Show its detail card" @click="openSpecies(u.to.id, true)">
+                <span class="gold">✦</span>{{ u.to.name }}</button
+              ><button v-else type="button" class="name" title="Show its detail card" @click="openMon(u.x)">
                 <span v-if="u.x.mon.shiny" class="gold">✦</span>{{ u.x.sp.name }}</button
-              ><template v-if="u.to.id !== u.x.sp.id">
+              ><template v-if="!u.missing && u.to.id !== u.x.sp.id">
                 →
                 <button type="button" class="name" title="Show its detail card" @click="openSpecies(u.to.id, !!u.x.mon.shiny)">
                   {{ u.to.name }}
                 </button></template
               ></span
-            ><small class="muted">{{ monLabel(u.x.mon) }}</small></span
+            ><small class="muted">{{ u.missing ? OWN_LABEL[u.missing] : monLabel(u.x.mon) }}</small></span
           >
           <span class="gr"
-            ><span :style="{ color: g(u.now).color }">{{ g(u.now).text }}</span> →
+            ><span v-if="u.missing" class="muted">–</span><span v-else :style="{ color: g(u.now).color }">{{ g(u.now).text }}</span> →
             <span :style="{ color: g(u.after).color }">{{ g(u.after).text }}</span></span
           >
           <span class="cost"
