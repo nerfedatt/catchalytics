@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.55] - 2027-01-02
+
+**Game:** v0.6.421, build `app.f69a4c4cb9`
+
 ### Changed
 
 - **Slot Budget:** "Money you have" is filled in from your save. You can still type another amount; "Use my save" goes back. Your money is the only thing the page reads from the save.
