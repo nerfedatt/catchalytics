@@ -240,7 +240,22 @@ export interface GameData {
     tower?: TowerRules;
     raid?: RaidRules;
     legend?: LegendRules;
+    slots?: SlotRules;
   };
+}
+
+/** The Game Corner slot machine's public payout table, see core/slots.ts. */
+export interface SlotRules {
+  /** Pokédollars a spin at ×1, and the bets the machine offers. */
+  price: number;
+  mults: number[];
+  /** Symbols of the three reels, in order. */
+  reels: string[][];
+  /** Coins at ×1 for three in a line, and for the first two only. */
+  pays: Record<string, number>;
+  pairs: Record<string, number>;
+  /** Row on each reel, per line. */
+  lines: number[][];
 }
 
 /**
