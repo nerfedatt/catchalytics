@@ -4,6 +4,7 @@
 import {
   allSpecies,
   blocFight,
+  candyScores,
   candyStretchCounts,
   estimateBloc,
   estimateFight,
@@ -71,6 +72,8 @@ export type HelperJob =
   /** Sims `s0`..`s1 - 1` of a Candy Factory stretch: counts per fight floors cleared. */
   | { kind: 'candyStretch'; team: WireCandidate[]; type: string; dexMax: number; from: number; s0: number; s1: number }
   | { kind: 'bloc'; team: WireCandidate[]; boss: number; taste: string; sims: number; seed: number; place?: FightPlace }
+  /** Candy Factory scores of a list against the foes around floor 75. */
+  | { kind: 'candyScores'; list: WireCandidate[]; type: string; dexMax: number }
   /** The Pokéblock team search over a whole pool. */
   | { kind: 'blocTeam'; pool: WireCandidate[]; current: WireCandidate[]; boss: number; taste: string }
   /** Each Pokémon's damage alone against a Pokéblock boss (3 fights). */
@@ -99,6 +102,7 @@ export type HelperJob =
 
 export interface HelperJobResult {
   candyStretch: number[];
+  candyScores: number[];
   bloc: BlocEstimate;
   blocTeam: BlocTeamResult;
   blocSolo: number[];
@@ -201,6 +205,7 @@ export function jobRunner(d: GameData) {
     let out: HelperJobResult[HelperJob['kind']];
     if (j.kind === 'candyStretch')
       out = candyStretchCounts(d, j.team.filter((c) => byId.has(c.id)).map(fighterOf), j.type as TypeKey, j.dexMax, j.from, j.s0, j.s1);
+    else if (j.kind === 'candyScores') out = candyScores(d, hydrate(j.list), j.type as TypeKey, 75, j.dexMax);
     else if (j.kind === 'bloc') out = estimateBloc(d, hydrate(j.team), byId.get(j.boss)!, j.taste, j.sims, j.seed, j.place);
     else if (j.kind === 'blocTeam') {
       const r = suggestBlocTeam(d, hydrate(j.pool), byId.get(j.boss)!, j.taste, hydrate(j.current));

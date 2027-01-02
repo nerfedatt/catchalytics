@@ -122,6 +122,25 @@ const busy = ref(false);
 const error = ref('');
 /** The latest search: late answers for another boss, taste or pool are dropped. */
 let runId = 0;
+/** Level-ups that help: asked once the team is in, so the team shows first. */
+const more = shallowRef<Extract<SimResponse, { kind: 'blocMore' }> | null>(null);
+async function findMore(id: number, r: Extract<SimResponse, { kind: 'bloc' }>) {
+  const d = data.value;
+  if (!d) return;
+  try {
+    const m = await simulate(d, {
+      kind: 'blocMore',
+      pool: free.value.map((x) => x.wire),
+      team: r.team,
+      dmgBy: r.estimate.dmgBy,
+      boss: boss.value,
+      taste: taste.value,
+    });
+    if (id === runId && m.kind === 'blocMore') more.value = m;
+  } catch {
+    /* extras: the team stands without them */
+  }
+}
 async function run() {
   const d = data.value;
   if (!d || !free.value.length) return;
@@ -134,6 +153,7 @@ async function run() {
   }
   busy.value = true;
   error.value = '';
+  more.value = null;
   try {
     const r = await simulate(d, {
       kind: 'bloc',
@@ -143,7 +163,10 @@ async function run() {
       taste: taste.value,
       ...(place.value ? { place: place.value } : {}),
     });
-    if (id === runId && r.kind === 'bloc' && !saved.value) res.value = r;
+    if (id === runId && r.kind === 'bloc' && !saved.value) {
+      res.value = r;
+      void findMore(id, r);
+    }
   } catch (e) {
     if (id === runId) error.value = (e as Error).message;
   } finally {
@@ -346,10 +369,10 @@ const perDay = computed(() => 1 + extra.value.length);
         />
       </template>
     </TeamGrid>
-    <template v-if="res?.picks.length">
+    <template v-if="res && more?.picks.length">
       <h4>Level-ups that help</h4>
       <ul class="picks">
-        <li v-for="p in res.picks" :key="p.after.key">
+        <li v-for="p in more.picks" :key="p.after.key">
           <img :src="spriteUrl(p.after.id)" alt="" />
           <b>{{ nameOf(p.after.key) }}</b> {{ p.what }}
           <span class="good">+{{ p.gain.toFixed(2) }} steps</span>

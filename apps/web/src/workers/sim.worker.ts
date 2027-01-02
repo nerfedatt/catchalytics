@@ -7,7 +7,6 @@ import {
   candyBench,
   candyMargins,
   candyReasons,
-  candyScore,
   chapterActions,
   candyEstimator,
   candyFinal,
@@ -21,9 +20,10 @@ import {
   type GameData,
   type StatContext,
   type TypeKey,
+  type UpgradePick,
 } from '@pokecatch/core';
-import type { BlocTeamResult, HelperJob } from './jobs.ts';
-import type { SimRequest, SimResponse, WireCandidate } from './simTypes.ts';
+import { slice, type BlocTeamResult, type HelperJob } from './jobs.ts';
+import type { SimRequest, SimResponse, WireCandidate, WirePick } from './simTypes.ts';
 
 let data: GameData | null = null;
 /** Helper threads the page may run. */
@@ -44,7 +44,7 @@ const helperJob = batched(helperJobs);
 function candyRunner(type: string, dexMax: number): CandyStretchRunner {
   return async (list) => {
     const total = list.reduce((n, j) => n + j.sims, 0);
-    const chunk = Math.max(2, Math.ceil(total / (3 * threads)));
+    const chunk = Math.max(4, Math.ceil(total / (3 * threads)));
     const parts = list.flatMap((j, k) => {
       const out: { k: number; job: HelperJob }[] = [];
       for (let s0 = 0; s0 < j.sims; s0 += chunk)
@@ -60,6 +60,26 @@ function candyRunner(type: string, dexMax: number): CandyStretchRunner {
     return sums;
   };
 }
+/** Candy Factory scores around floor 75, over the helper threads. */
+async function candyScoresOf(list: Candidate[], type: string, dexMax: number): Promise<number[]> {
+  const parts = Math.max(1, Math.min(threads, Math.ceil(list.length / 20)));
+  const jobs = Array.from({ length: parts }, (_, i): HelperJob => ({
+    kind: 'candyScores',
+    list: slice(list, i, parts).map(wire),
+    type,
+    dexMax,
+  }));
+  return ((await helperJobs(jobs)) as number[][]).flat();
+}
+/** The places of the `n` lowest values. */
+const lowest = (values: number[], n: number) =>
+  values
+    .map((v, i) => [v, i] as const)
+    .sort((a, b) => a[0] - b[0])
+    .slice(0, n)
+    .map(([, i]) => i);
+const wirePicks = (picks: UpgradePick[]): WirePick[] =>
+  picks.map((p) => ({ after: wire(p.after), replaces: p.replaces, gain: p.gain, what: p.what }));
 const byId = () => new Map(allSpecies(data!).map((s) => [s.id, s]));
 
 function hydrate(list: WireCandidate[]): Candidate[] {
@@ -117,11 +137,17 @@ async function run(req: SimRequest): Promise<SimResponse> {
     };
   }
   if (req.kind === 'bloc') {
-    const pool = hydrate(req.pool);
     const current = hydrate(req.current);
-    const bloc = (t: Candidate[], sims: number, seed: number) =>
-      helperJob({ kind: 'bloc', team: t.map(wire), boss: req.boss, taste: req.taste, sims, seed }) as Promise<BlocEstimate>;
-    const curP = current.length ? bloc(current, 120, 7) : null;
+    const curP = current.length
+      ? (helperJob({
+          kind: 'bloc',
+          team: current.map(wire),
+          boss: req.boss,
+          taste: req.taste,
+          sims: 120,
+          seed: 7,
+        }) as Promise<BlocEstimate>)
+      : null;
     const hereP =
       current.length && req.place
         ? (helperJob({
@@ -141,7 +167,12 @@ async function run(req: SimRequest): Promise<SimResponse> {
       boss: req.boss,
       taste: req.taste,
     })) as BlocTeamResult;
-    const sug = { team: hydrate(found.team), estimate: found.estimate };
+    return { kind: 'bloc', team: found.team, estimate: found.estimate, current: await curP, here: await hereP };
+  }
+  if (req.kind === 'blocMore') {
+    const pool = hydrate(req.pool);
+    const bloc = (t: Candidate[], sims: number, seed: number) =>
+      helperJob({ kind: 'bloc', team: t.map(wire), boss: req.boss, taste: req.taste, sims, seed }) as Promise<BlocEstimate>;
     // Level-up picks: the 12 strongest under Lv100 (solo damage at Lv100), tried in place of the 3 weakest members.
     // Skipped when you already own the same species at Lv100 that's at least as strong.
     const low = pool.filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool));
@@ -156,64 +187,47 @@ async function run(req: SimRequest): Promise<SimResponse> {
       .sort((a, b) => b.v - a.v)
       .slice(0, 12)
       .map((x) => x.c);
-    const weakest = sug.estimate.dmgBy
-      .map((v, i) => [v, i] as const)
-      .sort((a, b) => a[0] - b[0])
-      .slice(0, 3)
-      .map(([, i]) => i);
-    const picks = await levelUpPicks(d, sug.team, (t) => bloc(t, 16, 11).then((e) => e.progress), under, {
-      slots: weakest,
+    const picks = await levelUpPicks(d, hydrate(req.team), (t) => bloc(t, 16, 11).then((e) => e.progress), under, {
+      slots: lowest(req.dmgBy, 3),
       confirm: (t) => bloc(t, 64, 11).then((e) => e.progress),
     });
-    return {
-      kind: 'bloc',
-      team: sug.team.map(wire),
-      estimate: sug.estimate,
-      current: await curP,
-      here: await hereP,
-      picks: picks.map((p) => ({ after: wire(p.after), replaces: p.replaces, gain: p.gain, what: p.what })),
-    };
+    return { kind: 'blocMore', picks: wirePicks(picks) };
   }
   const pool = hydrate(req.pool);
   const type = req.type as TypeKey;
   const est = candyEstimator(d, candyRunner(type, req.dexMax));
-  const current = hydrate(req.current);
-  // The suggestion and the current team's estimate side by side.
-  const [sug, cur] = await Promise.all([
-    suggestCandyTeam(d, pool, type, req.dexMax, est, current),
-    current.length ? candyFinal(current, est) : null,
-  ]);
-  const scoreAt100 = (c: Candidate) => candyScore(d, { ...c, ctx: { ...c.ctx, level: 100 } }, type, 75, req.dexMax);
-  const under = pool
-    .filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool))
-    .map((c) => ({ c, v: scoreAt100(c) }))
+  if (req.kind === 'candy') {
+    const current = hydrate(req.current);
+    // The suggestion and the current team's estimate side by side.
+    const [sug, cur] = await Promise.all([
+      suggestCandyTeam(d, pool, type, req.dexMax, est, current),
+      current.length ? candyFinal(current, est) : null,
+    ]);
+    return { kind: 'candy', team: sug.team.map(wire), estimate: sug.estimate, current: cur };
+  }
+  const team = hydrate(req.team);
+  // Level-up picks: the 8 best under Lv100, scored at Lv100, tried in place of the 2 lowest-scoring members.
+  const low = pool.filter((c) => c.ctx.level < 100 && !outclassedAt100(c, pool));
+  const up = low.map((c): Candidate => ({ ...c, ctx: { ...c.ctx, level: 100 } }));
+  const scores = await candyScoresOf([...team, ...up, ...pool], type, req.dexMax);
+  const upAt = team.length,
+    poolAt = upAt + up.length;
+  const under = low
+    .map((c, k) => ({ c, v: scores[upAt + k] }))
     .sort((a, b) => b.v - a.v)
     .slice(0, 8)
     .map((x) => x.c);
-  const scores = sug.team.map((c) => candyScore(d, c, type, 75, req.dexMax));
   const order = pool
-    .map((c) => ({ k: c.key, v: candyScore(d, c, type, 75, req.dexMax) }))
+    .map((c, k) => ({ k: c.key, v: scores[poolAt + k] }))
     .sort((a, b) => b.v - a.v)
     .map((x) => x.k);
-  const weakest = scores
-    .map((v, i) => [v, i] as const)
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, 2)
-    .map(([, i]) => i);
   // Quick 12-sim pass, then a 100-sim check: a pick must still gain 0.25 floors.
-  const picks = await levelUpPicks(d, sug.team, (t) => est(t, 12).then((e) => e.expected), under, {
-    slots: weakest,
+  const picks = await levelUpPicks(d, team, (t) => est(t, 12).then((e) => e.expected), under, {
+    slots: lowest(scores.slice(0, upAt), 2),
     minGain: 0.25,
     confirm: (t) => est(t, 100).then((e) => e.expected),
   });
-  return {
-    kind: 'candy',
-    team: sug.team.map(wire),
-    estimate: sug.estimate,
-    current: cur,
-    picks: picks.map((p) => ({ after: wire(p.after), replaces: p.replaces, gain: p.gain, what: p.what })),
-    order,
-  };
+  return { kind: 'candyMore', picks: wirePicks(picks), order };
 }
 
 self.onmessage = (
