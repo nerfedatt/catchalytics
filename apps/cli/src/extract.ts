@@ -282,8 +282,10 @@ function formName(p: Loose): string {
   const form = formLabel(p) ?? String(p.id);
   return full ? form : `${baseName} (${form})`;
 }
+// With FORMS: the builder asks it for a form's base species, whose line's moves the form inherits.
 const FORM_LEARN = buildLearnsets(src, NS, {
   CONFIG,
+  FORMS,
   MOVES,
   STATUS,
   POKEDEX: [...structuredClone(POKEDEX), ...structuredClone(added)],
